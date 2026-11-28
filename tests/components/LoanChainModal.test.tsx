@@ -4,6 +4,7 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { LoanChainModal } from '../../src/components/assets/LoanChainModal';
 import { useLedgerStore } from '../../src/stores/useLedgerStore';
 import { useAccountStore } from '../../src/stores/useAccountStore';
+import { usePreferenceStore } from '../../src/stores/usePreferenceStore';
 import type { Transaction } from '../../types/transaction';
 import type { Account } from '../../types/account';
 
@@ -181,5 +182,55 @@ describe('LoanChainModal', () => {
     const allTab = screen.getByRole('button', { name: '全部' });
     fireEvent.click(allTab);
     expect(screen.getByText('客户商务宴请')).toBeInTheDocument();
+  });
+
+  it('hides reimbursement tab when disabled with no pending data, but keeps it if historical data exists', () => {
+    usePreferenceStore.setState({ isReimbursementEnabled: false });
+    useLedgerStore.setState({
+      settlementSummary: {
+        lendPendingAmount: 0,
+        reimbPendingAmount: 0,
+        borrowPendingAmount: 0,
+        installmentPendingAmount: 0,
+        netPendingAmount: 0,
+        pendingLoans: [],
+        pendingReimbursements: [],
+        pendingInstallments: [],
+      },
+      transactions: [],
+    });
+
+    const { rerender } = render(<LoanChainModal isOpen={true} onClose={vi.fn()} />);
+    expect(screen.queryByRole('button', { name: '报销' })).not.toBeInTheDocument();
+
+    useLedgerStore.setState({
+      settlementSummary: {
+        lendPendingAmount: 0,
+        reimbPendingAmount: 1000,
+        borrowPendingAmount: 0,
+        installmentPendingAmount: 0,
+        netPendingAmount: 1000,
+        pendingLoans: [],
+        pendingReimbursements: [
+          {
+            id: 'tx_reimb_hist',
+            type: 'expense',
+            amount: 1000,
+            categoryId: 'cat_food',
+            accountId: 'acct_1',
+            date: '2026-11-10',
+            note: '历史报销',
+            isReimbursable: true,
+            createdAt: '',
+            updatedAt: '',
+          },
+        ],
+        pendingInstallments: [],
+      },
+    });
+
+    rerender(<LoanChainModal isOpen={true} onClose={vi.fn()} />);
+    expect(screen.getByRole('button', { name: '报销' })).toBeInTheDocument();
+    usePreferenceStore.setState({ isReimbursementEnabled: true });
   });
 });

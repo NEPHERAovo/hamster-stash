@@ -9,6 +9,7 @@ import type { Transaction } from '../../types/transaction';
 import type { ActiveInstallment } from '../../domain/finance/amortization';
 import { centsToYuan } from '../../domain/finance/balanceCalculator';
 import { useLedgerStore } from '../../stores/useLedgerStore';
+import { usePreferenceStore } from '../../stores/usePreferenceStore';
 import { PaperModal } from '../ui/PaperModal';
 import { PaperCard } from '../ui/PaperCard';
 import { PaperEmptyState } from '../ui/PaperEmptyState';
@@ -37,8 +38,25 @@ export const LoanChainModal: React.FC<LoanChainModalProps> = ({
   onClose,
 }) => {
   const { settlementSummary } = useLedgerStore();
+  const { isReimbursementEnabled } = usePreferenceStore();
 
   const [filterKind, setFilterKind] = useState<'all' | 'loan' | 'reimb' | 'installment'>('all');
+
+  const showReimbTab =
+    isReimbursementEnabled || settlementSummary.pendingReimbursements.length > 0;
+  const effectiveFilterKind = !showReimbTab && filterKind === 'reimb' ? 'all' : filterKind;
+
+  const filterOptions = useMemo(() => {
+    const opts = [
+      { value: 'all', label: '全部' },
+      { value: 'loan', label: '借贷' },
+    ];
+    if (showReimbTab) {
+      opts.push({ value: 'reimb', label: '报销' });
+    }
+    opts.push({ value: 'installment', label: '分期' });
+    return opts;
+  }, [showReimbTab]);
 
   const allItems = useMemo(() => {
     const list: HubItem[] = [];
@@ -105,14 +123,14 @@ export const LoanChainModal: React.FC<LoanChainModalProps> = ({
   }, [settlementSummary]);
 
   const filteredItems = useMemo(() => {
-    if (filterKind === 'all') return allItems;
-    return allItems.filter((i) => i.kind === filterKind);
-  }, [allItems, filterKind]);
+    if (effectiveFilterKind === 'all') return allItems;
+    return allItems.filter((i) => i.kind === effectiveFilterKind);
+  }, [allItems, effectiveFilterKind]);
 
   const getEmptyTitle = () => {
-    if (filterKind === 'loan') return '暂无未结借贷记录';
-    if (filterKind === 'reimb') return '暂无待报销记录';
-    if (filterKind === 'installment') return '暂无待还分期记录';
+    if (effectiveFilterKind === 'loan') return '暂无未结借贷记录';
+    if (effectiveFilterKind === 'reimb') return '暂无待报销记录';
+    if (effectiveFilterKind === 'installment') return '暂无待还分期记录';
     return '暂无借贷与分期记录';
   };
 
@@ -137,13 +155,8 @@ export const LoanChainModal: React.FC<LoanChainModalProps> = ({
     >
       <div className="space-y-3.5 p-4 select-none">
         <SegToggle
-          options={[
-            { value: 'all', label: '全部' },
-            { value: 'loan', label: '借贷' },
-            { value: 'reimb', label: '报销' },
-            { value: 'installment', label: '分期' },
-          ]}
-          value={filterKind}
+          options={filterOptions}
+          value={effectiveFilterKind}
           onChange={(val) => setFilterKind(val as typeof filterKind)}
           size="sm"
           fullWidth
