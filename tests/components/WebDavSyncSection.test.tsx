@@ -95,7 +95,7 @@ describe('WebDavSyncSection', () => {
     expect(passwordInput).toHaveAttribute('type', 'password');
   });
 
-  it('blocks revealing password when system biometric verification fails and offers reset', async () => {
+  it('blocks revealing password when system biometric verification fails', async () => {
     vi.mocked(credentialVault.verifySystemKeyGate).mockResolvedValueOnce(false);
     render(<WebDavSyncSection />);
 
@@ -106,10 +106,19 @@ describe('WebDavSyncSection', () => {
     await screen.findByPlaceholderText('密码');
     expect(credentialVault.verifySystemKeyGate).toHaveBeenCalledTimes(1);
     expect(passwordInput).toHaveAttribute('type', 'password');
+    expect(screen.queryByRole('button', { name: '重置 Passkey' })).not.toBeInTheDocument();
+  });
 
-    const resetButtons = await screen.findAllByRole('button', { name: '重置 Passkey' });
-    expect(resetButtons.length).toBeGreaterThan(0);
-    fireEvent.click(resetButtons[0]);
+  it('shows reset passkey button when passkey is registered and clears secrets on confirm', async () => {
+    vi.mocked(credentialVault.hasRegisteredSystemKey).mockResolvedValueOnce(true);
+    render(<WebDavSyncSection />);
+
+    const resetButton = await screen.findByRole('button', { name: '重置 Passkey' });
+    fireEvent.click(screen.getByRole('button', { name: '展开配置' }));
+    const passwordInput = await screen.findByPlaceholderText('密码');
+    expect(passwordInput).toHaveValue('secret-token-password');
+
+    fireEvent.click(resetButton);
 
     await vi.waitFor(() => {
       expect(confirmAction).toHaveBeenCalled();
@@ -117,6 +126,7 @@ describe('WebDavSyncSection', () => {
       expect(credentialVault.resetSystemKeyGate).toHaveBeenCalledTimes(1);
     });
     expect(passwordInput).toHaveValue('');
+    expect(screen.queryByRole('button', { name: '重置 Passkey' })).not.toBeInTheDocument();
   });
 
   it('shares passkey verification across password and passphrase reveals within one mount', async () => {

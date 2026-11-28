@@ -122,7 +122,6 @@ export const WebDavSyncSection: React.FC = () => {
   const [showPassphrase, setShowPassphrase] = useState(false);
   const [isSecretsUnlocked, setIsSecretsUnlocked] = useState(false);
   const [hasRegisteredGate, setHasRegisteredGate] = useState(false);
-  const [gateFailed, setGateFailed] = useState(false);
 
   const pendingUnlockRef = useRef<Promise<boolean> | null>(null);
   const passphraseSaveTimerRef = useRef<number | null>(null);
@@ -253,11 +252,13 @@ export const WebDavSyncSection: React.FC = () => {
     }
     const verified = await pendingUnlockRef.current;
     if (!verified) {
-      setGateFailed(true);
-      toast.warning('系统身份验证未通过');
+      toast.warning(
+        hasRegisteredGate
+          ? '系统身份验证未通过，若原 Passkey 已删除可重置后重设密码'
+          : '系统身份验证未通过'
+      );
       return false;
     }
-    setGateFailed(false);
     setHasRegisteredGate(true);
     setIsSecretsUnlocked(true);
     return true;
@@ -288,7 +289,6 @@ export const WebDavSyncSection: React.FC = () => {
       setShowPassphrase(false);
       setIsSecretsUnlocked(false);
       setHasRegisteredGate(false);
-      setGateFailed(false);
       toast.success('已重置 Passkey 并清空本地密码');
     } catch {
       toast.error('重置 Passkey 失败');
@@ -690,18 +690,6 @@ export const WebDavSyncSection: React.FC = () => {
             </div>
 
             <div className="flex items-center justify-end gap-2 pt-1">
-              {(hasRegisteredGate || gateFailed) && (
-                <PaperButton
-                  variant="ghost"
-                  size="sm"
-                  onClick={handleResetSystemGate}
-                  disabled={isSaving || isSyncing}
-                  className="mr-auto text-(--color-expense)"
-                >
-                  重置 Passkey
-                </PaperButton>
-              )}
-
               <PaperButton
                 variant="ghost"
                 size="sm"
@@ -817,20 +805,22 @@ export const WebDavSyncSection: React.FC = () => {
               </div>
             </div>
           )}
-          {gateFailed && (
-            <div className="mt-2.5 flex items-center justify-between gap-2 rounded-(--radius-sm) border border-dashed border-(--color-expense)/40 bg-(--color-expense-bg)/40 px-2.5 py-1.5 text-[11px] text-(--color-expense)">
-              <span>无法验证原 Passkey，可重置后重新设置密码</span>
-              <PaperButton
-                variant="ghost"
-                size="xs"
-                onClick={handleResetSystemGate}
-                className="shrink-0 text-(--color-expense)"
-              >
-                重置 Passkey
-              </PaperButton>
-            </div>
-          )}
         </div>
+
+        {hasRegisteredGate && (
+          <div className="mt-2.5 flex items-center justify-between pt-2.5 select-none rule-dashed-t">
+            <span className="text-[13px] font-medium text-(--ink-primary)">系统验证（Passkey）</span>
+            <PaperButton
+              variant="ghost"
+              size="xs"
+              onClick={handleResetSystemGate}
+              disabled={isSaving || isSyncing}
+              className="text-(--color-expense)"
+            >
+              重置 Passkey
+            </PaperButton>
+          </div>
+        )}
       </PaperCard>
 
       <SyncReviewModal
