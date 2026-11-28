@@ -5,6 +5,8 @@ import type { Transaction } from '../../types/transaction';
 import { hashString16 } from '../../utils/hash';
 import { canonicalizeValue } from './diffMerger';
 
+import { isValidSyncEncryptionMeta, type SyncEncryptionMeta } from './syncCrypto';
+
 export const SYNC_MANIFEST_VERSION = 2;
 export const SYNC_MANIFEST_FILE = 'manifest.json';
 export const SYNC_SETTINGS_FILE = 'settings.json';
@@ -14,6 +16,7 @@ export interface SyncManifest {
   version: typeof SYNC_MANIFEST_VERSION;
   updatedAt: string;
   files: Record<string, string>;
+  encryption?: SyncEncryptionMeta;
 }
 
 export interface SettingsShard {
@@ -46,6 +49,9 @@ export function isValidSyncManifest(value: unknown): value is SyncManifest {
   if (!obj.files || typeof obj.files !== 'object' || Array.isArray(obj.files)) return false;
   for (const val of Object.values(obj.files as Record<string, unknown>)) {
     if (typeof val !== 'string' || !val) return false;
+  }
+  if (obj.encryption !== undefined && !isValidSyncEncryptionMeta(obj.encryption)) {
+    return false;
   }
   return true;
 }

@@ -8,10 +8,12 @@ import {
   PlugsConnectedIcon as PlugZap,
   EyeIcon as Eye,
   EyeSlashIcon as EyeSlash,
+  DownloadSimpleIcon as Download,
 } from '@phosphor-icons/react';
 import { syncService } from '../../domain/sync/syncService';
 import type { SyncDiffPlan, SyncResolutionChoice } from '../../domain/sync/diffMerger';
 import { webdavClient, type WebDavConfig, type WebDavProxyMode } from '../../domain/sync/webdavClient';
+import { verifySystemKeyGate } from '../../utils/credentialVault';
 import { useAccountStore } from '../../stores/useAccountStore';
 import { useLedgerStore } from '../../stores/useLedgerStore';
 import { useCategoryStore } from '../../stores/useCategoryStore';
@@ -110,6 +112,9 @@ export const WebDavSyncSection: React.FC = () => {
   const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
   const [autoSyncDaily, setAutoSyncDaily] = useState(false);
   const [syncAttachments, setSyncAttachments] = useState(false);
+  const [encryptionEnabled, setEncryptionEnabled] = useState(false);
+  const [encryptionPassphrase, setEncryptionPassphrase] = useState('');
+  const [showPassphrase, setShowPassphrase] = useState(false);
 
   const [isTesting, setIsTesting] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
@@ -125,33 +130,44 @@ export const WebDavSyncSection: React.FC = () => {
     let mounted = true;
     void syncService
       .getWebDavConfig()
-      .then(({ config, lastSyncAt: lastSync, autoSyncDaily: autoDaily, syncAttachments: syncAtt }) => {
-        if (!mounted) return;
-        if (config) {
-          setUrl(config.url || '');
-          setUsername(config.username || '');
-          setPassword(config.password || '');
-          setSyncPath(config.syncPath || '');
-          setProxyMode(config.proxyMode || 'builtin');
-          setCustomProxyUrl(config.customProxyUrl || '');
-          if (config.customHeaders && Object.keys(config.customHeaders).length > 0) {
-            setCustomHeadersText(
-              Object.entries(config.customHeaders)
-                .map(([k, v]) => `${k}: ${v}`)
-                .join('\n')
-            );
+      .then(
+        ({
+          config,
+          lastSyncAt: lastSync,
+          autoSyncDaily: autoDaily,
+          syncAttachments: syncAtt,
+          encryptionEnabled: encEnabled,
+          encryptionPassphrase: encPass,
+        }) => {
+          if (!mounted) return;
+          if (config) {
+            setUrl(config.url || '');
+            setUsername(config.username || '');
+            setPassword(config.password || '');
+            setSyncPath(config.syncPath || '');
+            setProxyMode(config.proxyMode || 'builtin');
+            setCustomProxyUrl(config.customProxyUrl || '');
+            if (config.customHeaders && Object.keys(config.customHeaders).length > 0) {
+              setCustomHeadersText(
+                Object.entries(config.customHeaders)
+                  .map(([k, v]) => `${k}: ${v}`)
+                  .join('\n')
+              );
+            }
+          }
+          if (lastSync) {
+            setLastSyncAt(lastSync);
+          }
+          setAutoSyncDaily(autoDaily);
+          setSyncAttachments(syncAtt);
+          setEncryptionEnabled(Boolean(encEnabled));
+          setEncryptionPassphrase(encPass || '');
+          const pending = syncService.getPendingReview?.();
+          if (pending?.plan) {
+            setReviewPlan(pending.plan);
           }
         }
-        if (lastSync) {
-          setLastSyncAt(lastSync);
-        }
-        setAutoSyncDaily(autoDaily);
-        setSyncAttachments(syncAtt);
-        const pending = syncService.getPendingReview?.();
-        if (pending?.plan) {
-          setReviewPlan(pending.plan);
-        }
-      });
+      );
     return () => {
       mounted = false;
     };
@@ -204,15 +220,62 @@ export const WebDavSyncSection: React.FC = () => {
     }
   };
 
+  const handleTogglePasswordReveal = async () => {
+    if (!showPassword) {
+      const verified = await verifySystemKeyGate();
+      if (!verified) {
+        toast.warning('系统身份验证未通过');
+        return;
+      }
+    }
+    setShowPassword(!showPassword);
+  };
+
+  const handleTogglePassphraseReveal = async () => {
+    if (!showPassphrase) {
+      const verified = await verifySystemKeyGate();
+      if (!verified) {
+        toast.warning('系统身份验证未通过');
+        return;
+      }
+    }
+    setShowPassphrase(!showPassphrase);
+  };
+
+  const handleToggleEncryption = async () => {
+    const next = !encryptionEnabled;
+    if (next && !encryptionPassphrase.trim()) {
+      setEncryptionEnabled(true);
+      setIsOpen(true);
+      return;
+    }
+    setEncryptionEnabled(next);
+    try {
+      await syncService.setEncryptionConfig(next, encryptionPassphrase.trim());
+    } catch {
+      setEncryptionEnabled(!next);
+      toast.error('保存加密设置失败');
+    }
+  };
+
   const handleSave = async () => {
     if (!currentConfig.url || !currentConfig.username || !currentConfig.password) {
       toast.error('请填写完整的 WebDAV 地址、账号与密码');
       return;
     }
+    if (encryptionEnabled && !encryptionPassphrase.trim()) {
+      toast.error('请设置端到端加密口令');
+      return;
+    }
 
     setIsSaving(true);
     try {
-      await syncService.saveWebDavConfig(currentConfig, { autoSyncDaily, syncAttachments });
+      await syncService.saveWebDavConfig(currentConfig, {
+        autoSyncDaily,
+        syncAttachments,
+        encryptionEnabled,
+        encryptionPassphrase: encryptionPassphrase.trim(),
+      });
       toast.success('WebDAV 配置已保存');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '保存配置失败');
@@ -259,11 +322,25 @@ export const WebDavSyncSection: React.FC = () => {
       setIsOpen(true);
       return;
     }
+    if (encryptionEnabled && !encryptionPassphrase.trim()) {
+      toast.error('请先设置端到端加密口令');
+      setIsOpen(true);
+      return;
+    }
 
     setIsSyncing(true);
     try {
-      await syncService.saveWebDavConfig(currentConfig, { autoSyncDaily, syncAttachments });
-      const prep = await syncService.prepareWebDavSync(currentConfig, { syncAttachments });
+      await syncService.saveWebDavConfig(currentConfig, {
+        autoSyncDaily,
+        syncAttachments,
+        encryptionEnabled,
+        encryptionPassphrase: encryptionPassphrase.trim(),
+      });
+      const prep = await syncService.prepareWebDavSync(currentConfig, {
+        syncAttachments,
+        encryptionEnabled,
+        encryptionPassphrase: encryptionPassphrase.trim(),
+      });
 
       if (prep.status === 'needs_review' && prep.plan) {
         setReviewPlan(prep.plan);
@@ -498,25 +575,26 @@ export const WebDavSyncSection: React.FC = () => {
 
               <div className="space-y-1">
                 <label className="px-0.5 text-[11px] font-medium text-(--ink-tertiary)">密码</label>
-                <PaperInput
-                  type={showPassword ? 'text' : 'password'}
-                  placeholder="密码"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="h-9 text-xs"
-                  rightIcon={
-                    <PaperIconButton
-                      type="button"
-                      icon={showPassword ? EyeSlash : Eye}
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => setShowPassword(!showPassword)}
-                      title={showPassword ? '隐藏密码' : '显示密码'}
-                      aria-label={showPassword ? '隐藏密码' : '显示密码'}
-                      className="-mr-1 size-5.5"
-                    />
-                  }
-                />
+                  <PaperInput
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="current-password"
+                    placeholder="密码"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="h-9 text-xs"
+                    rightIcon={
+                      <PaperIconButton
+                        type="button"
+                        icon={showPassword ? EyeSlash : Eye}
+                        size="sm"
+                        variant="ghost"
+                        onClick={handleTogglePasswordReveal}
+                        title={showPassword ? '隐藏密码' : '显示密码'}
+                        aria-label={showPassword ? '隐藏密码' : '显示密码'}
+                        className="-mr-1 size-5.5"
+                      />
+                    }
+                  />
               </div>
             </div>
 
@@ -570,6 +648,59 @@ export const WebDavSyncSection: React.FC = () => {
             onChange={handleToggleSyncAttachments}
             aria-label="备份凭证附件"
           />
+        </div>
+
+        <div className="mt-2.5 pt-2.5 select-none rule-dashed-t">
+          <div className="flex items-center justify-between">
+            <span className="text-[13px] font-medium text-(--ink-primary)">端到端加密</span>
+            <PaperSwitch
+              checked={encryptionEnabled}
+              onChange={handleToggleEncryption}
+              aria-label="端到端加密"
+            />
+          </div>
+
+          {encryptionEnabled && (
+            <div className="mt-2.5 space-y-2">
+              <PaperInput
+                type={showPassphrase ? 'text' : 'password'}
+                autoComplete="new-password"
+                placeholder="设置同步加密口令"
+                value={encryptionPassphrase}
+                onChange={(e) => setEncryptionPassphrase(e.target.value)}
+                className="h-9 text-xs"
+                rightIcon={
+                  <PaperIconButton
+                    type="button"
+                    icon={showPassphrase ? EyeSlash : Eye}
+                    size="sm"
+                    variant="ghost"
+                    onClick={handleTogglePassphraseReveal}
+                    title={showPassphrase ? '隐藏加密口令' : '显示加密口令'}
+                    aria-label={showPassphrase ? '隐藏加密口令' : '显示加密口令'}
+                    className="-mr-1 size-5.5"
+                  />
+                }
+              />
+
+              <div className="rounded-(--radius-sm) border border-dashed border-(--rule-hairline) bg-(--paper-sunken)/60 p-2.5 text-[11px] leading-relaxed text-(--ink-secondary)">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-(--ink-primary)">异地离线解密说明</span>
+                  <a
+                    href="/decrypt.html"
+                    download="decrypt.html"
+                    className="inline-flex items-center gap-1 font-medium text-(--color-accent) hover:underline"
+                  >
+                    <Download className="size-3" />
+                    下载 decrypt.html
+                  </a>
+                </div>
+                <div className="mt-1">
+                  数据通过 AES-256-GCM 加密后上传，同步时会自动在网盘根目录附带 decrypt.html。在其他设备下载整个备份文件夹后，离线双击打开 decrypt.html 并输入口令即可还原明文 JSON 与附件。口令遗忘将无法恢复云端数据。
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       </PaperCard>
 

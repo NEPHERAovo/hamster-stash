@@ -3,11 +3,19 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import React from 'react';
 import { WebDavSyncSection } from '../../src/components/settings/WebDavSyncSection';
 import { syncService } from '../../src/domain/sync/syncService';
+import * as credentialVault from '../../src/utils/credentialVault';
+
+vi.mock('../../src/utils/credentialVault', () => ({
+  verifySystemKeyGate: vi.fn().mockResolvedValue(true),
+  wrapLocalSecret: vi.fn(async (s: string) => s),
+  unwrapLocalSecret: vi.fn(async (s: string) => s),
+}));
 
 vi.mock('../../src/domain/sync/syncService', () => ({
   syncService: {
     getWebDavConfig: vi.fn(),
     saveWebDavConfig: vi.fn(),
+    setEncryptionConfig: vi.fn(),
     testConnection: vi.fn(),
     sync: vi.fn(),
     prepareWebDavSync: vi.fn(),
@@ -41,6 +49,7 @@ vi.mock('../../src/stores/useToastStore', () => ({
 describe('WebDavSyncSection', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(credentialVault.verifySystemKeyGate).mockResolvedValue(true);
     vi.mocked(syncService.getWebDavConfig).mockResolvedValue({
       config: {
         url: 'https://dav.jianguoyun.com/dav/',
@@ -53,6 +62,9 @@ describe('WebDavSyncSection', () => {
       autoSyncDaily: false,
       syncAttachments: false,
       uploadedAttachmentIds: [],
+      encryptionEnabled: false,
+      encryptionPassphrase: '',
+      uploadedDecryptHtml: false,
     });
   });
 
@@ -68,11 +80,37 @@ describe('WebDavSyncSection', () => {
     const toggleEyeBtn = screen.getByRole('button', { name: '显示密码' });
     fireEvent.click(toggleEyeBtn);
 
+    expect(await screen.findByRole('button', { name: '隐藏密码' })).toBeInTheDocument();
     expect(passwordInput).toHaveAttribute('type', 'text');
-    expect(screen.getByRole('button', { name: '隐藏密码' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '隐藏密码' }));
     expect(passwordInput).toHaveAttribute('type', 'password');
+  });
+
+  it('blocks revealing password when system biometric verification fails', async () => {
+    vi.mocked(credentialVault.verifySystemKeyGate).mockResolvedValueOnce(false);
+    render(<WebDavSyncSection />);
+
+    fireEvent.click(screen.getByRole('button', { name: '展开配置' }));
+    const passwordInput = await screen.findByPlaceholderText('密码');
+    fireEvent.click(screen.getByRole('button', { name: '显示密码' }));
+
+    await screen.findByPlaceholderText('密码');
+    expect(credentialVault.verifySystemKeyGate).toHaveBeenCalledTimes(1);
+    expect(passwordInput).toHaveAttribute('type', 'password');
+  });
+
+  it('shows passphrase input and decrypt.html guide when encryption is enabled', async () => {
+    render(<WebDavSyncSection />);
+
+    const encSwitch = await screen.findByRole('switch', { name: '端到端加密' });
+    fireEvent.click(encSwitch);
+
+    expect(await screen.findByPlaceholderText('设置同步加密口令')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /下载 decrypt\.html/ })).toHaveAttribute(
+      'href',
+      '/decrypt.html'
+    );
   });
 
   it('fills preset url and selects proxy mode when preset chip is clicked', async () => {

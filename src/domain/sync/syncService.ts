@@ -3,6 +3,15 @@ import type { SettingsService } from '../settings/settingsService';
 import type { DataLifecycleService } from '../data/dataLifecycleService';
 import { webdavClient, type WebDavConfig } from './webdavClient';
 import {
+  createSyncEncryptionMeta,
+  decryptEnvelopeWithKey,
+  encryptTextWithKey,
+  isEncryptedEnvelope,
+  verifyAndDeriveSyncKey,
+  type SyncEncryptionMeta,
+} from './syncCrypto';
+import { wrapLocalSecret, unwrapLocalSecret } from '../../utils/credentialVault';
+import {
   areValuesCanonicallyEqual,
   buildThreeWaySyncPlan,
   resolveSyncPlan,
@@ -37,6 +46,7 @@ export {
 
 export const SYNC_DAY_CUTOFF_HOUR = 6;
 export const SYNC_BASE_SETTING_ID = 'webdav_sync_base';
+export const SYNC_DECRYPT_TOOL_FILE = 'decrypt.html';
 
 const LOCAL_ONLY_SETTING_KEYS = new Set<string>(['webdav_config', SYNC_BASE_SETTING_ID]);
 
@@ -47,6 +57,9 @@ export interface WebDavSettingRecord extends StoredEntity {
   autoSyncDaily?: boolean;
   syncAttachments?: boolean;
   uploadedAttachmentIds?: string[];
+  encryptionEnabled?: boolean;
+  encryptionPassphrase?: string;
+  uploadedDecryptHtml?: boolean;
 }
 
 export interface SyncBaseRecord extends StoredEntity {
@@ -125,6 +138,9 @@ export class SyncService {
     config: WebDavConfig;
     syncAttachments: boolean;
     remoteShardHashes?: Record<string, string>;
+    encryptionEnabled?: boolean;
+    encryptionPassphrase?: string;
+    remoteEncryptionMeta?: SyncEncryptionMeta;
   } | null = null;
   private autoSyncReviewSuppressedForSession = false;
 
@@ -170,25 +186,43 @@ export class SyncService {
     autoSyncDaily: boolean;
     syncAttachments: boolean;
     uploadedAttachmentIds: string[];
+    encryptionEnabled: boolean;
+    encryptionPassphrase: string;
+    uploadedDecryptHtml: boolean;
   }> {
     await this.ensureReady();
     try {
       const record = await this.settingsService.getSetting<WebDavSettingRecord>('webdav_config');
       if (record?.config) {
+        const [password, encryptionPassphrase] = await Promise.all([
+          unwrapLocalSecret(record.config.password || ''),
+          unwrapLocalSecret(record.encryptionPassphrase || ''),
+        ]);
         return {
-          config: record.config,
+          config: { ...record.config, password },
           lastSyncAt: record.lastSyncAt,
           autoSyncDaily: Boolean(record.autoSyncDaily),
           syncAttachments: Boolean(record.syncAttachments),
           uploadedAttachmentIds: Array.isArray(record.uploadedAttachmentIds)
             ? record.uploadedAttachmentIds
             : [],
+          encryptionEnabled: Boolean(record.encryptionEnabled),
+          encryptionPassphrase,
+          uploadedDecryptHtml: Boolean(record.uploadedDecryptHtml),
         };
       }
     } catch {
       void 0;
     }
-    return { config: null, autoSyncDaily: false, syncAttachments: false, uploadedAttachmentIds: [] };
+    return {
+      config: null,
+      autoSyncDaily: false,
+      syncAttachments: false,
+      uploadedAttachmentIds: [],
+      encryptionEnabled: false,
+      encryptionPassphrase: '',
+      uploadedDecryptHtml: false,
+    };
   }
 
   private async upsertWebDavSetting(
@@ -205,18 +239,44 @@ export class SyncService {
       autoSyncDaily: false,
       syncAttachments: false,
       uploadedAttachmentIds: [],
+      encryptionEnabled: false,
+      uploadedDecryptHtml: false,
       ...patch,
     });
   }
 
   async saveWebDavConfig(
     config: WebDavConfig,
-    options?: { autoSyncDaily?: boolean; syncAttachments?: boolean }
+    options?: {
+      autoSyncDaily?: boolean;
+      syncAttachments?: boolean;
+      encryptionEnabled?: boolean;
+      encryptionPassphrase?: string;
+    }
   ): Promise<void> {
+    const wrappedPassword = await wrapLocalSecret(config.password || '');
+    const wrappedPassphrase =
+      options?.encryptionPassphrase !== undefined
+        ? await wrapLocalSecret(options.encryptionPassphrase)
+        : undefined;
+
     await this.upsertWebDavSetting({
-      config,
+      config: { ...config, password: wrappedPassword },
       ...(options?.autoSyncDaily !== undefined ? { autoSyncDaily: options.autoSyncDaily } : {}),
       ...(options?.syncAttachments !== undefined ? { syncAttachments: options.syncAttachments } : {}),
+      ...(options?.encryptionEnabled !== undefined
+        ? { encryptionEnabled: options.encryptionEnabled }
+        : {}),
+      ...(wrappedPassphrase !== undefined ? { encryptionPassphrase: wrappedPassphrase } : {}),
+    });
+  }
+
+  async setEncryptionConfig(enabled: boolean, passphrase?: string): Promise<void> {
+    const wrappedPassphrase =
+      passphrase !== undefined ? await wrapLocalSecret(passphrase) : undefined;
+    await this.upsertWebDavSetting({
+      encryptionEnabled: enabled,
+      ...(wrappedPassphrase !== undefined ? { encryptionPassphrase: wrappedPassphrase } : {}),
     });
   }
 
@@ -292,11 +352,35 @@ export class SyncService {
   async recordSyncMetadata(patch: {
     lastSyncAt?: string;
     uploadedAttachmentIds?: string[];
+    uploadedDecryptHtml?: boolean;
   }): Promise<void> {
     try {
       await this.settingsService.patchSetting<WebDavSettingRecord>('webdav_config', patch);
     } catch {
       void 0;
+    }
+  }
+
+  private async ensureDecryptHtmlUploaded(
+    config: WebDavConfig,
+    alreadyUploaded: boolean
+  ): Promise<boolean> {
+    if (alreadyUploaded) return true;
+    try {
+      if (await webdavClient.fileExists(config, SYNC_DECRYPT_TOOL_FILE)) {
+        return true;
+      }
+      if (typeof fetch !== 'function' || typeof window === 'undefined') {
+        return false;
+      }
+      const resp = await fetch(`/${SYNC_DECRYPT_TOOL_FILE}`);
+      if (!resp.ok) return false;
+      const html = await resp.text();
+      if (!html.includes('HamsterStash')) return false;
+      await webdavClient.putFile(config, SYNC_DECRYPT_TOOL_FILE, html);
+      return true;
+    } catch {
+      return false;
     }
   }
 
@@ -316,16 +400,21 @@ export class SyncService {
     config: WebDavConfig,
     serialized: SerializedSyncShards,
     nowIso: string,
-    remoteShardHashes?: Record<string, string>
+    remoteShardHashes?: Record<string, string>,
+    encryption?: { key: CryptoKey; meta: SyncEncryptionMeta; forceAll?: boolean }
   ): Promise<void> {
     for (const [path, content] of serialized.shards.entries()) {
-      if (remoteShardHashes?.[path] === serialized.hashes[path]) continue;
-      await webdavClient.putFile(config, path, content);
+      if (!encryption?.forceAll && remoteShardHashes?.[path] === serialized.hashes[path]) continue;
+      const payload = encryption
+        ? JSON.stringify(await encryptTextWithKey(content, encryption.key))
+        : content;
+      await webdavClient.putFile(config, path, payload);
     }
     const manifest: SyncManifest = {
       version: SYNC_MANIFEST_VERSION,
       updatedAt: nowIso,
       files: serialized.hashes,
+      ...(encryption ? { encryption: encryption.meta } : {}),
     };
     await webdavClient.putFile(config, SYNC_MANIFEST_FILE, JSON.stringify(manifest));
   }
@@ -333,7 +422,8 @@ export class SyncService {
   private async fetchRemoteExportData(
     config: WebDavConfig,
     remoteManifest: SyncManifest,
-    baseRecord: SyncBaseRecord | null
+    baseRecord: SyncBaseRecord | null,
+    decryptKey: CryptoKey | null
   ): Promise<ExportData> {
     const cachedShards = baseRecord
       ? extractCachedShardsFromExport(baseRecord.snapshot)
@@ -350,10 +440,23 @@ export class SyncService {
       } else {
         const raw = await webdavClient.fetchFile(config, path);
         if (!raw) throw new Error('云端分片文件缺失，请检查云端目录完整性');
+        let parsedRaw: unknown;
         try {
-          parsed = JSON.parse(raw);
+          parsedRaw = JSON.parse(raw);
         } catch {
           throw new Error('解析云端分片数据失败，请确认远端文件完整性');
+        }
+        if (decryptKey) {
+          if (!isEncryptedEnvelope(parsedRaw)) {
+            throw new Error('云端分片加密格式异常，请确认远端文件完整性');
+          }
+          const plaintext = await decryptEnvelopeWithKey(parsedRaw, decryptKey);
+          parsed = JSON.parse(plaintext);
+        } else {
+          if (isEncryptedEnvelope(parsedRaw)) {
+            throw new Error('云端备份已加密，请先开启端到端加密并输入同步口令');
+          }
+          parsed = parsedRaw;
         }
       }
 
@@ -373,7 +476,8 @@ export class SyncService {
   private async backupMissingAttachments(
     config: WebDavConfig,
     transactions: Transaction[],
-    alreadyUploaded: string[]
+    alreadyUploaded: string[],
+    encryptKey: CryptoKey | null
   ): Promise<{ uploadedCount: number; nextUploadedIds: string[] }> {
     const uploadedSet = new Set(alreadyUploaded);
     const store = this.deps.attachmentStore;
@@ -393,17 +497,17 @@ export class SyncService {
       if (!local?.dataUrl) continue;
       const remotePath = `attachments/${attId}.json`;
       if (!(await webdavClient.fileExists(config, remotePath))) {
-        await webdavClient.putFile(
-          config,
-          remotePath,
-          JSON.stringify({
-            id: local.id,
-            name: local.name,
-            mimeType: local.mimeType,
-            size: local.size,
-            dataUrl: local.dataUrl,
-          })
-        );
+        const rawJson = JSON.stringify({
+          id: local.id,
+          name: local.name,
+          mimeType: local.mimeType,
+          size: local.size,
+          dataUrl: local.dataUrl,
+        });
+        const payload = encryptKey
+          ? JSON.stringify(await encryptTextWithKey(rawJson, encryptKey))
+          : rawJson;
+        await webdavClient.putFile(config, remotePath, payload);
         uploadedCount++;
       }
       uploadedSet.add(attId);
@@ -418,6 +522,8 @@ export class SyncService {
     shouldBackupAttachments: boolean;
     uploadedAttachmentIds: string[];
     nowIso: string;
+    encryptKey: CryptoKey | null;
+    uploadedDecryptHtml?: boolean;
     baseSnapshot?: { data: ExportData; shardHashes: Record<string, string> };
   }): Promise<number> {
     let uploadedCount = 0;
@@ -426,10 +532,18 @@ export class SyncService {
       const res = await this.backupMissingAttachments(
         params.config,
         params.transactions,
-        params.uploadedAttachmentIds
+        params.uploadedAttachmentIds,
+        params.encryptKey
       );
       uploadedCount = res.uploadedCount;
       nextUploadedIds = res.nextUploadedIds;
+    }
+    let nextUploadedDecryptHtml = params.uploadedDecryptHtml;
+    if (params.encryptKey && !params.uploadedDecryptHtml) {
+      nextUploadedDecryptHtml = await this.ensureDecryptHtmlUploaded(
+        params.config,
+        Boolean(params.uploadedDecryptHtml)
+      );
     }
     if (params.baseSnapshot) {
       await this.settingsService.saveSetting<SyncBaseRecord>(SYNC_BASE_SETTING_ID, {
@@ -441,6 +555,9 @@ export class SyncService {
     await this.recordSyncMetadata({
       lastSyncAt: params.nowIso,
       uploadedAttachmentIds: nextUploadedIds,
+      ...(nextUploadedDecryptHtml !== undefined
+        ? { uploadedDecryptHtml: nextUploadedDecryptHtml }
+        : {}),
     });
     this.pendingReviewPlan = null;
     this.autoSyncReviewSuppressedForSession = false;
@@ -448,14 +565,25 @@ export class SyncService {
   }
 
   async fetchAttachmentFromWebDav(attachmentId: string): Promise<string | null> {
-    const { config } = await this.getWebDavConfig();
+    const { config, encryptionEnabled, encryptionPassphrase } = await this.getWebDavConfig();
     const store = this.deps.attachmentStore;
     if (!config?.url || !config.username || !config.password || !store) return null;
 
     try {
       const content = await webdavClient.fetchFile(config, `attachments/${attachmentId}.json`);
       if (!content) return null;
-      const parsed = JSON.parse(content) as Partial<AttachmentRecord>;
+      let parsedUnknown: unknown = JSON.parse(content);
+      if (isEncryptedEnvelope(parsedUnknown)) {
+        if (!encryptionEnabled || !encryptionPassphrase) return null;
+        const manifestRaw = await webdavClient.fetchFile(config, SYNC_MANIFEST_FILE);
+        if (!manifestRaw) return null;
+        const manifest: unknown = JSON.parse(manifestRaw);
+        if (!isValidSyncManifest(manifest) || !manifest.encryption) return null;
+        const key = await verifyAndDeriveSyncKey(encryptionPassphrase, manifest.encryption);
+        const plaintext = await decryptEnvelopeWithKey(parsedUnknown, key);
+        parsedUnknown = JSON.parse(plaintext);
+      }
+      const parsed = parsedUnknown as Partial<AttachmentRecord>;
       if (!parsed.dataUrl) return null;
       await store.saveAttachment({
         id: attachmentId,
@@ -478,14 +606,46 @@ export class SyncService {
     return customConfig;
   }
 
+  private async resolveEncryptionContext(
+    encryptionEnabled: boolean,
+    encryptionPassphrase: string,
+    remoteEncryptionMeta?: SyncEncryptionMeta
+  ): Promise<{
+    encryptKey: CryptoKey | null;
+    decryptKey: CryptoKey | null;
+    meta?: SyncEncryptionMeta;
+    modeChanged: boolean;
+  }> {
+    if (remoteEncryptionMeta) {
+      if (!encryptionEnabled || !encryptionPassphrase) {
+        throw new Error('云端备份已加密，请先开启端到端加密并填写同步口令');
+      }
+      const key = await verifyAndDeriveSyncKey(encryptionPassphrase, remoteEncryptionMeta);
+      return { encryptKey: key, decryptKey: key, meta: remoteEncryptionMeta, modeChanged: false };
+    }
+
+    if (encryptionEnabled) {
+      const { encryption, key } = await createSyncEncryptionMeta(encryptionPassphrase);
+      return { encryptKey: key, decryptKey: null, meta: encryption, modeChanged: true };
+    }
+
+    return { encryptKey: null, decryptKey: null, modeChanged: false };
+  }
+
   async prepareWebDavSync(
     customConfig?: WebDavConfig,
-    options?: { syncAttachments?: boolean }
+    options?: {
+      syncAttachments?: boolean;
+      encryptionEnabled?: boolean;
+      encryptionPassphrase?: string;
+    }
   ): Promise<WebDavSyncPrepareResult> {
     await this.ensureReady();
     const stored = await this.getWebDavConfig();
     const config = this.resolveValidatedConfig(customConfig || stored.config || undefined);
     const shouldBackupAttachments = options?.syncAttachments ?? stored.syncAttachments;
+    const encryptionEnabled = options?.encryptionEnabled ?? stored.encryptionEnabled;
+    const encryptionPassphrase = options?.encryptionPassphrase ?? stored.encryptionPassphrase;
 
     const rawLocalData = await this.dataLifecycleService.exportData({ includeTombstones: true });
     const localData = sanitizeSyncPayload(rawLocalData);
@@ -494,13 +654,24 @@ export class SyncService {
     const now = new Date().toISOString();
 
     if (!remoteManifestContent) {
-      await this.uploadChangedShards(config, localSerialized, now);
+      const encCtx = await this.resolveEncryptionContext(encryptionEnabled, encryptionPassphrase);
+      await this.uploadChangedShards(
+        config,
+        localSerialized,
+        now,
+        undefined,
+        encCtx.encryptKey && encCtx.meta
+          ? { key: encCtx.encryptKey, meta: encCtx.meta, forceAll: true }
+          : undefined
+      );
       const uploadedAttachments = await this.finalizeSyncState({
         config,
         transactions: localData.transactions,
         shouldBackupAttachments,
         uploadedAttachmentIds: stored.uploadedAttachmentIds,
         nowIso: now,
+        encryptKey: encCtx.encryptKey,
+        uploadedDecryptHtml: stored.uploadedDecryptHtml,
         baseSnapshot: { data: localData, shardHashes: localSerialized.hashes },
       });
       return {
@@ -523,8 +694,15 @@ export class SyncService {
       throw new Error('云端同步数据格式不兼容或已损坏，请清空云端旧文件后重新同步');
     }
 
+    const encCtx = await this.resolveEncryptionContext(
+      encryptionEnabled,
+      encryptionPassphrase,
+      parsedManifest.encryption
+    );
+
     const baseRecord = await this.getBaseRecord();
     const hashesUnchanged =
+      !encCtx.modeChanged &&
       baseRecord &&
       areValuesCanonicallyEqual(parsedManifest.files, baseRecord.shardHashes) &&
       areValuesCanonicallyEqual(localSerialized.hashes, baseRecord.shardHashes);
@@ -536,21 +714,30 @@ export class SyncService {
         shouldBackupAttachments,
         uploadedAttachmentIds: stored.uploadedAttachmentIds,
         nowIso: now,
+        encryptKey: encCtx.encryptKey,
+        uploadedDecryptHtml: stored.uploadedDecryptHtml,
       });
       const attSuffix = uploadedAttachments > 0 ? `，另备份 ${uploadedAttachments} 个凭证附件` : '';
       return { status: 'up_to_date', uploadedAttachments, message: `同步完成：数据已是最新${attSuffix}` };
     }
 
-    const remoteData = await this.fetchRemoteExportData(config, parsedManifest, baseRecord);
+    const remoteData = await this.fetchRemoteExportData(
+      config,
+      parsedManifest,
+      baseRecord,
+      encCtx.decryptKey
+    );
     const plan = buildThreeWaySyncPlan(localData, remoteData, baseRecord?.snapshot ?? null);
 
-    if (plan.isStrictlyEqual) {
+    if (plan.isStrictlyEqual && !encCtx.modeChanged) {
       const uploadedAttachments = await this.finalizeSyncState({
         config,
         transactions: localData.transactions,
         shouldBackupAttachments,
         uploadedAttachmentIds: stored.uploadedAttachmentIds,
         nowIso: now,
+        encryptKey: encCtx.encryptKey,
+        uploadedDecryptHtml: stored.uploadedDecryptHtml,
         baseSnapshot: { data: localData, shardHashes: localSerialized.hashes },
       });
       const attSuffix = uploadedAttachments > 0 ? `，另备份 ${uploadedAttachments} 个凭证附件` : '';
@@ -561,6 +748,9 @@ export class SyncService {
       const committed = await this.commitWebDavSync(plan, {}, config, {
         syncAttachments: shouldBackupAttachments,
         remoteShardHashes: parsedManifest.files,
+        encryptionEnabled,
+        encryptionPassphrase,
+        remoteEncryptionMeta: parsedManifest.encryption,
       });
       return {
         status: 'synced',
@@ -576,6 +766,9 @@ export class SyncService {
       config,
       syncAttachments: shouldBackupAttachments,
       remoteShardHashes: parsedManifest.files,
+      encryptionEnabled,
+      encryptionPassphrase,
+      remoteEncryptionMeta: parsedManifest.encryption,
     };
 
     return {
@@ -591,15 +784,37 @@ export class SyncService {
     plan: SyncDiffPlan,
     resolutions: Record<string, SyncResolutionChoice> = {},
     customConfig?: WebDavConfig,
-    options?: { syncAttachments?: boolean; remoteShardHashes?: Record<string, string> }
+    options?: {
+      syncAttachments?: boolean;
+      remoteShardHashes?: Record<string, string>;
+      encryptionEnabled?: boolean;
+      encryptionPassphrase?: string;
+      remoteEncryptionMeta?: SyncEncryptionMeta;
+    }
   ): Promise<WebDavSyncCommitResult> {
     await this.ensureReady();
     const stored = await this.getWebDavConfig();
     const config = this.resolveValidatedConfig(customConfig || stored.config || undefined);
     const shouldBackupAttachments = options?.syncAttachments ?? stored.syncAttachments;
+    const encryptionEnabled =
+      options?.encryptionEnabled ??
+      this.pendingReviewPlan?.encryptionEnabled ??
+      stored.encryptionEnabled;
+    const encryptionPassphrase =
+      options?.encryptionPassphrase ??
+      this.pendingReviewPlan?.encryptionPassphrase ??
+      stored.encryptionPassphrase;
+    const remoteEncryptionMeta =
+      options?.remoteEncryptionMeta ?? this.pendingReviewPlan?.remoteEncryptionMeta;
     const effectiveRemoteShardHashes =
       options?.remoteShardHashes ?? this.pendingReviewPlan?.remoteShardHashes;
     const now = new Date().toISOString();
+
+    const encCtx = await this.resolveEncryptionContext(
+      encryptionEnabled,
+      encryptionPassphrase,
+      remoteEncryptionMeta
+    );
 
     const mergeResult = resolveSyncPlan(plan, resolutions, { retainTombstones: true, nowIso: now });
     const cleanMerged = sanitizeSyncPayload(mergeResult.merged);
@@ -612,8 +827,16 @@ export class SyncService {
       this.deps.onDataImported?.();
     }
 
-    if (mergeResult.changedRemote) {
-      await this.uploadChangedShards(config, mergedSerialized, now, effectiveRemoteShardHashes);
+    if (mergeResult.changedRemote || encCtx.modeChanged) {
+      await this.uploadChangedShards(
+        config,
+        mergedSerialized,
+        now,
+        effectiveRemoteShardHashes,
+        encCtx.encryptKey && encCtx.meta
+          ? { key: encCtx.encryptKey, meta: encCtx.meta, forceAll: encCtx.modeChanged }
+          : undefined
+      );
     }
 
     const uploadedAttachments = await this.finalizeSyncState({
@@ -622,6 +845,8 @@ export class SyncService {
       shouldBackupAttachments,
       uploadedAttachmentIds: stored.uploadedAttachmentIds,
       nowIso: now,
+      encryptKey: encCtx.encryptKey,
+      uploadedDecryptHtml: stored.uploadedDecryptHtml,
       baseSnapshot: { data: cleanMerged, shardHashes: mergedSerialized.hashes },
     });
 
