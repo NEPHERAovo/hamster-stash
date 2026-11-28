@@ -148,16 +148,9 @@ export const PaperSelect = React.forwardRef<HTMLSelectElement, PaperSelectProps>
       const spaceBelow = viewportHeight - rect.bottom - 12;
       const spaceAbove = rect.top - 12;
 
-      let nextPlacement: 'bottom' | 'top' = 'bottom';
-      let nextMaxHeight = 260;
-
-      if (spaceBelow < 180 && spaceAbove > spaceBelow) {
-        nextPlacement = 'top';
-        nextMaxHeight = Math.min(260, Math.max(100, Math.floor(spaceAbove)));
-      } else {
-        nextPlacement = 'bottom';
-        nextMaxHeight = Math.min(260, Math.max(100, Math.floor(spaceBelow)));
-      }
+      const isTop = spaceBelow < 180 && spaceAbove > spaceBelow;
+      const nextPlacement: 'bottom' | 'top' = isTop ? 'top' : 'bottom';
+      const nextMaxHeight = Math.min(260, Math.max(100, Math.floor(isTop ? spaceAbove : spaceBelow)));
 
       setPlacement(nextPlacement);
       setMaxListHeight(nextMaxHeight);

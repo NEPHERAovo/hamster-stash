@@ -127,9 +127,9 @@ export function computePendingInstallments(
     if (monthDelta >= config.months) continue;
 
     const baseMonthly = Math.floor(totalAmount / config.months);
-    let remainingMonths = 0;
-    let elapsedMonths = 0;
-    let remainingDebt = 0;
+    let remainingMonths: number;
+    let elapsedMonths: number;
+    let remainingDebt: number;
 
     if (monthDelta < 0) {
       elapsedMonths = 0;

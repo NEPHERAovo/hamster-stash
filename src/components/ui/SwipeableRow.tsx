@@ -126,7 +126,7 @@ export const SwipeableRow: React.FC<SwipeableRowProps> = ({
     }
 
     const vx = velocityRef.current.getVelocity(performance.now());
-    let shouldOpen = false;
+    let shouldOpen: boolean;
     if (vx < -0.35) {
       shouldOpen = currentOffsetRef.current < -16;
     } else if (vx > 0.35) {

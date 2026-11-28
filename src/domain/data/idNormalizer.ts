@@ -24,7 +24,7 @@ function allocateDeterministicId(
   occurrenceMap: Map<string, number>,
   usedIds: Set<string>
 ): string {
-  let nextId = '';
+  let nextId: string;
   do {
     const occurrence = occurrenceMap.get(basePayload) ?? 0;
     occurrenceMap.set(basePayload, occurrence + 1);
