@@ -129,6 +129,24 @@ async function registerPlatformCredential(): Promise<boolean> {
   return true;
 }
 
+export async function hasRegisteredSystemKey(): Promise<boolean> {
+  if (!canUseVault()) return false;
+  try {
+    const db = await getVaultDb();
+    const rec = (await db.get(VAULT_STORE, WEBAUTHN_CRED_ID)) as VaultRecord | undefined;
+    return Boolean(rec?.rawId);
+  } catch {
+    return false;
+  }
+}
+
+export async function resetSystemKeyGate(): Promise<void> {
+  if (!canUseVault()) return;
+  const db = await getVaultDb();
+  await db.delete(VAULT_STORE, WEBAUTHN_CRED_ID);
+  await db.delete(VAULT_STORE, MASTER_KEY_ID);
+}
+
 export async function verifySystemKeyGate(): Promise<boolean> {
   const supported = await isPlatformAuthenticatorSupported();
   if (!supported || typeof navigator === 'undefined' || !navigator.credentials) {
@@ -148,29 +166,15 @@ export async function verifySystemKeyGate(): Promise<boolean> {
     }
 
     const challenge = globalThis.crypto.getRandomValues(new Uint8Array(32));
-    try {
-      const assertion = await navigator.credentials.get({
-        publicKey: {
-          challenge,
-          allowCredentials: [{ id: rawId, type: 'public-key' }],
-          userVerification: 'required',
-          timeout: 60_000,
-        },
-      });
-      return Boolean(assertion);
-    } catch (err) {
-      if (
-        err instanceof DOMException &&
-        (err.name === 'InvalidStateError' || err.name === 'NotFoundError')
-      ) {
-        if (canUseVault()) {
-          const db = await getVaultDb();
-          await db.delete(VAULT_STORE, WEBAUTHN_CRED_ID);
-        }
-        return await registerPlatformCredential();
-      }
-      return false;
-    }
+    const assertion = await navigator.credentials.get({
+      publicKey: {
+        challenge,
+        allowCredentials: [{ id: rawId, type: 'public-key' }],
+        userVerification: 'required',
+        timeout: 60_000,
+      },
+    });
+    return Boolean(assertion);
   } catch {
     return false;
   }

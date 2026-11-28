@@ -280,6 +280,17 @@ export class SyncService {
     });
   }
 
+  async clearStoredSecrets(): Promise<void> {
+    await this.ensureReady();
+    const existing = await this.settingsService.getSetting<WebDavSettingRecord>('webdav_config');
+    if (!existing) return;
+    await this.settingsService.patchSetting<WebDavSettingRecord>('webdav_config', {
+      config: { ...existing.config, password: '' },
+      encryptionEnabled: false,
+      encryptionPassphrase: '',
+    });
+  }
+
   async setAutoSyncDaily(enabled: boolean): Promise<void> {
     await this.upsertWebDavSetting({ autoSyncDaily: enabled });
   }
