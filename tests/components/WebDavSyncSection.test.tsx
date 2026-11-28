@@ -4,11 +4,18 @@ import React from 'react';
 import { WebDavSyncSection } from '../../src/components/settings/WebDavSyncSection';
 import { syncService } from '../../src/domain/sync/syncService';
 import * as credentialVault from '../../src/utils/credentialVault';
+import { confirmAction } from '../../src/stores/useConfirmStore';
 
 vi.mock('../../src/utils/credentialVault', () => ({
   verifySystemKeyGate: vi.fn().mockResolvedValue(true),
+  hasRegisteredSystemKey: vi.fn().mockResolvedValue(false),
+  resetSystemKeyGate: vi.fn().mockResolvedValue(undefined),
   wrapLocalSecret: vi.fn(async (s: string) => s),
   unwrapLocalSecret: vi.fn(async (s: string) => s),
+}));
+
+vi.mock('../../src/stores/useConfirmStore', () => ({
+  confirmAction: vi.fn().mockResolvedValue(true),
 }));
 
 vi.mock('../../src/domain/sync/syncService', () => ({
@@ -16,6 +23,7 @@ vi.mock('../../src/domain/sync/syncService', () => ({
     getWebDavConfig: vi.fn(),
     saveWebDavConfig: vi.fn().mockResolvedValue(undefined),
     setEncryptionConfig: vi.fn().mockResolvedValue(undefined),
+    clearStoredSecrets: vi.fn().mockResolvedValue(undefined),
     testConnection: vi.fn(),
     sync: vi.fn(),
     prepareWebDavSync: vi.fn(),
@@ -87,7 +95,7 @@ describe('WebDavSyncSection', () => {
     expect(passwordInput).toHaveAttribute('type', 'password');
   });
 
-  it('blocks revealing password when system biometric verification fails', async () => {
+  it('blocks revealing password when system biometric verification fails and offers reset', async () => {
     vi.mocked(credentialVault.verifySystemKeyGate).mockResolvedValueOnce(false);
     render(<WebDavSyncSection />);
 
@@ -98,6 +106,17 @@ describe('WebDavSyncSection', () => {
     await screen.findByPlaceholderText('密码');
     expect(credentialVault.verifySystemKeyGate).toHaveBeenCalledTimes(1);
     expect(passwordInput).toHaveAttribute('type', 'password');
+
+    const resetButtons = await screen.findAllByRole('button', { name: '重置 Passkey' });
+    expect(resetButtons.length).toBeGreaterThan(0);
+    fireEvent.click(resetButtons[0]);
+
+    await vi.waitFor(() => {
+      expect(confirmAction).toHaveBeenCalled();
+      expect(syncService.clearStoredSecrets).toHaveBeenCalledTimes(1);
+      expect(credentialVault.resetSystemKeyGate).toHaveBeenCalledTimes(1);
+    });
+    expect(passwordInput).toHaveValue('');
   });
 
   it('shares passkey verification across password and passphrase reveals within one mount', async () => {

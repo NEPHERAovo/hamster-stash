@@ -13,13 +13,18 @@ import {
 import { syncService } from '../../domain/sync/syncService';
 import type { SyncDiffPlan, SyncResolutionChoice } from '../../domain/sync/diffMerger';
 import { webdavClient, type WebDavConfig, type WebDavProxyMode } from '../../domain/sync/webdavClient';
-import { verifySystemKeyGate } from '../../utils/credentialVault';
+import {
+  hasRegisteredSystemKey,
+  resetSystemKeyGate,
+  verifySystemKeyGate,
+} from '../../utils/credentialVault';
 import { useAccountStore } from '../../stores/useAccountStore';
 import { useLedgerStore } from '../../stores/useLedgerStore';
 import { useCategoryStore } from '../../stores/useCategoryStore';
 import { useThemeStore } from '../../stores/useThemeStore';
 import { usePreferenceStore } from '../../stores/usePreferenceStore';
 import { toast } from '../../stores/useToastStore';
+import { confirmAction } from '../../stores/useConfirmStore';
 import { SyncReviewModal } from './SyncReviewModal';
 import { PaperButton } from '../ui/PaperButton';
 import { PaperCard } from '../ui/PaperCard';
@@ -116,6 +121,8 @@ export const WebDavSyncSection: React.FC = () => {
   const [encryptionPassphrase, setEncryptionPassphrase] = useState('');
   const [showPassphrase, setShowPassphrase] = useState(false);
   const [isSecretsUnlocked, setIsSecretsUnlocked] = useState(false);
+  const [hasRegisteredGate, setHasRegisteredGate] = useState(false);
+  const [gateFailed, setGateFailed] = useState(false);
 
   const pendingUnlockRef = useRef<Promise<boolean> | null>(null);
   const passphraseSaveTimerRef = useRef<number | null>(null);
@@ -133,6 +140,9 @@ export const WebDavSyncSection: React.FC = () => {
 
   useEffect(() => {
     let mounted = true;
+    void hasRegisteredSystemKey().then((registered) => {
+      if (mounted) setHasRegisteredGate(registered);
+    });
     void syncService
       .getWebDavConfig()
       .then(
@@ -243,11 +253,46 @@ export const WebDavSyncSection: React.FC = () => {
     }
     const verified = await pendingUnlockRef.current;
     if (!verified) {
+      setGateFailed(true);
       toast.warning('系统身份验证未通过');
       return false;
     }
+    setGateFailed(false);
+    setHasRegisteredGate(true);
     setIsSecretsUnlocked(true);
     return true;
+  };
+
+  const handleResetSystemGate = async () => {
+    const confirmed = await confirmAction({
+      title: '重置 Passkey',
+      message: '重置 Passkey 将清空本地已保存的 WebDAV 密码与端到端加密口令，之后可重新填写并绑定新的系统验证。是否继续？',
+      confirmText: '清空并重置',
+      cancelText: '取消',
+      isDestructive: true,
+    });
+    if (!confirmed) return;
+
+    try {
+      if (passphraseSaveTimerRef.current !== null) {
+        window.clearTimeout(passphraseSaveTimerRef.current);
+        passphraseSaveTimerRef.current = null;
+      }
+      await syncService.clearStoredSecrets();
+      await resetSystemKeyGate();
+      setPassword('');
+      setEncryptionPassphrase('');
+      setEncryptionEnabled(false);
+      latestEncryptionRef.current = { enabled: false, passphrase: '' };
+      setShowPassword(false);
+      setShowPassphrase(false);
+      setIsSecretsUnlocked(false);
+      setHasRegisteredGate(false);
+      setGateFailed(false);
+      toast.success('已重置 Passkey 并清空本地密码');
+    } catch {
+      toast.error('重置 Passkey 失败');
+    }
   };
 
   const handleTogglePasswordReveal = async () => {
@@ -645,6 +690,18 @@ export const WebDavSyncSection: React.FC = () => {
             </div>
 
             <div className="flex items-center justify-end gap-2 pt-1">
+              {(hasRegisteredGate || gateFailed) && (
+                <PaperButton
+                  variant="ghost"
+                  size="sm"
+                  onClick={handleResetSystemGate}
+                  disabled={isSaving || isSyncing}
+                  className="mr-auto text-(--color-expense)"
+                >
+                  重置 Passkey
+                </PaperButton>
+              )}
+
               <PaperButton
                 variant="ghost"
                 size="sm"
@@ -758,6 +815,19 @@ export const WebDavSyncSection: React.FC = () => {
                   数据通过 AES-256-GCM 加密后上传，同步时会自动在网盘根目录附带 decrypt.html。在其他设备下载整个备份文件夹后，离线双击打开 decrypt.html 并输入口令即可还原明文 JSON 与附件。口令遗忘将无法恢复云端数据。
                 </div>
               </div>
+            </div>
+          )}
+          {gateFailed && (
+            <div className="mt-2.5 flex items-center justify-between gap-2 rounded-(--radius-sm) border border-dashed border-(--color-expense)/40 bg-(--color-expense-bg)/40 px-2.5 py-1.5 text-[11px] text-(--color-expense)">
+              <span>无法验证原 Passkey，可重置后重新设置密码</span>
+              <PaperButton
+                variant="ghost"
+                size="xs"
+                onClick={handleResetSystemGate}
+                className="shrink-0 text-(--color-expense)"
+              >
+                重置 Passkey
+              </PaperButton>
             </div>
           )}
         </div>
