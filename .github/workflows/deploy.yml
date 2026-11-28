@@ -109,5 +109,4 @@ jobs:
           git add package.json
           git commit -m "chore(release): v${VERSION}" -m "Source: ${SOURCE_SHA} (${SOURCE_SUBJECT})"
           git tag "v${VERSION}"
-          git push origin "refs/tags/v${VERSION}"
-          git push origin HEAD:refs/heads/production --force
+          git push --atomic origin "+HEAD:refs/heads/production" "refs/tags/v${VERSION}"
