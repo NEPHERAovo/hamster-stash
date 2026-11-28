@@ -95,38 +95,47 @@ export async function isPlatformAuthenticatorSupported(): Promise<boolean> {
   }
 }
 
-async function registerPlatformCredential(): Promise<boolean> {
-  const challenge = globalThis.crypto.getRandomValues(new Uint8Array(32));
-  const userId = globalThis.crypto.getRandomValues(new Uint8Array(16));
-  const cred = await navigator.credentials.create({
-    publicKey: {
-      challenge,
-      rp: { name: 'HamsterStash' },
-      user: {
-        id: userId,
-        name: 'hamsterstash-local',
-        displayName: 'HamsterStash',
-      },
-      pubKeyCredParams: [
-        { type: 'public-key', alg: -7 },
-        { type: 'public-key', alg: -257 },
-      ],
-      authenticatorSelection: {
-        authenticatorAttachment: 'platform',
-        userVerification: 'required',
-        residentKey: 'discouraged',
-      },
-      timeout: 60_000,
-    },
-  });
-
-  if (!cred || cred.type !== 'public-key') return false;
-  const pkCred = cred as PublicKeyCredential;
-  if (canUseVault()) {
-    const db = await getVaultDb();
-    await db.put(VAULT_STORE, { id: WEBAUTHN_CRED_ID, rawId: pkCred.rawId });
+export async function registerSystemKeyGate(): Promise<boolean> {
+  const supported = await isPlatformAuthenticatorSupported();
+  if (!supported || typeof navigator === 'undefined' || !navigator.credentials) {
+    return false;
   }
-  return true;
+
+  try {
+    const challenge = globalThis.crypto.getRandomValues(new Uint8Array(32));
+    const userId = globalThis.crypto.getRandomValues(new Uint8Array(16));
+    const cred = await navigator.credentials.create({
+      publicKey: {
+        challenge,
+        rp: { name: 'HamsterStash' },
+        user: {
+          id: userId,
+          name: 'hamsterstash-local',
+          displayName: 'HamsterStash',
+        },
+        pubKeyCredParams: [
+          { type: 'public-key', alg: -7 },
+          { type: 'public-key', alg: -257 },
+        ],
+        authenticatorSelection: {
+          authenticatorAttachment: 'platform',
+          userVerification: 'required',
+          residentKey: 'discouraged',
+        },
+        timeout: 60_000,
+      },
+    });
+
+    if (!cred || cred.type !== 'public-key') return false;
+    const pkCred = cred as PublicKeyCredential;
+    if (canUseVault()) {
+      const db = await getVaultDb();
+      await db.put(VAULT_STORE, { id: WEBAUTHN_CRED_ID, rawId: pkCred.rawId });
+    }
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export async function hasRegisteredSystemKey(): Promise<boolean> {
@@ -138,6 +147,12 @@ export async function hasRegisteredSystemKey(): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+export async function disableSystemKeyGate(): Promise<void> {
+  if (!canUseVault()) return;
+  const db = await getVaultDb();
+  await db.delete(VAULT_STORE, WEBAUTHN_CRED_ID);
 }
 
 export async function resetSystemKeyGate(): Promise<void> {
@@ -162,7 +177,7 @@ export async function verifySystemKeyGate(): Promise<boolean> {
     }
 
     if (!rawId) {
-      return await registerPlatformCredential();
+      return false;
     }
 
     const challenge = globalThis.crypto.getRandomValues(new Uint8Array(32));
