@@ -66,10 +66,10 @@ export default defineConfig([
     extends: [
       js.configs.recommended,
       tseslint.configs.recommended,
-      reactHooks.configs['recommended-latest'],
       reactRefresh.configs.vite,
     ],
     plugins: {
+      'react-hooks': reactHooks,
       tailwindcss: tailwind,
       'local-ui': localUiPlugin,
     },
@@ -78,6 +78,8 @@ export default defineConfig([
       globals: globals.browser,
     },
     rules: {
+      'react-hooks/rules-of-hooks': 'error',
+      'react-hooks/exhaustive-deps': 'warn',
       'no-nested-ternary': 'error',
       'tailwindcss/no-contradicting-classname': 'error',
       'tailwindcss/enforces-shorthand': 'error',
