@@ -14,7 +14,10 @@ import { syncService } from '../../domain/sync/syncService';
 import type { SyncDiffPlan, SyncResolutionChoice } from '../../domain/sync/diffMerger';
 import { webdavClient, type WebDavConfig, type WebDavProxyMode } from '../../domain/sync/webdavClient';
 import {
+  disableSystemKeyGate,
   hasRegisteredSystemKey,
+  isPlatformAuthenticatorSupported,
+  registerSystemKeyGate,
   resetSystemKeyGate,
   verifySystemKeyGate,
 } from '../../utils/credentialVault';
@@ -121,7 +124,9 @@ export const WebDavSyncSection: React.FC = () => {
   const [encryptionPassphrase, setEncryptionPassphrase] = useState('');
   const [showPassphrase, setShowPassphrase] = useState(false);
   const [isSecretsUnlocked, setIsSecretsUnlocked] = useState(false);
-  const [hasRegisteredGate, setHasRegisteredGate] = useState(false);
+  const [passkeySupported, setPasskeySupported] = useState(false);
+  const [passkeyEnabled, setPasskeyEnabled] = useState(false);
+  const [isUpdatingPasskey, setIsUpdatingPasskey] = useState(false);
 
   const pendingUnlockRef = useRef<Promise<boolean> | null>(null);
   const passphraseSaveTimerRef = useRef<number | null>(null);
@@ -139,9 +144,13 @@ export const WebDavSyncSection: React.FC = () => {
 
   useEffect(() => {
     let mounted = true;
-    void hasRegisteredSystemKey().then((registered) => {
-      if (mounted) setHasRegisteredGate(registered);
-    });
+    void Promise.all([isPlatformAuthenticatorSupported(), hasRegisteredSystemKey()]).then(
+      ([supported, registered]) => {
+        if (!mounted) return;
+        setPasskeySupported(supported);
+        setPasskeyEnabled(supported && registered);
+      }
+    );
     void syncService
       .getWebDavConfig()
       .then(
@@ -244,7 +253,7 @@ export const WebDavSyncSection: React.FC = () => {
   };
 
   const ensureSecretsUnlocked = async (): Promise<boolean> => {
-    if (isSecretsUnlocked) return true;
+    if (!passkeyEnabled || isSecretsUnlocked) return true;
     if (!pendingUnlockRef.current) {
       pendingUnlockRef.current = verifySystemKeyGate().finally(() => {
         pendingUnlockRef.current = null;
@@ -252,16 +261,41 @@ export const WebDavSyncSection: React.FC = () => {
     }
     const verified = await pendingUnlockRef.current;
     if (!verified) {
-      toast.warning(
-        hasRegisteredGate
-          ? '系统身份验证未通过，若原 Passkey 已删除可重置后重设密码'
-          : '系统身份验证未通过'
-      );
+      toast.warning('系统身份验证未通过，若原 Passkey 已删除可点击「重置」清空密码后重设');
       return false;
     }
-    setHasRegisteredGate(true);
     setIsSecretsUnlocked(true);
     return true;
+  };
+
+  const handleTogglePasskey = async () => {
+    if (isUpdatingPasskey) return;
+    setIsUpdatingPasskey(true);
+    try {
+      if (!passkeyEnabled) {
+        const registered = await registerSystemKeyGate();
+        if (!registered) {
+          toast.warning('系统身份验证未通过');
+          return;
+        }
+        setPasskeyEnabled(true);
+        setShowPassword(false);
+        setShowPassphrase(false);
+        setIsSecretsUnlocked(false);
+        return;
+      }
+
+      if (!(await ensureSecretsUnlocked())) {
+        return;
+      }
+      await disableSystemKeyGate();
+      setPasskeyEnabled(false);
+      setIsSecretsUnlocked(false);
+    } catch {
+      toast.error('更新 Passkey 设置失败');
+    } finally {
+      setIsUpdatingPasskey(false);
+    }
   };
 
   const handleResetSystemGate = async () => {
@@ -288,7 +322,7 @@ export const WebDavSyncSection: React.FC = () => {
       setShowPassword(false);
       setShowPassphrase(false);
       setIsSecretsUnlocked(false);
-      setHasRegisteredGate(false);
+      setPasskeyEnabled(false);
       toast.success('已重置 Passkey 并清空本地密码');
     } catch {
       toast.error('重置 Passkey 失败');
@@ -807,18 +841,28 @@ export const WebDavSyncSection: React.FC = () => {
           )}
         </div>
 
-        {hasRegisteredGate && (
+        {passkeySupported && (
           <div className="mt-2.5 flex items-center justify-between pt-2.5 select-none rule-dashed-t">
-            <span className="text-[13px] font-medium text-(--ink-primary)">系统验证（Passkey）</span>
-            <PaperButton
-              variant="ghost"
-              size="xs"
-              onClick={handleResetSystemGate}
-              disabled={isSaving || isSyncing}
-              className="text-(--color-expense)"
-            >
-              重置 Passkey
-            </PaperButton>
+            <span className="text-[13px] font-medium text-(--ink-primary)">Passkey 密码保护</span>
+            <div className="flex items-center gap-2">
+              {passkeyEnabled && (
+                <PaperButton
+                  variant="ghost"
+                  size="xs"
+                  onClick={handleResetSystemGate}
+                  disabled={isSaving || isSyncing || isUpdatingPasskey}
+                  className="h-6 px-1.5 text-[11px] text-(--color-expense)"
+                >
+                  重置
+                </PaperButton>
+              )}
+              <PaperSwitch
+                checked={passkeyEnabled}
+                onChange={handleTogglePasskey}
+                disabled={isUpdatingPasskey}
+                aria-label="Passkey 密码保护"
+              />
+            </div>
           </div>
         )}
       </PaperCard>

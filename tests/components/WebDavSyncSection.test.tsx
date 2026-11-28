@@ -7,6 +7,9 @@ import * as credentialVault from '../../src/utils/credentialVault';
 import { confirmAction } from '../../src/stores/useConfirmStore';
 
 vi.mock('../../src/utils/credentialVault', () => ({
+  isPlatformAuthenticatorSupported: vi.fn().mockResolvedValue(true),
+  registerSystemKeyGate: vi.fn().mockResolvedValue(true),
+  disableSystemKeyGate: vi.fn().mockResolvedValue(undefined),
   verifySystemKeyGate: vi.fn().mockResolvedValue(true),
   hasRegisteredSystemKey: vi.fn().mockResolvedValue(false),
   resetSystemKeyGate: vi.fn().mockResolvedValue(undefined),
@@ -57,6 +60,10 @@ vi.mock('../../src/stores/useToastStore', () => ({
 describe('WebDavSyncSection', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(credentialVault.isPlatformAuthenticatorSupported).mockResolvedValue(true);
+    vi.mocked(credentialVault.registerSystemKeyGate).mockResolvedValue(true);
+    vi.mocked(credentialVault.disableSystemKeyGate).mockResolvedValue(undefined);
+    vi.mocked(credentialVault.hasRegisteredSystemKey).mockResolvedValue(false);
     vi.mocked(credentialVault.verifySystemKeyGate).mockResolvedValue(true);
     vi.mocked(syncService.getWebDavConfig).mockResolvedValue({
       config: {
@@ -76,7 +83,7 @@ describe('WebDavSyncSection', () => {
     });
   });
 
-  it('toggles password visibility when clicking eye button', async () => {
+  it('toggles password visibility directly without passkey prompt when passkey is disabled', async () => {
     render(<WebDavSyncSection />);
 
     const expandBtn = screen.getByRole('button', { name: '展开配置' });
@@ -90,30 +97,66 @@ describe('WebDavSyncSection', () => {
 
     expect(await screen.findByRole('button', { name: '隐藏密码' })).toBeInTheDocument();
     expect(passwordInput).toHaveAttribute('type', 'text');
+    expect(credentialVault.verifySystemKeyGate).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: '隐藏密码' }));
     expect(passwordInput).toHaveAttribute('type', 'password');
   });
 
-  it('blocks revealing password when system biometric verification fails', async () => {
+  it('hides passkey switch when platform authenticator is unsupported', async () => {
+    vi.mocked(credentialVault.isPlatformAuthenticatorSupported).mockResolvedValueOnce(false);
+    render(<WebDavSyncSection />);
+
+    await screen.findByRole('switch', { name: '端到端加密' });
+    expect(screen.queryByRole('switch', { name: 'Passkey 密码保护' })).not.toBeInTheDocument();
+  });
+
+  it('registers passkey when manually toggling the passkey switch on and reveals reset button', async () => {
+    render(<WebDavSyncSection />);
+
+    const passkeySwitch = await screen.findByRole('switch', { name: 'Passkey 密码保护' });
+    expect(passkeySwitch).toHaveAttribute('aria-checked', 'false');
+    expect(screen.queryByRole('button', { name: '重置' })).not.toBeInTheDocument();
+
+    fireEvent.click(passkeySwitch);
+
+    await vi.waitFor(() => {
+      expect(credentialVault.registerSystemKeyGate).toHaveBeenCalledTimes(1);
+    });
+    expect(await screen.findByRole('button', { name: '重置' })).toBeInTheDocument();
+    expect(passkeySwitch).toHaveAttribute('aria-checked', 'true');
+
+    fireEvent.click(passkeySwitch);
+
+    await vi.waitFor(() => {
+      expect(credentialVault.verifySystemKeyGate).toHaveBeenCalledTimes(1);
+      expect(credentialVault.disableSystemKeyGate).toHaveBeenCalledTimes(1);
+    });
+    expect(passkeySwitch).toHaveAttribute('aria-checked', 'false');
+    expect(screen.queryByRole('button', { name: '重置' })).not.toBeInTheDocument();
+  });
+
+  it('blocks revealing password when passkey is enabled and verification fails', async () => {
+    vi.mocked(credentialVault.hasRegisteredSystemKey).mockResolvedValueOnce(true);
     vi.mocked(credentialVault.verifySystemKeyGate).mockResolvedValueOnce(false);
     render(<WebDavSyncSection />);
 
+    await screen.findByRole('button', { name: '重置' });
     fireEvent.click(screen.getByRole('button', { name: '展开配置' }));
     const passwordInput = await screen.findByPlaceholderText('密码');
     fireEvent.click(screen.getByRole('button', { name: '显示密码' }));
 
-    await screen.findByPlaceholderText('密码');
-    expect(credentialVault.verifySystemKeyGate).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => {
+      expect(credentialVault.verifySystemKeyGate).toHaveBeenCalledTimes(1);
+    });
     expect(passwordInput).toHaveAttribute('type', 'password');
-    expect(screen.queryByRole('button', { name: '重置 Passkey' })).not.toBeInTheDocument();
   });
 
-  it('shows reset passkey button when passkey is registered and clears secrets on confirm', async () => {
+  it('shows reset button when passkey is enabled and clears secrets on confirm', async () => {
     vi.mocked(credentialVault.hasRegisteredSystemKey).mockResolvedValueOnce(true);
     render(<WebDavSyncSection />);
 
-    const resetButton = await screen.findByRole('button', { name: '重置 Passkey' });
+    const resetButton = await screen.findByRole('button', { name: '重置' });
     fireEvent.click(screen.getByRole('button', { name: '展开配置' }));
     const passwordInput = await screen.findByPlaceholderText('密码');
     expect(passwordInput).toHaveValue('secret-token-password');
@@ -126,12 +169,14 @@ describe('WebDavSyncSection', () => {
       expect(credentialVault.resetSystemKeyGate).toHaveBeenCalledTimes(1);
     });
     expect(passwordInput).toHaveValue('');
-    expect(screen.queryByRole('button', { name: '重置 Passkey' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '重置' })).not.toBeInTheDocument();
   });
 
   it('shares passkey verification across password and passphrase reveals within one mount', async () => {
+    vi.mocked(credentialVault.hasRegisteredSystemKey).mockResolvedValue(true);
     const first = render(<WebDavSyncSection />);
 
+    await screen.findByRole('button', { name: '重置' });
     fireEvent.click(screen.getByRole('button', { name: '展开配置' }));
     const passwordInput = await screen.findByPlaceholderText('密码');
     fireEvent.click(screen.getByRole('button', { name: '显示密码' }));
@@ -150,6 +195,7 @@ describe('WebDavSyncSection', () => {
 
     first.unmount();
     render(<WebDavSyncSection />);
+    await screen.findByRole('button', { name: '重置' });
     fireEvent.click(screen.getByRole('button', { name: '展开配置' }));
     await screen.findByPlaceholderText('密码');
     fireEvent.click(screen.getByRole('button', { name: '显示密码' }));
