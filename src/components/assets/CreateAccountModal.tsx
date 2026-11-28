@@ -133,15 +133,20 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
       return;
     }
 
+    const trimmedLimit = creditLimitStr.trim();
     const parsedCreditLimit =
-      creditLimitStr.trim() === '' ? undefined : Math.round(Number(creditLimitStr.trim()) * 100);
+      trimmedLimit === '' ? undefined : Math.round(Number(trimmedLimit) * 100);
+    if (trimmedLimit !== '' && !Number.isFinite(parsedCreditLimit)) {
+      toast.error('请输入有效的信用额度');
+      return;
+    }
 
     setIsSubmitting(true);
     try {
       if (editingAccount && onUpdate) {
         await onUpdate(editingAccount.id, {
           name: trimmed,
-          note: note.trim() || undefined,
+          note: note.trim(),
           type,
           icon,
           includeInNetWorth,

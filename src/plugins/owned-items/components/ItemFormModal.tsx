@@ -196,7 +196,7 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({ onClose, params })
           billingCycle: kind === 'subscription' ? billingCycle : undefined,
           renewalAmountCents: kind === 'subscription' ? renewalAmountCents : undefined,
           nextRenewalDate: kind === 'subscription' && nextRenewalDate ? nextRenewalDate : undefined,
-          note: note.trim() || undefined,
+          note: note.trim(),
           status,
         });
         onClose();

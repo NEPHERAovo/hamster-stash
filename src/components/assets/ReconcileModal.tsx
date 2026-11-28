@@ -6,6 +6,7 @@ import { PaperButton } from '../ui/PaperButton';
 import { AmountInput } from '../ui/AmountInput';
 import { centsToYuan, yuanToCents } from '../../domain/finance/balanceCalculator';
 import { useLedgerStore } from '../../stores/useLedgerStore';
+import { toast } from '../../stores/useToastStore';
 import { cn } from '../../utils/cn';
 import { todayDate } from '../../utils/date';
 
@@ -31,7 +32,10 @@ export const ReconcileModal: React.FC<ReconcileModalProps> = ({
   const diffCents = targetCents - currentCents;
 
   const handleConfirm = async () => {
-    if (!targetYuan.trim()) return;
+    if (!targetYuan.trim()) {
+      toast.error('请输入实际清点金额');
+      return;
+    }
     setLoading(true);
     try {
       const today = todayDate();
@@ -43,6 +47,8 @@ export const ReconcileModal: React.FC<ReconcileModalProps> = ({
       });
       setTargetYuan('');
       onClose();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '平账校准失败');
     } finally {
       setLoading(false);
     }

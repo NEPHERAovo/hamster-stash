@@ -130,4 +130,36 @@ describe('Credit Account Features', () => {
     fireEvent.click(autoRepaySwitch);
     expect(handleToggleAutoRepay).toHaveBeenCalledWith(mockCreditAccount, false);
   });
+
+  it('passes empty string for note when clearing optional note during account edit', async () => {
+    const handleUpdate = vi.fn().mockResolvedValue(undefined);
+    const handleClose = vi.fn();
+
+    render(
+      <CreateAccountModal
+        isOpen={true}
+        onClose={handleClose}
+        editingAccount={mockCreditAccount}
+        accounts={[mockDebitAccount, mockCreditAccount]}
+        onSubmit={vi.fn()}
+        onUpdate={handleUpdate}
+      />
+    );
+
+    const noteInput = screen.getByPlaceholderText('添加备注');
+    expect(noteInput).toHaveValue('海淘专用');
+    fireEvent.change(noteInput, { target: { value: '' } });
+
+    fireEvent.click(screen.getByText('保存修改'));
+
+    await waitFor(() => {
+      expect(handleUpdate).toHaveBeenCalledWith(
+        'acct-credit',
+        expect.objectContaining({
+          name: '招行经典白金卡',
+          note: '',
+        })
+      );
+    });
+  });
 });
