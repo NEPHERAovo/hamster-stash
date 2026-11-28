@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   CloudIcon as Cloud,
   ArrowsClockwiseIcon as RefreshCw,
@@ -115,6 +115,11 @@ export const WebDavSyncSection: React.FC = () => {
   const [encryptionEnabled, setEncryptionEnabled] = useState(false);
   const [encryptionPassphrase, setEncryptionPassphrase] = useState('');
   const [showPassphrase, setShowPassphrase] = useState(false);
+  const [isSecretsUnlocked, setIsSecretsUnlocked] = useState(false);
+
+  const pendingUnlockRef = useRef<Promise<boolean> | null>(null);
+  const passphraseSaveTimerRef = useRef<number | null>(null);
+  const latestEncryptionRef = useRef({ enabled: false, passphrase: '' });
 
   const [isTesting, setIsTesting] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
@@ -160,8 +165,11 @@ export const WebDavSyncSection: React.FC = () => {
           }
           setAutoSyncDaily(autoDaily);
           setSyncAttachments(syncAtt);
-          setEncryptionEnabled(Boolean(encEnabled));
-          setEncryptionPassphrase(encPass || '');
+          const nextEncEnabled = Boolean(encEnabled);
+          const nextEncPass = encPass || '';
+          setEncryptionEnabled(nextEncEnabled);
+          setEncryptionPassphrase(nextEncPass);
+          latestEncryptionRef.current = { enabled: nextEncEnabled, passphrase: nextEncPass };
           const pending = syncService.getPendingReview?.();
           if (pending?.plan) {
             setReviewPlan(pending.plan);
@@ -170,6 +178,12 @@ export const WebDavSyncSection: React.FC = () => {
       );
     return () => {
       mounted = false;
+      if (passphraseSaveTimerRef.current !== null) {
+        window.clearTimeout(passphraseSaveTimerRef.current);
+        passphraseSaveTimerRef.current = null;
+        const { enabled, passphrase } = latestEncryptionRef.current;
+        void syncService.setEncryptionConfig(enabled, passphrase.trim());
+      }
     };
   }, []);
 
@@ -220,40 +234,57 @@ export const WebDavSyncSection: React.FC = () => {
     }
   };
 
-  const handleTogglePasswordReveal = async () => {
-    if (!showPassword) {
-      const verified = await verifySystemKeyGate();
-      if (!verified) {
-        toast.warning('系统身份验证未通过');
-        return;
-      }
+  const ensureSecretsUnlocked = async (): Promise<boolean> => {
+    if (isSecretsUnlocked) return true;
+    if (!pendingUnlockRef.current) {
+      pendingUnlockRef.current = verifySystemKeyGate().finally(() => {
+        pendingUnlockRef.current = null;
+      });
     }
-    setShowPassword(!showPassword);
+    const verified = await pendingUnlockRef.current;
+    if (!verified) {
+      toast.warning('系统身份验证未通过');
+      return false;
+    }
+    setIsSecretsUnlocked(true);
+    return true;
+  };
+
+  const handleTogglePasswordReveal = async () => {
+    if (!showPassword && !(await ensureSecretsUnlocked())) {
+      return;
+    }
+    setShowPassword((prev) => !prev);
   };
 
   const handleTogglePassphraseReveal = async () => {
-    if (!showPassphrase) {
-      const verified = await verifySystemKeyGate();
-      if (!verified) {
-        toast.warning('系统身份验证未通过');
-        return;
-      }
+    if (!showPassphrase && !(await ensureSecretsUnlocked())) {
+      return;
     }
-    setShowPassphrase(!showPassphrase);
+    setShowPassphrase((prev) => !prev);
+  };
+
+  const persistEncryptionConfig = async (enabled: boolean, passphrase: string) => {
+    try {
+      await syncService.setEncryptionConfig(enabled, passphrase.trim());
+    } catch {
+      toast.error('保存加密设置失败');
+    }
   };
 
   const handleToggleEncryption = async () => {
     const next = !encryptionEnabled;
-    if (next && !encryptionPassphrase.trim()) {
-      setEncryptionEnabled(true);
-      setIsOpen(true);
-      return;
-    }
     setEncryptionEnabled(next);
+    latestEncryptionRef.current = { enabled: next, passphrase: encryptionPassphrase };
+    if (passphraseSaveTimerRef.current !== null) {
+      window.clearTimeout(passphraseSaveTimerRef.current);
+      passphraseSaveTimerRef.current = null;
+    }
     try {
       await syncService.setEncryptionConfig(next, encryptionPassphrase.trim());
     } catch {
       setEncryptionEnabled(!next);
+      latestEncryptionRef.current = { enabled: !next, passphrase: encryptionPassphrase };
       toast.error('保存加密设置失败');
     }
   };
@@ -566,6 +597,9 @@ export const WebDavSyncSection: React.FC = () => {
               <div className="space-y-1">
                 <label className="px-0.5 text-[11px] font-medium text-(--ink-tertiary)">账号</label>
                 <PaperInput
+                  autoComplete="off"
+                  data-1p-ignore="true"
+                  data-lpignore="true"
                   placeholder="账号 / 邮箱"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
@@ -577,7 +611,9 @@ export const WebDavSyncSection: React.FC = () => {
                 <label className="px-0.5 text-[11px] font-medium text-(--ink-tertiary)">密码</label>
                   <PaperInput
                     type={showPassword ? 'text' : 'password'}
-                    autoComplete="current-password"
+                    autoComplete="one-time-code"
+                    data-1p-ignore="true"
+                    data-lpignore="true"
                     placeholder="密码"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
@@ -664,10 +700,33 @@ export const WebDavSyncSection: React.FC = () => {
             <div className="mt-2.5 space-y-2">
               <PaperInput
                 type={showPassphrase ? 'text' : 'password'}
-                autoComplete="new-password"
+                autoComplete="one-time-code"
+                data-1p-ignore="true"
+                data-lpignore="true"
                 placeholder="设置同步加密口令"
                 value={encryptionPassphrase}
-                onChange={(e) => setEncryptionPassphrase(e.target.value)}
+                onChange={(e) => {
+                  const nextPassphrase = e.target.value;
+                  setEncryptionPassphrase(nextPassphrase);
+                  latestEncryptionRef.current = {
+                    enabled: encryptionEnabled,
+                    passphrase: nextPassphrase,
+                  };
+                  if (passphraseSaveTimerRef.current !== null) {
+                    window.clearTimeout(passphraseSaveTimerRef.current);
+                  }
+                  passphraseSaveTimerRef.current = window.setTimeout(() => {
+                    passphraseSaveTimerRef.current = null;
+                    void persistEncryptionConfig(encryptionEnabled, nextPassphrase);
+                  }, 300);
+                }}
+                onBlur={() => {
+                  if (passphraseSaveTimerRef.current !== null) {
+                    window.clearTimeout(passphraseSaveTimerRef.current);
+                    passphraseSaveTimerRef.current = null;
+                    void persistEncryptionConfig(encryptionEnabled, encryptionPassphrase);
+                  }
+                }}
                 className="h-9 text-xs"
                 rightIcon={
                   <PaperIconButton

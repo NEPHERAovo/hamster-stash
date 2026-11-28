@@ -14,8 +14,8 @@ vi.mock('../../src/utils/credentialVault', () => ({
 vi.mock('../../src/domain/sync/syncService', () => ({
   syncService: {
     getWebDavConfig: vi.fn(),
-    saveWebDavConfig: vi.fn(),
-    setEncryptionConfig: vi.fn(),
+    saveWebDavConfig: vi.fn().mockResolvedValue(undefined),
+    setEncryptionConfig: vi.fn().mockResolvedValue(undefined),
     testConnection: vi.fn(),
     sync: vi.fn(),
     prepareWebDavSync: vi.fn(),
@@ -98,6 +98,50 @@ describe('WebDavSyncSection', () => {
     await screen.findByPlaceholderText('密码');
     expect(credentialVault.verifySystemKeyGate).toHaveBeenCalledTimes(1);
     expect(passwordInput).toHaveAttribute('type', 'password');
+  });
+
+  it('shares passkey verification across password and passphrase reveals within one mount', async () => {
+    const first = render(<WebDavSyncSection />);
+
+    fireEvent.click(screen.getByRole('button', { name: '展开配置' }));
+    const passwordInput = await screen.findByPlaceholderText('密码');
+    fireEvent.click(screen.getByRole('button', { name: '显示密码' }));
+
+    expect(await screen.findByRole('button', { name: '隐藏密码' })).toBeInTheDocument();
+    expect(passwordInput).toHaveAttribute('type', 'text');
+
+    const encSwitch = screen.getByRole('switch', { name: '端到端加密' });
+    fireEvent.click(encSwitch);
+    const passphraseInput = await screen.findByPlaceholderText('设置同步加密口令');
+    fireEvent.click(screen.getByRole('button', { name: '显示加密口令' }));
+
+    expect(await screen.findByRole('button', { name: '隐藏加密口令' })).toBeInTheDocument();
+    expect(passphraseInput).toHaveAttribute('type', 'text');
+    expect(credentialVault.verifySystemKeyGate).toHaveBeenCalledTimes(1);
+
+    first.unmount();
+    render(<WebDavSyncSection />);
+    fireEvent.click(screen.getByRole('button', { name: '展开配置' }));
+    await screen.findByPlaceholderText('密码');
+    fireEvent.click(screen.getByRole('button', { name: '显示密码' }));
+
+    expect(await screen.findByRole('button', { name: '隐藏密码' })).toBeInTheDocument();
+    expect(credentialVault.verifySystemKeyGate).toHaveBeenCalledTimes(2);
+  });
+
+  it('persists encryption toggle and passphrase changes immediately and on blur', async () => {
+    render(<WebDavSyncSection />);
+
+    const encSwitch = await screen.findByRole('switch', { name: '端到端加密' });
+    fireEvent.click(encSwitch);
+
+    expect(syncService.setEncryptionConfig).toHaveBeenCalledWith(true, '');
+
+    const passphraseInput = await screen.findByPlaceholderText('设置同步加密口令');
+    fireEvent.change(passphraseInput, { target: { value: 'my-secret-passphrase' } });
+    fireEvent.blur(passphraseInput);
+
+    expect(syncService.setEncryptionConfig).toHaveBeenCalledWith(true, 'my-secret-passphrase');
   });
 
   it('shows passphrase input and decrypt.html guide when encryption is enabled', async () => {
