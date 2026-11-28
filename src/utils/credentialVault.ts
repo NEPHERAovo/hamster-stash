@@ -114,7 +114,7 @@ async function registerPlatformCredential(): Promise<boolean> {
       authenticatorSelection: {
         authenticatorAttachment: 'platform',
         userVerification: 'required',
-        residentKey: 'preferred',
+        residentKey: 'discouraged',
       },
       timeout: 60_000,
     },
@@ -148,15 +148,29 @@ export async function verifySystemKeyGate(): Promise<boolean> {
     }
 
     const challenge = globalThis.crypto.getRandomValues(new Uint8Array(32));
-    const assertion = await navigator.credentials.get({
-      publicKey: {
-        challenge,
-        allowCredentials: [{ id: rawId, type: 'public-key' }],
-        userVerification: 'required',
-        timeout: 60_000,
-      },
-    });
-    return Boolean(assertion);
+    try {
+      const assertion = await navigator.credentials.get({
+        publicKey: {
+          challenge,
+          allowCredentials: [{ id: rawId, type: 'public-key' }],
+          userVerification: 'required',
+          timeout: 60_000,
+        },
+      });
+      return Boolean(assertion);
+    } catch (err) {
+      if (
+        err instanceof DOMException &&
+        (err.name === 'InvalidStateError' || err.name === 'NotFoundError')
+      ) {
+        if (canUseVault()) {
+          const db = await getVaultDb();
+          await db.delete(VAULT_STORE, WEBAUTHN_CRED_ID);
+        }
+        return await registerPlatformCredential();
+      }
+      return false;
+    }
   } catch {
     return false;
   }
