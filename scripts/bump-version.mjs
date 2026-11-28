@@ -15,6 +15,44 @@ export function formatShanghaiDateYYMMDD(now = new Date()) {
   return `${year}${month}${day}`;
 }
 
+function parseVersionParts(version) {
+  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(String(version ?? '').trim());
+  if (!match) return null;
+  const major = Number(match[1]);
+  const minor = Number(match[2]);
+  const patch = match[3];
+  const dateSeq = /^(\d{6})(\d{2,})$/.exec(patch);
+  if (dateSeq) {
+    return { major, minor, date: Number(dateSeq[1]), seq: Number(dateSeq[2]), rawPatch: Number(patch) };
+  }
+  return { major, minor, date: 0, seq: 0, rawPatch: Number(patch) };
+}
+
+export function compareVersions(a, b) {
+  const pa = parseVersionParts(a);
+  const pb = parseVersionParts(b);
+  if (!pa && !pb) return 0;
+  if (!pa) return -1;
+  if (!pb) return 1;
+  if (pa.major !== pb.major) return pa.major - pb.major;
+  if (pa.minor !== pb.minor) return pa.minor - pb.minor;
+  if (pa.date !== pb.date) return pa.date - pb.date;
+  if (pa.seq !== pb.seq) return pa.seq - pb.seq;
+  return pa.rawPatch - pb.rawPatch;
+}
+
+export function pickHighestVersion(versions) {
+  let best = '';
+  for (const v of versions) {
+    const trimmed = String(v ?? '').trim().replace(/^v/, '');
+    if (!parseVersionParts(trimmed)) continue;
+    if (!best || compareVersions(trimmed, best) > 0) {
+      best = trimmed;
+    }
+  }
+  return best;
+}
+
 export function computeNextVersion(currentVersion, now = new Date()) {
   const todayCode = formatShanghaiDateYYMMDD(now);
   const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(String(currentVersion).trim());
@@ -39,7 +77,15 @@ const isCli =
 if (isCli) {
   const pkgUrl = new URL('../package.json', import.meta.url);
   const pkg = JSON.parse(readFileSync(pkgUrl, 'utf-8'));
-  const nextVersion = computeNextVersion(pkg.version);
+  const extraBases = [];
+  for (let i = 2; i < process.argv.length; i++) {
+    if (process.argv[i] === '--base' && process.argv[i + 1]) {
+      extraBases.push(process.argv[i + 1]);
+      i += 1;
+    }
+  }
+  const baseVersion = pickHighestVersion([pkg.version, ...extraBases]) || pkg.version;
+  const nextVersion = computeNextVersion(baseVersion);
   pkg.version = nextVersion;
   writeFileSync(pkgUrl, `${JSON.stringify(pkg, null, 2)}\n`, 'utf-8');
   process.stdout.write(`${nextVersion}\n`);

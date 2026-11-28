@@ -4,6 +4,7 @@ async function loadBumpHelper() {
   const mod = (await import('../../scripts/bump-version.mjs')) as unknown as {
     computeNextVersion: (currentVersion: string, now?: Date) => string;
     formatShanghaiDateYYMMDD: (now?: Date) => string;
+    pickHighestVersion: (versions: string[]) => string;
   };
   return mod;
 }
@@ -31,5 +32,14 @@ describe('bump-version script', () => {
 
     expect(formatShanghaiDateYYMMDD(shanghaiMidnightCrossed)).toBe('261127');
     expect(computeNextVersion('1.0.26112602', shanghaiMidnightCrossed)).toBe('1.0.26112701');
+  });
+
+  it('picks the highest version across main, production, and release tags', async () => {
+    const { pickHighestVersion } = await loadBumpHelper();
+
+    expect(pickHighestVersion(['1.0.26112801', 'v1.0.26112803', '1.0.26112802'])).toBe(
+      '1.0.26112803'
+    );
+    expect(pickHighestVersion(['1.0.26112809', '1.0.26112810', ''])).toBe('1.0.26112810');
   });
 });
