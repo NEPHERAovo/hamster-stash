@@ -75,7 +75,7 @@ export const PaperInput = React.forwardRef<HTMLInputElement, PaperInputProps>(
           enterKeyHint={enterKeyHint}
           onKeyDown={handleKeyDown}
           className={cn(
-            'w-full flex-1 border-none bg-transparent text-(--ink-primary) outline-none placeholder:text-(--ink-faint)',
+            'w-full min-w-0 flex-1 border-none bg-transparent text-(--ink-primary) outline-none select-text placeholder:text-(--ink-faint)',
             size === 'sm' ? 'text-xs' : 'text-sm',
             inputClassName
           )}

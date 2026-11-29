@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import {
   CloudIcon as Cloud,
   ArrowsClockwiseIcon as RefreshCw,
@@ -107,6 +107,8 @@ function parseHeaders(text: string): Record<string, string> | undefined {
 }
 
 export const WebDavSyncSection: React.FC = () => {
+  const usernameInputId = useId();
+  const passwordInputId = useId();
   const [isOpen, setIsOpen] = useState(false);
   const [url, setUrl] = useState('');
   const [username, setUsername] = useState('');
@@ -672,45 +674,62 @@ export const WebDavSyncSection: React.FC = () => {
               </div>
             )}
 
-            <div className="grid grid-cols-2 gap-2">
-              <div className="space-y-1">
-                <label className="px-0.5 text-[11px] font-medium text-(--ink-tertiary)">账号</label>
-                <PaperInput
-                  autoComplete="off"
-                  data-1p-ignore="true"
-                  data-lpignore="true"
-                  placeholder="账号 / 邮箱"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  className="h-9 text-xs"
-                />
-              </div>
+            <div className="space-y-1">
+              <label
+                htmlFor={usernameInputId}
+                className="px-0.5 text-[11px] font-medium text-(--ink-tertiary)"
+              >
+                账号
+              </label>
+              <PaperInput
+                id={usernameInputId}
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                data-1p-ignore="true"
+                data-lpignore="true"
+                placeholder="账号 / 邮箱"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                className="h-9 text-xs"
+              />
+            </div>
 
-              <div className="space-y-1">
-                <label className="px-0.5 text-[11px] font-medium text-(--ink-tertiary)">密码</label>
-                  <PaperInput
-                    type={showPassword ? 'text' : 'password'}
-                    autoComplete="one-time-code"
-                    data-1p-ignore="true"
-                    data-lpignore="true"
-                    placeholder="密码"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="h-9 text-xs"
-                    rightIcon={
-                      <PaperIconButton
-                        type="button"
-                        icon={showPassword ? EyeSlash : Eye}
-                        size="sm"
-                        variant="ghost"
-                        onClick={handleTogglePasswordReveal}
-                        title={showPassword ? '隐藏密码' : '显示密码'}
-                        aria-label={showPassword ? '隐藏密码' : '显示密码'}
-                        className="-mr-1 size-5.5"
-                      />
-                    }
+            <div className="space-y-1">
+              <label
+                htmlFor={passwordInputId}
+                className="px-0.5 text-[11px] font-medium text-(--ink-tertiary)"
+              >
+                密码
+              </label>
+              <PaperInput
+                id={passwordInputId}
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="one-time-code"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                data-1p-ignore="true"
+                data-lpignore="true"
+                placeholder="密码"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="h-9 text-xs"
+                rightIcon={
+                  <PaperIconButton
+                    type="button"
+                    icon={showPassword ? EyeSlash : Eye}
+                    size="sm"
+                    variant="ghost"
+                    onClick={handleTogglePasswordReveal}
+                    title={showPassword ? '隐藏密码' : '显示密码'}
+                    aria-label={showPassword ? '隐藏密码' : '显示密码'}
+                    aria-pressed={showPassword}
+                    className="-mr-1 size-5.5"
                   />
-              </div>
+                }
+              />
             </div>
 
             <div className="space-y-1">

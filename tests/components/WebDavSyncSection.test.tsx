@@ -93,14 +93,38 @@ describe('WebDavSyncSection', () => {
     expect(passwordInput).toHaveAttribute('type', 'password');
 
     const toggleEyeBtn = screen.getByRole('button', { name: '显示密码' });
+    expect(toggleEyeBtn).toHaveAttribute('aria-pressed', 'false');
     fireEvent.click(toggleEyeBtn);
 
-    expect(await screen.findByRole('button', { name: '隐藏密码' })).toBeInTheDocument();
+    const hideEyeBtn = await screen.findByRole('button', { name: '隐藏密码' });
+    expect(hideEyeBtn).toHaveAttribute('aria-pressed', 'true');
     expect(passwordInput).toHaveAttribute('type', 'text');
     expect(credentialVault.verifySystemKeyGate).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole('button', { name: '隐藏密码' }));
+    fireEvent.click(hideEyeBtn);
     expect(passwordInput).toHaveAttribute('type', 'password');
+    expect(screen.getByRole('button', { name: '显示密码' })).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('renders username and password fields in separate stacked rows with accessible labels', async () => {
+    render(<WebDavSyncSection />);
+
+    fireEvent.click(screen.getByRole('button', { name: '展开配置' }));
+
+    const usernameInput = await screen.findByLabelText('账号');
+    const passwordInput = screen.getByLabelText('密码');
+
+    expect(usernameInput).toHaveValue('test@example.com');
+    expect(passwordInput).toHaveValue('secret-token-password');
+    expect(usernameInput).toHaveAttribute('autocorrect', 'off');
+    expect(usernameInput).toHaveAttribute('autocapitalize', 'none');
+    expect(usernameInput).toHaveAttribute('spellcheck', 'false');
+    expect(passwordInput).toHaveAttribute('autocorrect', 'off');
+    expect(passwordInput).toHaveAttribute('autocapitalize', 'none');
+    expect(passwordInput).toHaveAttribute('spellcheck', 'false');
+
+    expect(usernameInput.closest('.grid-cols-2')).toBeNull();
+    expect(passwordInput.closest('.grid-cols-2')).toBeNull();
   });
 
   it('hides passkey switch when platform authenticator is unsupported', async () => {
