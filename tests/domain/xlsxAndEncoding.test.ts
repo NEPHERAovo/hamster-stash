@@ -1,5 +1,4 @@
 import { describe, it, expect } from 'vitest';
-import fs from 'node:fs';
 import {
   decodeTextBuffer,
   extractTableFromRows,
@@ -154,28 +153,4 @@ describe('Text Encoding & XLSX Parser', () => {
       '暂不支持旧版 .xls 格式，请导出 .xlsx 或 .csv 文件'
     );
   });
-
-  const sampleDir = 'D:/bill/originalData';
-  it.runIf(fs.existsSync(sampleDir))(
-    'parses real WeChat XLSX and Alipay GB18030 CSV sample files without errors',
-    async () => {
-      const wxPath = `${sampleDir}/微信支付账单流水文件(20260705-20261111)_20261111202402.xlsx`;
-      const wxBuf = fs.readFileSync(wxPath);
-      const wxFile = new File([wxBuf], 'wx.xlsx');
-      const wxParsed = await parseTabularFile(wxFile);
-      expect(wxParsed.headers).toContain('交易时间');
-      expect(wxParsed.rows.length).toBe(168);
-      expect(wxParsed.rows[0][0]).toBe('2026-11-09 20:33:00');
-
-      const alipayPath = `${sampleDir}/支付宝交易明细(20260705-20261111).csv`;
-      const alipayBuf = fs.readFileSync(alipayPath);
-      const alipayFile = new File([alipayBuf], 'alipay.csv');
-      const alipayParsed = await parseTabularFile(alipayFile);
-      expect(alipayParsed.headers).toContain('交易分类');
-      expect(alipayParsed.headers).not.toContain('');
-      expect(alipayParsed.rows.length).toBe(406);
-      expect(alipayParsed.rows[0][1]).toBe('餐饮美食');
-      expect(alipayParsed.rows.some((r) => r.join('').includes('\uFFFD'))).toBe(false);
-    }
-  );
 });

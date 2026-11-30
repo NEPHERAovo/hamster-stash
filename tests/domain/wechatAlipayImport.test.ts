@@ -1,6 +1,4 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import fs from 'node:fs';
-import path from 'node:path';
 import { MemoryAdapter } from '../../src/core/adapters/MemoryAdapter';
 import { TransactionRepository } from '../../src/core/repositories/TransactionRepository';
 import { AccountRepository } from '../../src/core/repositories/AccountRepository';
@@ -8,7 +6,6 @@ import { CategoryRepository } from '../../src/core/repositories/CategoryReposito
 import { TransactionService } from '../../src/domain/transaction/transactionService';
 import { AccountService } from '../../src/domain/account/accountService';
 import { DEFAULT_CATEGORIES } from '../../src/core/db/defaultData';
-import { parseTabularFile } from '../../src/domain/import-export/csvParser';
 import {
   buildDeterministicImportId,
   buildWealthMonthlyTxId,
@@ -26,7 +23,6 @@ import {
 import {
   extractCategoriesFromCsv,
   extractTransactionTypesFromCsv,
-  mapConfiguredCsvRows,
   mapElephantCsvRows,
 } from '../../src/domain/import-export/csvMapper';
 import { IMPORT_PRESETS } from '../../src/domain/import-export/importPresets';
@@ -337,127 +333,6 @@ describe('WeChat & Alipay ImportService Integration', () => {
     expect(secondRes.importedCount).toBe(0);
     expect(secondRes.duplicateCount).toBe(2);
   });
-
-  const sampleDir = 'D:/bill/originalData';
-  it.runIf(fs.existsSync(sampleDir))(
-    'processes all real WeChat XLSX and Alipay CSV files cleanly with zero duplicates on re-import',
-    async () => {
-      const files = fs.readdirSync(sampleDir);
-      const wxFiles = files.filter((f) => f.includes('微信支付') && f.endsWith('.xlsx')).sort();
-      const alipayFiles = files.filter((f) => f.startsWith('支付宝') && f.endsWith('.csv')).sort();
-
-      expect(wxFiles.length).toBe(8);
-      expect(alipayFiles.length).toBe(4);
-
-      const wxPreset = IMPORT_PRESETS.find((p) => p.id === 'wechat')!;
-      let wxHeaders: string[] = [];
-      const wxRows: string[][] = [];
-      for (const name of wxFiles) {
-        const buf = fs.readFileSync(path.join(sampleDir, name));
-        const parsed = await parseTabularFile(new File([buf], name));
-        expect(detectBillSource(parsed.headers, parsed.metadataLines)).toBe('wechat');
-        const prep = preprocessBillTable(parsed, 'wechat');
-        if (wxHeaders.length === 0) wxHeaders = prep.headers;
-        wxRows.push(...prep.rows);
-      }
-      expect(wxRows.length).toBe(2637);
-
-      const alipayPreset = IMPORT_PRESETS.find((p) => p.id === 'alipay')!;
-      let aliHeaders: string[] = [];
-      const aliRows: string[][] = [];
-      for (const name of alipayFiles) {
-        const buf = fs.readFileSync(path.join(sampleDir, name));
-        const parsed = await parseTabularFile(new File([buf], name));
-        expect(detectBillSource(parsed.headers, parsed.metadataLines)).toBe('alipay');
-        const prep = preprocessBillTable(parsed, 'alipay');
-        if (aliHeaders.length === 0) aliHeaders = prep.headers;
-        aliRows.push(...prep.rows);
-      }
-      expect(aliRows.length).toBe(5029);
-
-      const wxMapped = mapConfiguredCsvRows(wxHeaders, wxRows, {
-        mapping: wxPreset.defaultMapping,
-        categoryMapping: {},
-        typeMapping: { 支出: 'expense', 收入: 'income', '/': 'skip' },
-        defaultAccountId: defaultAccount.id,
-        defaultExpenseCategoryId: 'cat_other',
-        defaultIncomeCategoryId: 'cat_other_in',
-        existingCategories: categories,
-        existingAccounts: [defaultAccount],
-        source: 'wechat',
-        skipClosedAndFullRefunds: true,
-        skipDuplicates: true,
-      });
-      expect(wxMapped.records.length).toBeGreaterThan(2000);
-      expect(wxMapped.filteredStatusCount).toBeGreaterThan(400);
-
-      const wxDistinctAccounts = new Set(
-        wxMapped.records.map((r) => r.rawAccountName).filter(Boolean)
-      );
-      expect(wxDistinctAccounts.size).toBeLessThanOrEqual(8);
-
-      const aliMapped = mapConfiguredCsvRows(aliHeaders, aliRows, {
-        mapping: alipayPreset.defaultMapping,
-        categoryMapping: {},
-        typeMapping: { 支出: 'expense', 收入: 'income', 不计收支: 'skip' },
-        defaultAccountId: defaultAccount.id,
-        defaultExpenseCategoryId: 'cat_other',
-        defaultIncomeCategoryId: 'cat_other_in',
-        existingCategories: categories,
-        existingAccounts: [defaultAccount],
-        source: 'alipay',
-        skipClosedAndFullRefunds: true,
-        skipDuplicates: true,
-      });
-      expect(aliMapped.records.length).toBeGreaterThan(2500);
-      expect(aliMapped.filteredStatusCount).toBeGreaterThan(150);
-
-      const aliAccounts = new Set(
-        aliMapped.records.map((r) => r.rawAccountName).filter(Boolean)
-      );
-      for (const acctName of aliAccounts) {
-        expect(acctName).not.toContain('&');
-        expect(acctName).not.toContain('立减');
-        expect(acctName).not.toContain('红包');
-      }
-
-      const aliRollupMapped = mapConfiguredCsvRows(aliHeaders, aliRows, {
-        mapping: alipayPreset.defaultMapping,
-        categoryMapping: {},
-        typeMapping: { 支出: 'expense', 收入: 'income', 不计收支: 'skip' },
-        defaultAccountId: defaultAccount.id,
-        defaultExpenseCategoryId: 'cat_other',
-        defaultIncomeCategoryId: 'cat_other_in',
-        existingCategories: categories,
-        existingAccounts: [defaultAccount],
-        source: 'alipay',
-        skipClosedAndFullRefunds: true,
-        skipDuplicates: true,
-        aggregateWealthEarningsMonthly: true,
-      });
-      const step3Types = extractTransactionTypesFromCsv(
-        aliHeaders,
-        aliRows,
-        alipayPreset.defaultMapping.typeCol,
-        {
-          categoryColName: alipayPreset.defaultMapping.categoryCol,
-          amountColName: alipayPreset.defaultMapping.amountCol,
-          statusColName: alipayPreset.defaultMapping.statusCol,
-          noteColName: alipayPreset.defaultMapping.noteCol,
-          source: 'alipay',
-          skipClosedAndFullRefunds: true,
-          aggregateWealthEarningsMonthly: true,
-        }
-      );
-      const step3NeutralCount = step3Types.find((t) => t.rawName === '不计收支')?.count ?? 0;
-      expect(step3NeutralCount).toBe(aliRollupMapped.neutralCount);
-      expect(aliRollupMapped.wealthDailyRowCount).toBe(1226);
-      expect(aliRollupMapped.wealthRollupCount).toBeGreaterThanOrEqual(36);
-      const rollups = aliRollupMapped.records.filter((r) => r.isWealthMonthlyRollup);
-      expect(rollups.length).toBe(aliRollupMapped.wealthRollupCount);
-      expect(rollups.every((r) => r.categoryId === 'cat_invest' && r.type === 'income')).toBe(true);
-    }
-  );
 
   it('assigns deterministic fingerprint IDs to Elephant CSV rows and deduplicates re-imports even after local edits', async () => {
     const headers = ['日期', '分类名称', '收支', '金额', '账户', '备注', '报销'];
