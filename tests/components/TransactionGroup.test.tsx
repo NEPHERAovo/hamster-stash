@@ -403,4 +403,57 @@ describe('TransactionGroup component', () => {
     expect(screen.getByText('客户拜访高铁票')).toBeInTheDocument();
     expect(screen.queryByText('耶加雪菲手冲咖啡')).toBeNull();
   });
+
+  it('clears fresh-entry highlight after animation duration and on filter change without replaying', () => {
+    vi.useFakeTimers();
+    try {
+      useThemeStore.setState({ uiStyle: 'paper' });
+      const handleClear = vi.fn();
+
+      const { container } = render(
+        <TransactionGroup
+          transactions={mockTransactions}
+          categories={mockCategories}
+          accounts={mockAccounts}
+          freshTxId="tx_1"
+          onClearFreshTx={handleClear}
+        />
+      );
+
+      expect(container.querySelector('.fresh-entry')).not.toBeNull();
+
+      act(() => {
+        vi.advanceTimersByTime(2600);
+      });
+
+      expect(container.querySelector('.fresh-entry')).toBeNull();
+      expect(handleClear).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not replay fresh-entry animation after switching filter tabs', () => {
+    useThemeStore.setState({ uiStyle: 'paper' });
+    const handleClear = vi.fn();
+
+    const { container } = render(
+      <TransactionGroup
+        transactions={mockTransactions}
+        categories={mockCategories}
+        accounts={mockAccounts}
+        freshTxId="tx_1"
+        onClearFreshTx={handleClear}
+      />
+    );
+
+    expect(container.querySelector('.fresh-entry')).not.toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: '待报销' }));
+    expect(container.querySelector('.fresh-entry')).toBeNull();
+    expect(handleClear).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: '全部' }));
+    expect(container.querySelector('.fresh-entry')).toBeNull();
+  });
 });

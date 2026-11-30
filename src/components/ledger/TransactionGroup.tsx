@@ -22,6 +22,7 @@ export interface TransactionGroupProps {
   onSelectTransaction?: (tx: Transaction) => void;
   pageSize?: number;
   freshTxId?: string | null;
+  onClearFreshTx?: () => void;
   contained?: boolean;
   isLoading?: boolean;
   showFullDate?: boolean;
@@ -35,6 +36,7 @@ export const TransactionGroup: React.FC<TransactionGroupProps> = ({
   onSelectTransaction,
   pageSize = 15,
   freshTxId: externalFreshTxId,
+  onClearFreshTx,
   contained = false,
   isLoading,
   showFullDate = false,
@@ -65,7 +67,10 @@ export const TransactionGroup: React.FC<TransactionGroupProps> = ({
 
   const [filter, setFilter] = useState<'all' | 'reimbursable' | 'major'>('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [localFreshTxId, setLocalFreshTxId] = useState<string | null>(null);
+  const [dismissedFreshId, setDismissedFreshId] = useState<string | null>(null);
+  if (!externalFreshTxId && dismissedFreshId !== null) {
+    setDismissedFreshId(null);
+  }
   const sentinelRef = useRef<HTMLDivElement>(null);
 
   const isSearching = searchQuery.trim().length > 0;
@@ -76,16 +81,17 @@ export const TransactionGroup: React.FC<TransactionGroupProps> = ({
   });
   const visibleGroupCount = pagination.key === scopeKey ? pagination.count : pageSize;
 
-  const activeFreshId = externalFreshTxId || localFreshTxId;
+  const activeFreshId =
+    externalFreshTxId && externalFreshTxId !== dismissedFreshId ? externalFreshTxId : null;
 
   useEffect(() => {
-    if (activeFreshId) {
-      const timer = setTimeout(() => {
-        setLocalFreshTxId(null);
-      }, 3000);
-      return () => clearTimeout(timer);
-    }
-  }, [activeFreshId]);
+    if (!activeFreshId) return;
+    const timer = window.setTimeout(() => {
+      setDismissedFreshId(activeFreshId);
+      onClearFreshTx?.();
+    }, 2600);
+    return () => window.clearTimeout(timer);
+  }, [activeFreshId, onClearFreshTx]);
 
   const effectiveFilter = !isReimbursementEnabled && filter === 'reimbursable' ? 'all' : filter;
 
@@ -252,7 +258,13 @@ export const TransactionGroup: React.FC<TransactionGroupProps> = ({
             <SegToggle
               options={filterOptions}
               value={effectiveFilter}
-              onChange={(val) => setFilter(val as 'all' | 'reimbursable' | 'major')}
+              onChange={(val) => {
+                if (externalFreshTxId) {
+                  setDismissedFreshId(externalFreshTxId);
+                  onClearFreshTx?.();
+                }
+                setFilter(val as 'all' | 'reimbursable' | 'major');
+              }}
               size="sm"
               fullWidth={false}
             />

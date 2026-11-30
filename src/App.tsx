@@ -73,6 +73,20 @@ export function App() {
   const [statsMode, setStatsMode] = useState<PeriodMode>('month');
   const [activeCategoryDrilldown, setActiveCategoryDrilldown] = useState<CategoryDrilldownData | null>(null);
 
+  useEffect(() => {
+    if (!freshTxId) return;
+    const timer = window.setTimeout(() => {
+      setFreshTxId(null);
+    }, 2600);
+    return () => window.clearTimeout(timer);
+  }, [freshTxId]);
+
+  useEffect(() => {
+    if (currentTab !== 'ledger') {
+      setFreshTxId(null);
+    }
+  }, [currentTab]);
+
   const handleSelectTransaction = (tx: Transaction) => {
     const originalTxId = (tx.ext?.amortize as Record<string, unknown> | undefined)?.originalTxId as string | undefined;
     const targetTx = originalTxId
@@ -113,12 +127,14 @@ export function App() {
   const hasPluginSubPage = Boolean(usePluginUIStore((s) => s.activeSubPage));
 
   const stepMonth = (offset: number) => {
+    setFreshTxId(null);
     const nextMonth = stepYearMonth(currentMonth, offset);
     setCurrentMonth(nextMonth);
     loadMonth(nextMonth);
   };
 
   const jumpToCurrentMonth = () => {
+    setFreshTxId(null);
     setCurrentMonth(todayMonth);
     loadMonth(todayMonth);
   };
@@ -449,6 +465,7 @@ export function App() {
                   accounts={accounts}
                   pageSize={15}
                   freshTxId={freshTxId}
+                  onClearFreshTx={() => setFreshTxId(null)}
                   onSelectTransaction={handleSelectTransaction}
                 />
               </div>
