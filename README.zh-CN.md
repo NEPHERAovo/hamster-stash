@@ -70,4 +70,5 @@ pnpm check
 
 ## 开源协议
 
-[CC BY-NC 4.0](LICENSE)（知识共享 署名-非商业性使用 4.0 国际许可协议）— Copyright (c) 2026 [NEPHERAovo](https://github.com/NEPHERAovo/hamster-stash)。在非商业用途且保留原作者署名及原项目链接的前提下，可自由使用、修改与分发；商业使用需事先获得作者书面授权。
+- **源代码**：采用 [GNU Affero General Public License v3.0 或更高版本（AGPL-3.0-or-later）](LICENSE) 开源，Copyright (c) 2026 [NEPHERAovo](https://github.com/NEPHERAovo/hamster-stash)。任何修改或基于本项目提供网络服务的衍生版本均须遵循 AGPL-3.0 开源。
+- **品牌与视觉素材**：项目名称（HamsterStash / 仓鼠囤囤）、Logo、应用图标及 Paper 手账视觉设计素材**不包含**在上述源代码许可范围内，保留所有权利。详见 [NOTICE](NOTICE)。

@@ -1,0 +1,21 @@
+HamsterStash — Copyright & Brand Assets Notice
+Copyright (c) 2026 NEPHERAovo (https://github.com/NEPHERAovo/hamster-stash)
+
+1. Source Code License
+The source code of HamsterStash is licensed under the GNU Affero General
+Public License version 3.0 or later (AGPL-3.0-or-later). See the LICENSE file
+in the repository root for the full license text.
+
+2. Brand Identifiers & Visual Assets (All Rights Reserved)
+Notwithstanding the AGPL-3.0-or-later license applied to the source code, the
+following non-code assets are NOT licensed under AGPL-3.0 and remain
+Copyright (c) 2026 NEPHERAovo, All Rights Reserved:
+
+  - The project name ("HamsterStash" and its localized brand name),
+  - Logos, favicons, app icons, and branding graphics (including files under
+    public/ such as logo.png, apple-touch-icon*.png, pwa-*.png, favicon.*),
+  - Original Paper stationery visual identity assets and promotional artwork.
+
+Redistributions or modified network deployments of the source code must remove
+or replace the above brand identifiers and logos so they do not imply official
+endorsement or affiliation with NEPHERAovo.
