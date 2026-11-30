@@ -17,6 +17,7 @@ import {
   type CategoryDrilldownData,
 } from './components/stats';
 import { NetWorthHeader } from './components/assets/NetWorthHeader';
+import { NetWorthTrendCard } from './components/assets/NetWorthTrendCard';
 import { AccountList } from './components/assets/AccountList';
 import { AccountDetailSubPage } from './components/assets/AccountDetailSubPage';
 import { SettingsSubPage } from './components/settings/SettingsSubPage';
@@ -506,7 +507,17 @@ export function App() {
                   />
                 </div>
 
-                <div className="tab-stagger-2 w-full">
+                {accounts.length > 0 && (
+                  <div className="tab-stagger-2 w-full">
+                    <NetWorthTrendCard
+                      accounts={accounts}
+                      transactions={displayTransactions}
+                      targetEndMonth={todayMonth}
+                    />
+                  </div>
+                )}
+
+                <div className="tab-stagger-3 w-full">
                   <AccountList
                     accounts={accounts}
                     onSelectAccount={(acct) => setActiveDetailAccount(acct)}

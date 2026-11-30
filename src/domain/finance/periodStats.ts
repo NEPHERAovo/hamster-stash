@@ -47,6 +47,15 @@ export interface TrendItem {
   expense?: number;
 }
 
+export interface NetWorthTrendPoint {
+  yearMonth: string;
+  label: string;
+  accountsBalance: number;
+  loanNetBalance: number;
+  amount: number;
+  diffFromPrev: number | null;
+}
+
 export interface PeriodBalanceSummary {
   income: number;              // 本期总收入 (分)
   expense: number;             // 本期净支出 (分)
@@ -645,6 +654,7 @@ export function computeAccountMonthlyBalanceTrends(
       if (tx.type === 'expense') delta -= tx.amount;
       else if (tx.type === 'income') delta += tx.amount;
       else if (tx.type === 'transfer') delta -= tx.amount;
+      else if (tx.type === 'reconcile' && tx.reconcileDiff !== undefined) delta += tx.reconcileDiff;
       else if (tx.type === 'loan') {
         if (tx.loanDirection === 'lend' && tx.loanRole === 'origin') delta -= tx.amount;
         else if (tx.loanDirection === 'borrow' && tx.loanRole === 'origin') delta += tx.amount;
@@ -684,4 +694,106 @@ export function computeAccountMonthlyBalanceTrends(
   }
 
   return trends;
+}
+
+function computeHistoricalLoanNetBalance(
+  allTransactions: Transaction[],
+  monthEnd: string
+): number {
+  const originById = new Map<string, { direction: 'lend' | 'borrow'; amount: number }>();
+  const repaidByOriginId = new Map<string, number>();
+  let unlinkedDelta = 0;
+
+  for (const tx of allTransactions) {
+    if (tx.type !== 'loan' || tx.date > monthEnd) continue;
+    if (tx.loanRole === 'origin' && (tx.loanDirection === 'lend' || tx.loanDirection === 'borrow')) {
+      originById.set(tx.id, { direction: tx.loanDirection, amount: tx.amount });
+    }
+  }
+
+  for (const tx of allTransactions) {
+    if (tx.type !== 'loan' || tx.date > monthEnd || tx.loanRole !== 'repayment') continue;
+    if (tx.relatedLoanId && originById.has(tx.relatedLoanId)) {
+      repaidByOriginId.set(
+        tx.relatedLoanId,
+        (repaidByOriginId.get(tx.relatedLoanId) || 0) + tx.amount
+      );
+    } else if (tx.loanDirection === 'lend') {
+      unlinkedDelta -= tx.amount;
+    } else if (tx.loanDirection === 'borrow') {
+      unlinkedDelta += tx.amount;
+    }
+  }
+
+  let loanNet = unlinkedDelta;
+  for (const [originId, info] of originById.entries()) {
+    const repaid = repaidByOriginId.get(originId) || 0;
+    const remaining = Math.max(0, info.amount - repaid);
+    loanNet += info.direction === 'lend' ? remaining : -remaining;
+  }
+
+  return loanNet;
+}
+
+export function computeNetWorthMonthlyTrends(
+  accounts: Account[],
+  allTransactions: Transaction[],
+  targetEndMonth: string,
+  count: number = 6
+): NetWorthTrendPoint[] {
+  const includedAccounts = accounts.filter(
+    (a) => !a.isArchived && a.includeInNetWorth !== false
+  );
+  const includedIds = new Set(includedAccounts.map((a) => a.id));
+  const currentAccountsSum = includedAccounts.reduce((sum, a) => sum + a.balance, 0);
+
+  const computeIncludedAccountsDelta = (tx: Transaction): number => {
+    let delta = 0;
+    if (includedIds.has(tx.accountId)) {
+      if (tx.type === 'expense') delta -= tx.amount;
+      else if (tx.type === 'income') delta += tx.amount;
+      else if (tx.type === 'transfer') delta -= tx.amount;
+      else if (tx.type === 'reconcile' && tx.reconcileDiff !== undefined) delta += tx.reconcileDiff;
+      else if (tx.type === 'loan') {
+        if (tx.loanDirection === 'lend' && tx.loanRole === 'origin') delta -= tx.amount;
+        else if (tx.loanDirection === 'borrow' && tx.loanRole === 'origin') delta += tx.amount;
+        else if (tx.loanDirection === 'lend' && tx.loanRole === 'repayment') delta += tx.amount;
+        else if (tx.loanDirection === 'borrow' && tx.loanRole === 'repayment') delta -= tx.amount;
+      }
+    }
+    if (tx.toAccountId && includedIds.has(tx.toAccountId) && tx.type === 'transfer') {
+      delta += tx.amount;
+    }
+    return delta;
+  };
+
+  const rawPoints: Omit<NetWorthTrendPoint, 'diffFromPrev'>[] = [];
+  for (let i = count - 1; i >= 0; i--) {
+    const ym = stepYearMonth(targetEndMonth, -i);
+    const baseDate = dayjs(`${ym}-01`, 'YYYY-MM-DD', true);
+    const monthNum = baseDate.month() + 1;
+    const monthEnd = baseDate.endOf('month').format('YYYY-MM-DD');
+
+    let postMonthDelta = 0;
+    for (const tx of allTransactions) {
+      if (tx.date > monthEnd) {
+        postMonthDelta += computeIncludedAccountsDelta(tx);
+      }
+    }
+
+    const accountsBalance = currentAccountsSum - postMonthDelta;
+    const loanNetBalance = computeHistoricalLoanNetBalance(allTransactions, monthEnd);
+    rawPoints.push({
+      yearMonth: ym,
+      label: `${monthNum}月`,
+      accountsBalance,
+      loanNetBalance,
+      amount: accountsBalance + loanNetBalance,
+    });
+  }
+
+  return rawPoints.map((point, idx) => ({
+    ...point,
+    diffFromPrev: idx === 0 ? null : point.amount - rawPoints[idx - 1].amount,
+  }));
 }

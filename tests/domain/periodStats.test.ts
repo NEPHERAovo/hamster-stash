@@ -9,6 +9,7 @@ import {
   computeCategoryDonutStats,
   computePeriodTrends,
   computeAccountMonthlyBalanceTrends,
+  computeNetWorthMonthlyTrends,
 } from '../../src/domain/finance/periodStats';
 import type { Transaction } from '../../src/types/transaction';
 import type { Category } from '../../src/types/category';
@@ -362,6 +363,89 @@ describe('Period Statistics Domain Logic', () => {
       expect(trends[0].amount).toBe(10000);
       expect(trends[1].amount).toBe(20000);
       expect(trends[2].amount).toBe(0);
+    });
+
+    it('accounts for reconcileDiff in single-account and aggregated net worth historical trends', () => {
+      const accts: Account[] = [
+        {
+          id: 'a1',
+          name: '招行储蓄卡',
+          type: 'savings',
+          balance: 150000,
+          currency: 'CNY',
+          icon: 'landmark',
+          sortOrder: 1,
+          includeInNetWorth: true,
+          createdAt: '',
+          updatedAt: '',
+        },
+        {
+          id: 'a_excluded',
+          name: '不计账户',
+          type: 'savings',
+          balance: 999999,
+          currency: 'CNY',
+          icon: 'wallet',
+          sortOrder: 2,
+          includeInNetWorth: false,
+          createdAt: '',
+          updatedAt: '',
+        },
+      ];
+
+      const txs: Transaction[] = [
+        {
+          id: 'tx_rec',
+          type: 'reconcile',
+          amount: 20000,
+          reconcileDiff: 20000,
+          categoryId: 'cat_reconcile',
+          accountId: 'a1',
+          date: '2026-11-05',
+          createdAt: '',
+          updatedAt: '',
+        },
+        {
+          id: 'tx_lend',
+          type: 'loan',
+          amount: 50000,
+          categoryId: 'cat_lend_out',
+          accountId: 'a1',
+          loanDirection: 'lend',
+          loanRole: 'origin',
+          date: '2026-10-15',
+          createdAt: '',
+          updatedAt: '',
+        },
+        {
+          id: 'tx_repay',
+          type: 'loan',
+          amount: 20000,
+          categoryId: 'cat_loan_repay',
+          accountId: 'a1',
+          loanDirection: 'lend',
+          loanRole: 'repayment',
+          relatedLoanId: 'tx_lend',
+          date: '2026-11-10',
+          createdAt: '',
+          updatedAt: '',
+        },
+      ];
+
+      const acctTrends = computeAccountMonthlyBalanceTrends(accts[0], txs, '2026-11', 2);
+      expect(acctTrends[0].amount).toBe(110000);
+      expect(acctTrends[1].amount).toBe(150000);
+
+      const nwTrends = computeNetWorthMonthlyTrends(accts, txs, '2026-11', 2);
+      expect(nwTrends).toHaveLength(2);
+      expect(nwTrends[0].accountsBalance).toBe(110000);
+      expect(nwTrends[0].loanNetBalance).toBe(50000);
+      expect(nwTrends[0].amount).toBe(160000);
+
+      expect(nwTrends[1].accountsBalance).toBe(150000);
+      expect(nwTrends[1].loanNetBalance).toBe(30000);
+      expect(nwTrends[1].amount).toBe(180000);
+      expect(nwTrends[1].diffFromPrev).toBe(20000);
     });
   });
 });
