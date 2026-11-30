@@ -306,6 +306,8 @@ export function App() {
   );
 
   const isAmortizationEnabled = usePreferenceStore((s) => s.isAmortizationEnabled);
+  const isBudgetEnabled = usePreferenceStore((s) => s.isBudgetEnabled);
+  const monthlyBudgetCents = usePreferenceStore((s) => s.monthlyBudgetCents);
 
   const currentMonthTransactions = useMemo(() => {
     if (isAmortizationEnabled) {
@@ -454,6 +456,7 @@ export function App() {
                 <BalanceSummaryCard
                   summary={displayMonthSummary}
                   monthStr={currentMonth}
+                  monthlyBudgetCents={isBudgetEnabled ? monthlyBudgetCents : null}
                 />
               </div>
 

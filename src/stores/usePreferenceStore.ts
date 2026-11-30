@@ -7,6 +7,9 @@ export interface AppPreferencesSetting extends StoredEntity {
   majorThresholdYuan: number;
   isReimbursementEnabled?: boolean;
   isAmortizationEnabled?: boolean;
+  isBudgetEnabled?: boolean;
+  monthlyBudgetCents?: number | null;
+  categoryBudgetsCents?: Record<string, number>;
 }
 
 const PREFS_STORAGE_KEY = 'hamsterstash_prefs_v1';
@@ -18,16 +21,41 @@ const sanitizeThreshold = (value: unknown): number => {
   return Math.round(num);
 };
 
+const sanitizeOptionalCents = (value: unknown): number | null => {
+  if (value === null || value === undefined || value === '') return null;
+  const num = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(num) || num <= 0) return null;
+  return Math.round(num);
+};
+
+const sanitizeCategoryBudgets = (value: unknown): Record<string, number> => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const result: Record<string, number> = {};
+  for (const [catId, raw] of Object.entries(value as Record<string, unknown>)) {
+    const clean = sanitizeOptionalCents(raw);
+    if (catId && clean !== null) {
+      result[catId] = clean;
+    }
+  }
+  return result;
+};
+
 interface PreferencesPayload {
   majorThresholdYuan: number;
   isReimbursementEnabled: boolean;
   isAmortizationEnabled: boolean;
+  isBudgetEnabled: boolean;
+  monthlyBudgetCents: number | null;
+  categoryBudgetsCents: Record<string, number>;
 }
 
 const getInitialPreferences = (): PreferencesPayload => {
   let majorThresholdYuan = DEFAULT_MAJOR_THRESHOLD_YUAN;
   let isReimbursementEnabled = true;
   let isAmortizationEnabled = true;
+  let isBudgetEnabled = false;
+  let monthlyBudgetCents: number | null = null;
+  let categoryBudgetsCents: Record<string, number> = {};
   try {
     const raw = localStorage.getItem(PREFS_STORAGE_KEY);
     if (raw) {
@@ -35,6 +63,9 @@ const getInitialPreferences = (): PreferencesPayload => {
         majorThresholdYuan?: unknown;
         isReimbursementEnabled?: unknown;
         isAmortizationEnabled?: unknown;
+        isBudgetEnabled?: unknown;
+        monthlyBudgetCents?: unknown;
+        categoryBudgetsCents?: unknown;
       };
       if (parsed.majorThresholdYuan !== undefined) {
         majorThresholdYuan = sanitizeThreshold(parsed.majorThresholdYuan);
@@ -45,11 +76,27 @@ const getInitialPreferences = (): PreferencesPayload => {
       if (typeof parsed.isAmortizationEnabled === 'boolean') {
         isAmortizationEnabled = parsed.isAmortizationEnabled;
       }
+      if (typeof parsed.isBudgetEnabled === 'boolean') {
+        isBudgetEnabled = parsed.isBudgetEnabled;
+      }
+      if (parsed.monthlyBudgetCents !== undefined) {
+        monthlyBudgetCents = sanitizeOptionalCents(parsed.monthlyBudgetCents);
+      }
+      if (parsed.categoryBudgetsCents !== undefined) {
+        categoryBudgetsCents = sanitizeCategoryBudgets(parsed.categoryBudgetsCents);
+      }
     }
   } catch {
     void 0;
   }
-  return { majorThresholdYuan, isReimbursementEnabled, isAmortizationEnabled };
+  return {
+    majorThresholdYuan,
+    isReimbursementEnabled,
+    isAmortizationEnabled,
+    isBudgetEnabled,
+    monthlyBudgetCents,
+    categoryBudgetsCents,
+  };
 };
 
 const persistPreferencesToDB = async (prefs: PreferencesPayload) => {
@@ -61,97 +108,118 @@ const persistPreferencesToDB = async (prefs: PreferencesPayload) => {
   }
 };
 
+const writeLocalPreferences = (prefs: PreferencesPayload) => {
+  try {
+    localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));
+  } catch {
+    void 0;
+  }
+};
+
 interface PreferenceState {
   majorThresholdYuan: number;
   isReimbursementEnabled: boolean;
   isAmortizationEnabled: boolean;
+  isBudgetEnabled: boolean;
+  monthlyBudgetCents: number | null;
+  categoryBudgetsCents: Record<string, number>;
   setMajorThresholdYuan: (yuan: number) => void;
   setReimbursementEnabled: (enabled: boolean) => void;
   setAmortizationEnabled: (enabled: boolean) => void;
+  setBudgetEnabled: (enabled: boolean) => void;
+  saveBudgetConfig: (config: {
+    monthlyBudgetCents: number | null;
+    categoryBudgetsCents: Record<string, number>;
+  }) => void;
   loadPreferencesFromDB: () => Promise<void>;
 }
 
 const initialPrefs = getInitialPreferences();
 
-export const usePreferenceStore = create<PreferenceState>((set, get) => ({
-  majorThresholdYuan: initialPrefs.majorThresholdYuan,
-  isReimbursementEnabled: initialPrefs.isReimbursementEnabled,
-  isAmortizationEnabled: initialPrefs.isAmortizationEnabled,
-
-  setMajorThresholdYuan: (yuan: number) => {
-    const clean = sanitizeThreshold(yuan);
-    const updated = {
-      majorThresholdYuan: clean,
-      isReimbursementEnabled: get().isReimbursementEnabled,
-      isAmortizationEnabled: get().isAmortizationEnabled,
+export const usePreferenceStore = create<PreferenceState>((set, get) => {
+  const commitPatch = (patch: Partial<PreferencesPayload>) => {
+    const updated: PreferencesPayload = {
+      majorThresholdYuan: patch.majorThresholdYuan ?? get().majorThresholdYuan,
+      isReimbursementEnabled: patch.isReimbursementEnabled ?? get().isReimbursementEnabled,
+      isAmortizationEnabled: patch.isAmortizationEnabled ?? get().isAmortizationEnabled,
+      isBudgetEnabled: patch.isBudgetEnabled ?? get().isBudgetEnabled,
+      monthlyBudgetCents:
+        'monthlyBudgetCents' in patch ? (patch.monthlyBudgetCents ?? null) : get().monthlyBudgetCents,
+      categoryBudgetsCents: patch.categoryBudgetsCents ?? get().categoryBudgetsCents,
     };
-    try {
-      localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(updated));
-    } catch {
-      void 0;
-    }
-    set({ majorThresholdYuan: clean });
+    writeLocalPreferences(updated);
+    set(updated);
     void persistPreferencesToDB(updated);
-  },
+  };
 
-  setReimbursementEnabled: (enabled: boolean) => {
-    const updated = {
-      majorThresholdYuan: get().majorThresholdYuan,
-      isReimbursementEnabled: enabled,
-      isAmortizationEnabled: get().isAmortizationEnabled,
-    };
-    try {
-      localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(updated));
-    } catch {
-      void 0;
-    }
-    set({ isReimbursementEnabled: enabled });
-    void persistPreferencesToDB(updated);
-  },
+  return {
+    majorThresholdYuan: initialPrefs.majorThresholdYuan,
+    isReimbursementEnabled: initialPrefs.isReimbursementEnabled,
+    isAmortizationEnabled: initialPrefs.isAmortizationEnabled,
+    isBudgetEnabled: initialPrefs.isBudgetEnabled,
+    monthlyBudgetCents: initialPrefs.monthlyBudgetCents,
+    categoryBudgetsCents: initialPrefs.categoryBudgetsCents,
 
-  setAmortizationEnabled: (enabled: boolean) => {
-    const updated = {
-      majorThresholdYuan: get().majorThresholdYuan,
-      isReimbursementEnabled: get().isReimbursementEnabled,
-      isAmortizationEnabled: enabled,
-    };
-    try {
-      localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(updated));
-    } catch {
-      void 0;
-    }
-    set({ isAmortizationEnabled: enabled });
-    void persistPreferencesToDB(updated);
-  },
+    setMajorThresholdYuan: (yuan: number) => {
+      commitPatch({ majorThresholdYuan: sanitizeThreshold(yuan) });
+    },
 
-  loadPreferencesFromDB: async () => {
-    try {
-      await core.init();
-      const record = await core.settingsService.getSetting<AppPreferencesSetting>('app_preferences');
-      if (record) {
-        const clean = record.majorThresholdYuan !== undefined
-          ? sanitizeThreshold(record.majorThresholdYuan)
-          : get().majorThresholdYuan;
-        const reimbEnabled = typeof record.isReimbursementEnabled === 'boolean'
-          ? record.isReimbursementEnabled
-          : get().isReimbursementEnabled;
-        const amortEnabled = typeof record.isAmortizationEnabled === 'boolean'
-          ? record.isAmortizationEnabled
-          : get().isAmortizationEnabled;
-        const updated = {
-          majorThresholdYuan: clean,
-          isReimbursementEnabled: reimbEnabled,
-          isAmortizationEnabled: amortEnabled,
-        };
-        try {
-          localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(updated));
-        } catch {
-          void 0;
+    setReimbursementEnabled: (enabled: boolean) => {
+      commitPatch({ isReimbursementEnabled: enabled });
+    },
+
+    setAmortizationEnabled: (enabled: boolean) => {
+      commitPatch({ isAmortizationEnabled: enabled });
+    },
+
+    setBudgetEnabled: (enabled: boolean) => {
+      commitPatch({ isBudgetEnabled: enabled });
+    },
+
+    saveBudgetConfig: ({ monthlyBudgetCents, categoryBudgetsCents }) => {
+      commitPatch({
+        monthlyBudgetCents: sanitizeOptionalCents(monthlyBudgetCents),
+        categoryBudgetsCents: sanitizeCategoryBudgets(categoryBudgetsCents),
+      });
+    },
+
+    loadPreferencesFromDB: async () => {
+      try {
+        await core.init();
+        const record = await core.settingsService.getSetting<AppPreferencesSetting>('app_preferences');
+        if (record) {
+          const updated: PreferencesPayload = {
+            majorThresholdYuan:
+              record.majorThresholdYuan !== undefined
+                ? sanitizeThreshold(record.majorThresholdYuan)
+                : get().majorThresholdYuan,
+            isReimbursementEnabled:
+              typeof record.isReimbursementEnabled === 'boolean'
+                ? record.isReimbursementEnabled
+                : get().isReimbursementEnabled,
+            isAmortizationEnabled:
+              typeof record.isAmortizationEnabled === 'boolean'
+                ? record.isAmortizationEnabled
+                : get().isAmortizationEnabled,
+            isBudgetEnabled:
+              typeof record.isBudgetEnabled === 'boolean'
+                ? record.isBudgetEnabled
+                : get().isBudgetEnabled,
+            monthlyBudgetCents:
+              record.monthlyBudgetCents !== undefined
+                ? sanitizeOptionalCents(record.monthlyBudgetCents)
+                : get().monthlyBudgetCents,
+            categoryBudgetsCents:
+              record.categoryBudgetsCents !== undefined
+                ? sanitizeCategoryBudgets(record.categoryBudgetsCents)
+                : get().categoryBudgetsCents,
+          };
+          writeLocalPreferences(updated);
+          set(updated);
         }
-        set(updated);
+      } catch {
+        void 0;
       }
-    } catch {
-      void 0;
-    }
-  },
-}));
+    },
+  };
+});

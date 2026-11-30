@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { SlidersHorizontalIcon as SlidersHorizontal, ReceiptIcon as ReceiptText, CalendarCheckIcon as CalendarClock, TagIcon as Tags, DatabaseIcon as Database, SquaresFourIcon as Blocks, TrashIcon as Trash2, ArrowsClockwiseIcon as RefreshCw, DownloadSimpleIcon as Download, FlaskIcon as Flask, ArrowUpRightIcon as ArrowUpRight, GithubLogoIcon as GithubLogo } from '@phosphor-icons/react';
+import { SlidersHorizontalIcon as SlidersHorizontal, ReceiptIcon as ReceiptText, CalendarCheckIcon as CalendarClock, TargetIcon as Target, TagIcon as Tags, DatabaseIcon as Database, SquaresFourIcon as Blocks, TrashIcon as Trash2, ArrowsClockwiseIcon as RefreshCw, DownloadSimpleIcon as Download, FlaskIcon as Flask, ArrowUpRightIcon as ArrowUpRight, GithubLogoIcon as GithubLogo } from '@phosphor-icons/react';
 import { dataLifecycleService } from '../../domain/data/dataLifecycleService';
 import { isSandboxModeActive, setSandboxMode, resetSandboxData } from '../../core/db/schema';
 import { useAccountStore } from '../../stores/useAccountStore';
@@ -46,6 +46,8 @@ export const SettingsCard: React.FC<SettingsCardProps> = ({
     setReimbursementEnabled,
     isAmortizationEnabled,
     setAmortizationEnabled,
+    isBudgetEnabled,
+    setBudgetEnabled,
   } = usePreferenceStore();
   const {
     needRefresh,
@@ -187,6 +189,17 @@ export const SettingsCard: React.FC<SettingsCardProps> = ({
               checked={isAmortizationEnabled}
               onChange={(checked) => setAmortizationEnabled(checked)}
               aria-label="分期支出"
+            />
+          }
+        />
+        <SettingRow
+          icon={<Target className="stroke-1.75 size-3.5" />}
+          title="预算管理"
+          right={
+            <PaperSwitch
+              checked={isBudgetEnabled}
+              onChange={(checked) => setBudgetEnabled(checked)}
+              aria-label="预算管理"
             />
           }
         />
