@@ -31,6 +31,7 @@ export const LoanTxRow: React.FC<LoanTxRowProps> = ({
 }) => {
   const isLend = transaction.loanDirection === 'lend';
   const isRepayment = transaction.loanRole === 'repayment';
+  const isInflow = isLend === isRepayment;
   const getDefaultTitle = () => {
     if (isRepayment) {
       return isLend ? '收回借款' : '归还欠款';
@@ -97,10 +98,10 @@ export const LoanTxRow: React.FC<LoanTxRowProps> = ({
         <span
           className={cn(
             'font-mono text-sm font-semibold tracking-tight tabular-nums',
-            isLend ? 'text-(--color-expense)' : 'text-(--color-income)'
+            isInflow ? 'text-(--color-income)' : 'text-(--color-expense)'
           )}
         >
-          {isLend ? `-${formattedAmount}` : `+${formattedAmount}`}
+          {isInflow ? `+${formattedAmount}` : `-${formattedAmount}`}
         </span>
       </div>
     </div>

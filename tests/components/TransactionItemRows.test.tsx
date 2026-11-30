@@ -122,6 +122,48 @@ describe('TransactionItem Polymorphic Rows', () => {
     expect(screen.getByText('-1000.00')).toBeInTheDocument();
   });
 
+  it('renders loan repayment inflow/outflow signs and colors accurately', () => {
+    const baseTx: Transaction = {
+      id: 'tx_loan_base',
+      type: 'loan',
+      amount: 50000,
+      categoryId: 'cat_loan_repay',
+      accountId: 'acct_1',
+      date: '2026-11-20',
+      loanParty: '张三',
+      createdAt: '2026-11-20T10:00:00Z',
+      updatedAt: '2026-11-20T10:00:00Z',
+    };
+
+    const { rerender } = render(
+      <TransactionItem
+        transaction={{ ...baseTx, loanDirection: 'lend', loanRole: 'repayment' }}
+        account={mockAccountFrom}
+      />
+    );
+
+    const lendRepayAmount = screen.getByText('+500.00');
+    expect(lendRepayAmount).toHaveClass('text-(--color-income)');
+    expect(screen.getByText('收回·张三')).toBeInTheDocument();
+
+    rerender(
+      <TransactionItem
+        transaction={{
+          ...baseTx,
+          id: 'tx_debt_clear',
+          categoryId: 'cat_debt_clear',
+          loanDirection: 'borrow',
+          loanRole: 'repayment',
+        }}
+        account={mockAccountFrom}
+      />
+    );
+
+    const debtClearAmount = screen.getByText('-500.00');
+    expect(debtClearAmount).toHaveClass('text-(--color-expense)');
+    expect(screen.getByText('还款·张三')).toBeInTheDocument();
+  });
+
   it('triggers onClick when clicked', () => {
     const handleClick = vi.fn();
     const tx: Transaction = {
