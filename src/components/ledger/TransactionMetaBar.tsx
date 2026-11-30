@@ -276,10 +276,11 @@ export const TransactionMetaBar: React.FC<TransactionMetaBarProps> = ({
       {txType === 'loan' && loanRole === 'repayment' && settlementSummary && (
         <div className="pt-1 font-mono text-[11px] text-(--ink-secondary)">
           <div className="flex items-center gap-1.5">
-            <span className="text-(--ink-tertiary)">关联借据:</span>
+            <span className="shrink-0 whitespace-nowrap text-(--ink-tertiary)">关联借据:</span>
             <PaperSelect
               value={relatedLoanId}
               onChange={(e) => onChangeRelatedLoanId(e.target.value)}
+              containerClassName="min-w-0 flex-1 w-auto"
               className="py-1 text-xs"
             >
               <option value="none">无关联 (单笔独立借贷)</option>

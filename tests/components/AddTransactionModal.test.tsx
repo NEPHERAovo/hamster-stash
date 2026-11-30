@@ -655,19 +655,38 @@ describe('AddTransactionModal - Amortization (分期支出)', () => {
       });
     });
 
-    it('renders loan category options without flow hint subtitles to keep visual consistency', () => {
+    it('renders loan category options grouped by direction without flow hint subtitles', () => {
       render(<AddTransactionModal isOpen={true} onClose={vi.fn()} />);
 
       const loanTabBtn = screen.getByRole('button', { name: '借贷' });
       fireEvent.click(loanTabBtn);
 
-      expect(screen.getByText('借给他人')).toBeInTheDocument();
-      expect(screen.getByText('向人借款')).toBeInTheDocument();
-      expect(screen.getByText('收回还款')).toBeInTheDocument();
-      expect(screen.getByText('偿还欠款')).toBeInTheDocument();
+      const lendOut = screen.getByRole('button', { name: '借给他人' });
+      const loanRepay = screen.getByRole('button', { name: '收回还款' });
+      const borrowIn = screen.getByRole('button', { name: '向人借款' });
+      const debtClear = screen.getByRole('button', { name: '偿还欠款' });
+
+      expect(lendOut).toBeInTheDocument();
+      expect(loanRepay).toBeInTheDocument();
+      expect(borrowIn).toBeInTheDocument();
+      expect(debtClear).toBeInTheDocument();
+
+      expect(
+        lendOut.compareDocumentPosition(loanRepay) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+      expect(
+        loanRepay.compareDocumentPosition(borrowIn) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+      expect(
+        borrowIn.compareDocumentPosition(debtClear) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
 
       expect(screen.queryByText('流出')).toBeNull();
       expect(screen.queryByText('流入')).toBeNull();
+
+      fireEvent.click(loanRepay);
+      const relatedLoanLabel = screen.getByText('关联借据:');
+      expect(relatedLoanLabel).toHaveClass('shrink-0', 'whitespace-nowrap');
     });
 
     it('guards against double-tap duplicate submission while async submit is in flight', async () => {

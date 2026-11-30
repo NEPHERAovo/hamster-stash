@@ -17,19 +17,19 @@ export const LOAN_FLOW_OPTIONS: LoanFlowOption[] = [
     isInflow: false,
   },
   {
-    id: 'cat_borrow_in',
-    label: '向人借款',
-    icon: 'arrow-down-left',
-    direction: 'borrow',
-    role: 'origin',
-    isInflow: true,
-  },
-  {
     id: 'cat_loan_repay',
     label: '收回还款',
     icon: 'check-circle-2',
     direction: 'lend',
     role: 'repayment',
+    isInflow: true,
+  },
+  {
+    id: 'cat_borrow_in',
+    label: '向人借款',
+    icon: 'arrow-down-left',
+    direction: 'borrow',
+    role: 'origin',
     isInflow: true,
   },
   {

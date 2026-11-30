@@ -44,8 +44,8 @@ export const DEFAULT_CATEGORIES: Omit<Category, 'createdAt' | 'updatedAt'>[] = [
   { id: 'cat_subsidy', name: '补贴', type: 'income', icon: 'banknote', color: 'var(--color-income)', colorClass: 'cat-salary', sortOrder: 12, isSystem: true, isArchived: true },
 
   { id: 'cat_lend_out', name: '借给他人', type: 'loan', icon: 'arrow-up-right', color: 'var(--color-accent)', colorClass: 'cat-loan', sortOrder: 1, isSystem: true },
-  { id: 'cat_borrow_in', name: '向人借款', type: 'loan', icon: 'arrow-down-left', color: 'var(--color-accent)', colorClass: 'cat-loan', sortOrder: 2, isSystem: true },
-  { id: 'cat_loan_repay', name: '收回还款', type: 'loan', icon: 'check-circle-2', color: 'var(--color-accent)', colorClass: 'cat-loan', sortOrder: 3, isSystem: true },
+  { id: 'cat_loan_repay', name: '收回还款', type: 'loan', icon: 'check-circle-2', color: 'var(--color-accent)', colorClass: 'cat-loan', sortOrder: 2, isSystem: true },
+  { id: 'cat_borrow_in', name: '向人借款', type: 'loan', icon: 'arrow-down-left', color: 'var(--color-accent)', colorClass: 'cat-loan', sortOrder: 3, isSystem: true },
   { id: 'cat_debt_clear', name: '偿还欠款', type: 'loan', icon: 'corner-down-right', color: 'var(--color-accent)', colorClass: 'cat-loan', sortOrder: 4, isSystem: true },
 ];
 
