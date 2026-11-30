@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "updatedAt": "2026-11-30T12:00:00.000Z",
+  "files": {
+    "settings.json": "5115f890341e7288",
+    "meta.json": "69e522999023bfb1",
+    "transactions/2025.json": "821960eb01c82679",
+    "transactions/2026.json": "5187877acfcb5ca5"
+  }
+}
