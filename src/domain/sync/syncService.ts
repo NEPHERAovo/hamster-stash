@@ -46,9 +46,15 @@ export {
 
 export const SYNC_DAY_CUTOFF_HOUR = 6;
 export const SYNC_BASE_SETTING_ID = 'webdav_sync_base';
+export const SYNC_ROLLBACK_SNAPSHOTS_SETTING_ID = 'webdav_sync_rollback_snapshots';
+export const MAX_ROLLBACK_SNAPSHOTS = 3;
 export const SYNC_DECRYPT_TOOL_FILE = 'decrypt.html';
 
-const LOCAL_ONLY_SETTING_KEYS = new Set<string>(['webdav_config', SYNC_BASE_SETTING_ID]);
+const LOCAL_ONLY_SETTING_KEYS = new Set<string>([
+  'webdav_config',
+  SYNC_BASE_SETTING_ID,
+  SYNC_ROLLBACK_SNAPSHOTS_SETTING_ID,
+]);
 
 export interface WebDavSettingRecord extends StoredEntity {
   id: 'webdav_config';
@@ -67,6 +73,22 @@ export interface SyncBaseRecord extends StoredEntity {
   version: typeof SYNC_MANIFEST_VERSION;
   shardHashes: Record<string, string>;
   snapshot: ExportData;
+}
+
+export interface SyncRollbackSnapshotSummary {
+  id: string;
+  createdAt: string;
+  transactionCount: number;
+  accountCount: number;
+}
+
+export interface SyncRollbackSnapshotEntry extends SyncRollbackSnapshotSummary {
+  snapshot: ExportData;
+}
+
+export interface SyncRollbackSnapshotsRecord extends StoredEntity {
+  id: typeof SYNC_ROLLBACK_SNAPSHOTS_SETTING_ID;
+  entries: SyncRollbackSnapshotEntry[];
 }
 
 export interface AutoSyncRunResult {
@@ -393,6 +415,77 @@ export class SyncService {
     } catch {
       return false;
     }
+  }
+
+  private async getRollbackSnapshotEntries(): Promise<SyncRollbackSnapshotEntry[]> {
+    try {
+      const record = await this.settingsService.getSetting<SyncRollbackSnapshotsRecord>(
+        SYNC_ROLLBACK_SNAPSHOTS_SETTING_ID
+      );
+      if (record && Array.isArray(record.entries)) {
+        return record.entries;
+      }
+    } catch {
+      void 0;
+    }
+    return [];
+  }
+
+  private async savePreSyncRollbackSnapshot(localSnapshot: ExportData, nowIso: string): Promise<void> {
+    const cleanSnapshot = sanitizeSyncPayload(localSnapshot);
+    const activeTxCount = (cleanSnapshot.transactions || []).filter(
+      (t) => !(t as StoredEntity).deletedAt
+    ).length;
+    const activeAcctCount = (cleanSnapshot.accounts || []).filter(
+      (a) => !(a as StoredEntity).deletedAt
+    ).length;
+
+    const existing = await this.getRollbackSnapshotEntries();
+    const entry: SyncRollbackSnapshotEntry = {
+      id: `snap_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      createdAt: nowIso,
+      transactionCount: activeTxCount,
+      accountCount: activeAcctCount,
+      snapshot: cleanSnapshot,
+    };
+
+    const nextEntries = [entry, ...existing].slice(0, MAX_ROLLBACK_SNAPSHOTS);
+    await this.settingsService.saveSetting<SyncRollbackSnapshotsRecord>(
+      SYNC_ROLLBACK_SNAPSHOTS_SETTING_ID,
+      { entries: nextEntries }
+    );
+  }
+
+  async listRollbackSnapshots(): Promise<SyncRollbackSnapshotSummary[]> {
+    await this.ensureReady();
+    const entries = await this.getRollbackSnapshotEntries();
+    return entries.map(({ id, createdAt, transactionCount, accountCount }) => ({
+      id,
+      createdAt,
+      transactionCount,
+      accountCount,
+    }));
+  }
+
+  async restoreRollbackSnapshot(
+    snapshotId: string
+  ): Promise<{ restoredAt: string; transactionCount: number }> {
+    await this.ensureReady();
+    const entries = await this.getRollbackSnapshotEntries();
+    const target = entries.find((entry) => entry.id === snapshotId);
+    if (!target) {
+      throw new Error('未找到对应的同步前快照');
+    }
+
+    await this.dataLifecycleService.applySyncChanges(sanitizeSyncPayload(target.snapshot), {
+      preserveSettingKeys: LOCAL_ONLY_SETTING_KEYS,
+    });
+    this.deps.onDataImported?.();
+
+    return {
+      restoredAt: target.createdAt,
+      transactionCount: target.transactionCount,
+    };
   }
 
   private async getBaseRecord(): Promise<SyncBaseRecord | null> {
@@ -832,6 +925,7 @@ export class SyncService {
     const mergedSerialized = serializeExportDataToShards(cleanMerged);
 
     if (mergeResult.changedLocal) {
+      await this.savePreSyncRollbackSnapshot(plan.localSnapshot, now);
       await this.dataLifecycleService.applySyncChanges(cleanMerged, {
         preserveSettingKeys: LOCAL_ONLY_SETTING_KEYS,
       });

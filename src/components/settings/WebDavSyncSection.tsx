@@ -9,8 +9,12 @@ import {
   EyeIcon as Eye,
   EyeSlashIcon as EyeSlash,
   DownloadSimpleIcon as Download,
+  ClockCounterClockwiseIcon as History,
 } from '@phosphor-icons/react';
-import { syncService } from '../../domain/sync/syncService';
+import {
+  syncService,
+  type SyncRollbackSnapshotSummary,
+} from '../../domain/sync/syncService';
 import type { SyncDiffPlan, SyncResolutionChoice } from '../../domain/sync/diffMerger';
 import { webdavClient, type WebDavConfig, type WebDavProxyMode } from '../../domain/sync/webdavClient';
 import {
@@ -138,6 +142,9 @@ export const WebDavSyncSection: React.FC = () => {
   const [isSyncing, setIsSyncing] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [reviewPlan, setReviewPlan] = useState<SyncDiffPlan | null>(null);
+  const [rollbackSnapshots, setRollbackSnapshots] = useState<SyncRollbackSnapshotSummary[]>([]);
+  const [isRollbackOpen, setIsRollbackOpen] = useState(false);
+  const [restoringSnapshotId, setRestoringSnapshotId] = useState<string | null>(null);
 
   const { loadAccounts } = useAccountStore();
   const { loadCategories } = useCategoryStore();
@@ -153,6 +160,10 @@ export const WebDavSyncSection: React.FC = () => {
         setPasskeyEnabled(supported && registered);
       }
     );
+    void syncService.listRollbackSnapshots?.().then((list) => {
+      if (!mounted || !Array.isArray(list)) return;
+      setRollbackSnapshots(list);
+    });
     void syncService
       .getWebDavConfig()
       .then(
@@ -428,6 +439,36 @@ export const WebDavSyncSection: React.FC = () => {
     ]);
   };
 
+  const refreshRollbackSnapshots = async () => {
+    const list = await syncService.listRollbackSnapshots?.();
+    if (Array.isArray(list)) {
+      setRollbackSnapshots(list);
+    }
+  };
+
+  const handleRestoreSnapshot = async (snapshot: SyncRollbackSnapshotSummary) => {
+    if (restoringSnapshotId) return;
+    const confirmed = await confirmAction({
+      title: '回滚至同步前快照',
+      message: `将本地账本恢复至 ${formatSyncTime(snapshot.createdAt)} 同步前状态（${snapshot.transactionCount} 笔流水），当前本地未同步修改会被覆盖。是否继续？`,
+      confirmText: '确认回滚',
+      cancelText: '取消',
+      isDestructive: true,
+    });
+    if (!confirmed) return;
+
+    setRestoringSnapshotId(snapshot.id);
+    try {
+      await syncService.restoreRollbackSnapshot(snapshot.id);
+      await reloadAllStoresAfterSync();
+      toast.success('已回滚至同步前数据');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '回滚失败');
+    } finally {
+      setRestoringSnapshotId(null);
+    }
+  };
+
   const handleSync = async () => {
     if (!currentConfig.url || !currentConfig.username || !currentConfig.password) {
       toast.error('请先配置 WebDAV 服务器信息');
@@ -461,6 +502,7 @@ export const WebDavSyncSection: React.FC = () => {
 
       if (prep.stats && (prep.stats.addedLocal + prep.stats.updatedLocal + prep.stats.deletedLocal) > 0) {
         await reloadAllStoresAfterSync();
+        await refreshRollbackSnapshots();
       }
 
       const now = new Date().toISOString();
@@ -481,6 +523,7 @@ export const WebDavSyncSection: React.FC = () => {
     setReviewPlan(null);
     if (res.changedLocal) {
       await reloadAllStoresAfterSync();
+      await refreshRollbackSnapshots();
     }
     setLastSyncAt(new Date().toISOString());
     toast.success(res.message);
@@ -859,6 +902,56 @@ export const WebDavSyncSection: React.FC = () => {
             </div>
           )}
         </div>
+
+        {rollbackSnapshots.length > 0 && (
+          <div className="mt-2.5 pt-2.5 select-none rule-dashed-t">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <History className="size-3.5 text-(--ink-secondary)" />
+                <span className="text-[13px] font-medium text-(--ink-primary)">同步前快照</span>
+                <span className="font-mono text-[10px] text-(--ink-tertiary)">
+                  {rollbackSnapshots.length}
+                </span>
+              </div>
+              <PaperButton
+                variant="ghost"
+                size="xs"
+                onClick={() => setIsRollbackOpen((prev) => !prev)}
+                className="h-6 px-2 text-[11px] text-(--ink-secondary)"
+              >
+                {isRollbackOpen ? '收起' : '查看'}
+              </PaperButton>
+            </div>
+
+            {isRollbackOpen && (
+              <div className="mt-2 space-y-1.5">
+                {rollbackSnapshots.map((snap) => (
+                  <div
+                    key={snap.id}
+                    className="flex items-center justify-between gap-2 rounded-(--radius-sm) border border-(--rule-hairline) bg-(--paper-sunken)/50 px-2.5 py-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-mono text-[11px] font-medium text-(--ink-primary)">
+                        {formatSyncTime(snap.createdAt)}
+                      </div>
+                      <div className="font-mono text-[10px] text-(--ink-tertiary)">
+                        {snap.transactionCount} 笔流水 · {snap.accountCount} 个账户
+                      </div>
+                    </div>
+                    <PaperButton
+                      variant="secondary"
+                      size="xs"
+                      onClick={() => handleRestoreSnapshot(snap)}
+                      disabled={Boolean(restoringSnapshotId) || isSyncing}
+                    >
+                      {restoringSnapshotId === snap.id ? '恢复中' : '回滚'}
+                    </PaperButton>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         {passkeySupported && (
           <div className="mt-2.5 flex items-center justify-between pt-2.5 select-none rule-dashed-t">

@@ -33,6 +33,11 @@ vi.mock('../../src/domain/sync/syncService', () => ({
     commitWebDavSync: vi.fn(),
     getPendingReview: vi.fn(),
     clearPendingReview: vi.fn(),
+    listRollbackSnapshots: vi.fn().mockResolvedValue([]),
+    restoreRollbackSnapshot: vi.fn().mockResolvedValue({
+      restoredAt: '2026-11-30T10:00:00.000Z',
+      transactionCount: 12,
+    }),
   },
 }));
 
@@ -65,6 +70,7 @@ describe('WebDavSyncSection', () => {
     vi.mocked(credentialVault.disableSystemKeyGate).mockResolvedValue(undefined);
     vi.mocked(credentialVault.hasRegisteredSystemKey).mockResolvedValue(false);
     vi.mocked(credentialVault.verifySystemKeyGate).mockResolvedValue(true);
+    vi.mocked(syncService.listRollbackSnapshots).mockResolvedValue([]);
     vi.mocked(syncService.getWebDavConfig).mockResolvedValue({
       config: {
         url: 'https://dav.jianguoyun.com/dav/',
@@ -300,5 +306,34 @@ describe('WebDavSyncSection', () => {
       }),
       expect.any(Object)
     );
+  });
+
+  it('lists pre-sync rollback snapshots and restores after confirmation', async () => {
+    vi.mocked(syncService.listRollbackSnapshots).mockResolvedValue([
+      {
+        id: 'snap_1',
+        createdAt: '2026-11-30T10:00:00.000Z',
+        transactionCount: 12,
+        accountCount: 3,
+      },
+    ]);
+
+    render(<WebDavSyncSection />);
+
+    expect(await screen.findByText('同步前快照')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '查看' }));
+
+    expect(await screen.findByText('12 笔流水 · 3 个账户')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '回滚' }));
+
+    await vi.waitFor(() => {
+      expect(confirmAction).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: '回滚至同步前快照',
+          isDestructive: true,
+        })
+      );
+      expect(syncService.restoreRollbackSnapshot).toHaveBeenCalledWith('snap_1');
+    });
   });
 });
