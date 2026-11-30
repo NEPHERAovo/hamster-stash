@@ -60,7 +60,7 @@ const localUiPlugin = {
 };
 
 export default defineConfig([
-  globalIgnores(['dist', 'node_modules', '.agents']),
+  globalIgnores(['dist', 'node_modules', '.agents', 'playwright-report', 'test-results']),
   {
     files: ['**/*.{ts,tsx}'],
     extends: [

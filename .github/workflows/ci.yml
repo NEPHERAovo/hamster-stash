@@ -78,3 +78,39 @@ jobs:
 
       - name: Build production bundle
         run: pnpm build
+
+  e2e:
+    name: 4. Playwright Smoke E2E
+    needs: [build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        id: playwright-cache
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+
+      - name: Install Chromium headless shell
+        run: pnpm exec playwright install chromium --only-shell --with-deps
+
+      - name: Build production bundle
+        run: pnpm build
+
+      - name: Run Playwright smoke E2E
+        run: pnpm test:e2e
