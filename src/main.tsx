@@ -43,11 +43,12 @@ try {
   }
 
   if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+    const hadController = Boolean(navigator.serviceWorker.controller);
     let lastCheckAt = 0;
     let isReloading = false;
 
     navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (!isReloading) {
+      if ((hadController || usePwaStore.getState().isUpdating) && !isReloading) {
         isReloading = true;
         window.location.reload();
       }
