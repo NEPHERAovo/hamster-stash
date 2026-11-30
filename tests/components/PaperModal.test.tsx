@@ -123,4 +123,15 @@ describe('PaperModal Component (TDD)', () => {
     expect(handleClose).toHaveBeenCalledTimes(1);
     vi.useRealTimers();
   });
+
+  it('reserves bottom safe area on mobile sheet container', () => {
+    render(
+      <PaperModal isOpen={true} onClose={vi.fn()} title="借贷与分期">
+        <div>内容</div>
+      </PaperModal>
+    );
+
+    const sheet = document.querySelector('.paper-modal-sheet');
+    expect(sheet).toHaveClass('pb-(--safe-bottom)', 'sm:pb-0');
+  });
 });

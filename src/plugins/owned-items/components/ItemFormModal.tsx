@@ -580,7 +580,7 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({ onClose, params })
           />
         </div>
 
-        <div className="sticky bottom-0 z-10 -mx-4 mt-3 -mb-4 flex items-center gap-2 border-t border-(--rule-hairline) bg-(--paper-sheet) px-4 py-3 pb-[calc(0.75rem+var(--safe-bottom))] shadow-xs">
+        <div className="sticky bottom-0 z-10 -mx-4 mt-3 -mb-4 flex items-center gap-2 border-t border-(--rule-hairline) bg-(--paper-sheet) px-4 py-3 shadow-xs">
           <PaperButton
             type="button"
             variant="sunken"

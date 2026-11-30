@@ -693,7 +693,7 @@ export const CategoryManageSubPage: React.FC = () => {
           </div>
 
           {editingCat && (
-            <div className="border-t border-(--rule-hairline) pt-2 pb-(--safe-bottom)">
+            <div className="border-t border-(--rule-hairline) pt-2">
               <PaperButton
                 type="button"
                 variant="danger-ghost"

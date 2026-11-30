@@ -54,7 +54,7 @@ export const PaperModal: React.FC<PaperModalProps> = ({
         ref={sheetRef}
         className={cn(
           'paper-modal-sheet relative flex max-h-[92dvh] w-full max-w-full flex-col overflow-hidden will-change-transform sm:max-w-lg md:max-w-xl',
-          'rounded-t-(--radius-lg) rounded-b-none border-t border-(--rule-hairline) bg-(--paper-sheet) shadow-2xl sm:rounded-b-(--radius-lg) sm:border',
+          'rounded-t-(--radius-lg) rounded-b-none border-t border-(--rule-hairline) bg-(--paper-sheet) pb-(--safe-bottom) shadow-2xl sm:rounded-b-(--radius-lg) sm:border sm:pb-0',
           className
         )}
       >

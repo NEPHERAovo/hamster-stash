@@ -226,7 +226,7 @@ export const TransferModal: React.FC<TransferModalProps> = ({
           />
         </div>
 
-        <div className="flex items-center gap-2 pt-2 pb-(--safe-bottom)">
+        <div className="flex items-center gap-2 pt-2">
           {isEditing && onDelete && (
             <PaperButton
               type="button"

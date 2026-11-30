@@ -201,7 +201,7 @@ export const PwaInstallGuideModal: React.FC<PwaInstallGuideModalProps> = ({
       onClose={onClose}
       title="添加到手机桌面"
     >
-      <div className="space-y-4 p-4 pt-3 pb-[calc(18px+var(--safe-bottom))] select-none">
+      <div className="space-y-4 p-4 pt-3 pb-4.5 select-none">
         {renderBanner()}
 
         <div>

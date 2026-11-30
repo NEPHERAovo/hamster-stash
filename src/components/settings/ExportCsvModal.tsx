@@ -152,7 +152,7 @@ export const ExportCsvModal: React.FC<ExportCsvModalProps> = ({ isOpen, onClose 
           </div>
         </div>
 
-        <div className="flex items-center gap-2 pt-1 pb-(--safe-bottom)">
+        <div className="flex items-center gap-2 pt-1">
           <PaperButton
             type="button"
             variant="sunken"

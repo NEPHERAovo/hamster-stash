@@ -82,7 +82,7 @@ export const ClearAllDataModal: React.FC<ClearAllDataModalProps> = ({
               先导出一次全量备份 →
             </PaperButton>
 
-            <div className="flex items-center gap-2 pt-1 pb-(--safe-bottom)">
+            <div className="flex items-center gap-2 pt-1">
               <PaperButton
                 type="button"
                 variant="sunken"
@@ -127,7 +127,7 @@ export const ClearAllDataModal: React.FC<ClearAllDataModalProps> = ({
               />
             </div>
 
-            <div className="flex items-center gap-2 pt-1 pb-(--safe-bottom)">
+            <div className="flex items-center gap-2 pt-1">
               <PaperButton
                 type="button"
                 variant="sunken"
