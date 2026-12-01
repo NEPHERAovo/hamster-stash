@@ -6,6 +6,7 @@ import type { Transaction, VoucherAttachment } from '../../types/transaction';
 import type { PendingSettlementSummary } from '../../domain/transaction/transactionService';
 import { PaperButton } from '../ui/PaperButton';
 import { PaperChip } from '../ui/PaperChip';
+import { DotSeparated } from '../ui/DotSeparated';
 import { PaperSelect } from '../ui/PaperSelect';
 import { OffsetTrayPanel } from './OffsetTrayPanel';
 import { AmortizeTrayPanel } from './AmortizeTrayPanel';
@@ -109,43 +110,42 @@ export const TransactionMetaBar: React.FC<TransactionMetaBarProps> = ({
   return (
     <div className="space-y-1.5 border-y border-dashed border-(--rule-hairline) px-4 py-1.5">
       <div className="metadata-bar no-scrollbar flex min-w-0 flex-nowrap items-center justify-between gap-1 overflow-x-auto font-mono text-xs select-none">
-        <PaperChip
-          selected={isAcctTrayOpen}
-          rightIcon={<CaretDown className="size-3.5 shrink-0 opacity-70" weight="bold" />}
-          className="max-w-28 shrink-0"
-          onClick={onToggleAcctTray}
+        <DotSeparated
+          as="fragment"
+          separatorClassName="metadata-sep text-(--ink-faint)"
         >
-          <span className="max-w-20 truncate">{activeAccount?.name || '选择账户'}</span>
-        </PaperChip>
+          <PaperChip
+            selected={isAcctTrayOpen}
+            rightIcon={<CaretDown className="size-3.5 shrink-0 opacity-70" weight="bold" />}
+            className="max-w-28 shrink-0"
+            onClick={onToggleAcctTray}
+          >
+            <span className="max-w-20 truncate">{activeAccount?.name || '选择账户'}</span>
+          </PaperChip>
 
-        <span className="metadata-sep shrink-0 text-(--ink-faint) select-none">·</span>
+          <PaperChip
+            selected={isDateTimePickerOpen}
+            rightIcon={<CaretDown className="size-3.5 shrink-0 opacity-70" weight="bold" />}
+            className="shrink-0"
+            onClick={onOpenDateTimePicker}
+          >
+            <span className="shrink-0">{formattedDateStr} {timeStr}</span>
+          </PaperChip>
 
-        <PaperChip
-          selected={isDateTimePickerOpen}
-          rightIcon={<CaretDown className="size-3.5 shrink-0 opacity-70" weight="bold" />}
-          className="shrink-0"
-          onClick={onOpenDateTimePicker}
-        >
-          <span className="shrink-0">{formattedDateStr} {timeStr}</span>
-        </PaperChip>
+          {txType === 'expense' && (
+            <>
+              {(isReimbursementEnabled || isReimbursable) && (
+                <PaperChip
+                  variant="expense"
+                  selected={isReimbursable}
+                  className="shrink-0"
+                  onClick={onToggleReimbursable}
+                >
+                  {isReimbursable ? '待报销 ✓' : '报销'}
+                </PaperChip>
+              )}
 
-        {txType === 'expense' && (
-          <>
-            <span className="metadata-sep shrink-0 text-(--ink-faint) select-none">·</span>
-            {(isReimbursementEnabled || isReimbursable) && (
-              <PaperChip
-                variant="expense"
-                selected={isReimbursable}
-                className="shrink-0"
-                onClick={onToggleReimbursable}
-              >
-                {isReimbursable ? '待报销 ✓' : '报销'}
-              </PaperChip>
-            )}
-
-            {(isReimbursable || Boolean(voucher)) && (
-              <>
-                <span className="metadata-sep shrink-0 text-(--ink-faint) select-none">·</span>
+              {(isReimbursable || Boolean(voucher)) && (
                 <PaperChip
                   variant={voucher ? 'brass' : 'default'}
                   selected={Boolean(voucher)}
@@ -162,12 +162,9 @@ export const TransactionMetaBar: React.FC<TransactionMetaBarProps> = ({
                 >
                   <span className="max-w-20 truncate">{voucher ? voucher.name || '已附凭证' : '凭证'}</span>
                 </PaperChip>
-              </>
-            )}
+              )}
 
-            {(isAmortizationEnabled || Boolean(amortizeMonths)) && (
-              <>
-                <span className="metadata-sep shrink-0 text-(--ink-faint) select-none">·</span>
+              {(isAmortizationEnabled || Boolean(amortizeMonths)) && (
                 <PaperChip
                   selected={Boolean(amortizeMonths) || isAmortizeTrayOpen}
                   rightIcon={<CaretDown className="size-3.5 shrink-0 opacity-70" weight="bold" />}
@@ -176,14 +173,11 @@ export const TransactionMetaBar: React.FC<TransactionMetaBarProps> = ({
                 >
                   <span className="shrink-0">{amortizeMonths ? `分期: ${amortizeMonths}期` : '分期'}</span>
                 </PaperChip>
-              </>
-            )}
-          </>
-        )}
+              )}
+            </>
+          )}
 
-        {txType === 'income' && (
-          <>
-            <span className="metadata-sep shrink-0 text-(--ink-faint) select-none">·</span>
+          {txType === 'income' && (
             <PaperChip
               variant="income"
               selected={Boolean(offsetTransactionId) || isOffsetTrayOpen}
@@ -197,8 +191,8 @@ export const TransactionMetaBar: React.FC<TransactionMetaBarProps> = ({
                   : '抵扣支出'}
               </span>
             </PaperChip>
-          </>
-        )}
+          )}
+        </DotSeparated>
 
         <PluginSlot name="tx.modal.metaBar" context={modalContext} />
       </div>

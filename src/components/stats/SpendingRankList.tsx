@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { CaretRightIcon as ChevronRight, CaretDownIcon, CaretUpIcon } from '@phosphor-icons/react';
 import { PaperButton } from '../ui/PaperButton';
 import { CategoryBadge } from '../ui/CategoryBadge';
+import { DotSeparated } from '../ui/DotSeparated';
 import { centsToYuan } from '../../domain/finance/balanceCalculator';
 import type { CategoryStatItem } from '../../domain/finance/periodStats';
 import { cn } from '../../utils/cn';
@@ -92,21 +93,19 @@ export const SpendingRankList: React.FC<SpendingRankListProps> = ({
                         {item.name}
                       </span>
                     </div>
-                    <span className="font-mono text-[11px] text-(--ink-tertiary) tabular-nums">
-                      {item.percentage}%
+                    <DotSeparated
+                      as="span"
+                      className="inline-flex items-center gap-1.5 font-mono text-[11px] text-(--ink-tertiary) tabular-nums"
+                    >
+                      <span>{item.percentage}%</span>
                       {hasCatBudget && (
-                        <span
-                          className={cn(
-                            'ml-1.5',
-                            isCatOver ? 'text-(--color-expense)' : 'text-(--ink-tertiary)'
-                          )}
-                        >
-                          · {isCatOver
+                        <span className={isCatOver ? 'text-(--color-expense)' : undefined}>
+                          {isCatOver
                             ? `超支 ¥${centsToYuan(Math.abs(catRemaining))}`
                             : `余 ¥${centsToYuan(catRemaining)}`}
                         </span>
                       )}
-                    </span>
+                    </DotSeparated>
                     {hasCatBudget && (
                       <div className="mt-0.5 h-1 w-28 max-w-full overflow-hidden rounded-full bg-(--paper-sunken)">
                         <div

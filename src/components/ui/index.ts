@@ -17,6 +17,7 @@ export * from './PaperDayPicker';
 export * from './PaperIconButton';
 export * from './FloatingActionButton';
 export * from './PaperChip';
+export * from './DotSeparated';
 export * from './PaperEmptyState';
 export * from './PaperSelect';
 export * from './PaperDatePickerModal';

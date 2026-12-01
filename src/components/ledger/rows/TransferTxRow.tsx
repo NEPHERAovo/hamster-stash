@@ -4,6 +4,7 @@ import type { Category } from '../../../types/category';
 import type { Account } from '../../../types/account';
 import { centsToYuan } from '../../../domain/finance/balanceCalculator';
 import { CategoryBadge } from '../../ui/CategoryBadge';
+import { DotSeparated } from '../../ui/DotSeparated';
 import { PluginSlot } from '../../../plugin-sdk/components/PluginSlot';
 import { formatRowDateTime, getBaseRowClass } from './rowHelpers';
 
@@ -60,13 +61,14 @@ export const TransferTxRow: React.FC<TransferTxRowProps> = ({
           <PluginSlot name="tx.row.badges" context={{ transaction, category, account }} />
         </div>
 
-        <div className="flex items-center gap-1 font-mono text-[11px] text-(--ink-tertiary)">
+        <DotSeparated className="flex items-center gap-1 font-mono text-[11px] text-(--ink-tertiary)">
           <span>{dateTimeLabel}</span>
-          <span>·</span>
-          <span>{fromName}</span>
-          <span>→</span>
-          <span className="font-medium text-(--ink-secondary)">{toName}</span>
-        </div>
+          <span className="inline-flex items-center gap-1">
+            <span>{fromName}</span>
+            <span>→</span>
+            <span className="font-medium text-(--ink-secondary)">{toName}</span>
+          </span>
+        </DotSeparated>
       </div>
 
       <div className="ml-2.5 shrink-0 text-right">

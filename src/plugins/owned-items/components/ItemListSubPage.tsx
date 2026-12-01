@@ -11,6 +11,7 @@ import {
   PaperSelect,
   type PaperSelectOption,
   SegToggle,
+  DotSeparated,
 } from '../../../plugin-sdk';
 import type { Item, ItemSortOption, ItemStatus } from '../types';
 import { usePluginItemStore } from '../store/usePluginItemStore';
@@ -126,11 +127,10 @@ export const ItemListSubPage: React.FC = () => {
               <span className="font-mono text-[11px] font-medium text-(--ink-tertiary)">
                 总览
               </span>
-              <div className="flex items-center gap-2 font-mono text-[11px] text-(--ink-secondary)">
+              <DotSeparated className="flex items-center gap-2 font-mono text-[11px] text-(--ink-secondary)">
                 <span>物品 {overallSummary.physicalCount || 0}</span>
-                <span>·</span>
                 <span>订阅 {overallSummary.subscriptionCount || 0}</span>
-              </div>
+              </DotSeparated>
             </div>
 
             <div className="grid grid-cols-2 divide-x divide-dashed divide-(--rule-hairline) pt-1">

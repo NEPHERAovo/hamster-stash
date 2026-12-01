@@ -8,6 +8,7 @@ import { confirmAction } from '../../stores/useConfirmStore';
 import { SwipeableRow } from '../ui/SwipeableRow';
 import { PaperCard } from '../ui/PaperCard';
 import { IconBadge } from '../ui/IconBadge';
+import { DotSeparated } from '../ui/DotSeparated';
 import { cn } from '../../utils/cn';
 
 export interface AccountListProps {
@@ -58,41 +59,6 @@ const SwipeableAccountRow: React.FC<SwipeableAccountRowProps> = ({
     }
   };
 
-  const renderAccountMeta = () => {
-    const items: React.ReactNode[] = [];
-    if (account.note) {
-      items.push(<span key="note">{account.note}</span>);
-    }
-    if (isCredit && account.repaymentDay) {
-      items.push(
-        <span key="repay" className="font-semibold text-(--color-accent)">
-          {account.repaymentDay}日还款
-        </span>
-      );
-    }
-    if (availableCreditCents !== undefined) {
-      items.push(
-        <span key="avail">
-          剩余 ¥{centsToYuan(availableCreditCents)}
-        </span>
-      );
-    }
-    if (account.includeInNetWorth === false) {
-      items.push(
-        <span key="networth" className="text-(--ink-faint)">
-          不计净资产
-        </span>
-      );
-    }
-
-    return items.map((item, index) => (
-      <React.Fragment key={index}>
-        {index > 0 && <span>·</span>}
-        {item}
-      </React.Fragment>
-    ));
-  };
-
   return (
     <SwipeableRow
       enabled={canDelete}
@@ -114,9 +80,24 @@ const SwipeableAccountRow: React.FC<SwipeableAccountRowProps> = ({
           <div className="truncate text-[13px] font-semibold text-(--ink-primary)">
             {account.name}
           </div>
-          <div className="flex flex-wrap items-center gap-1 font-mono text-[10px] text-(--ink-tertiary)">
-            {renderAccountMeta()}
-          </div>
+          <DotSeparated className="flex flex-wrap items-center gap-1 font-mono text-[10px] text-(--ink-tertiary)">
+            {account.note && <span>{account.note}</span>}
+            {isCredit && account.repaymentDay && (
+              <span className="font-semibold text-(--color-accent)">
+                {account.repaymentDay}日还款
+              </span>
+            )}
+            {availableCreditCents !== undefined && (
+              <span>
+                剩余 ¥{centsToYuan(availableCreditCents)}
+              </span>
+            )}
+            {account.includeInNetWorth === false && (
+              <span className="text-(--ink-faint)">
+                不计净资产
+              </span>
+            )}
+          </DotSeparated>
         </div>
       </div>
 

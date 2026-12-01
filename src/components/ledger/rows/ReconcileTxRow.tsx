@@ -4,6 +4,7 @@ import type { Category } from '../../../types/category';
 import type { Account } from '../../../types/account';
 import { centsToYuan } from '../../../domain/finance/balanceCalculator';
 import { CategoryBadge } from '../../ui/CategoryBadge';
+import { DotSeparated } from '../../ui/DotSeparated';
 import { PluginSlot } from '../../../plugin-sdk/components/PluginSlot';
 import { cn } from '../../../utils/cn';
 import { formatRowDateTime, getBaseRowClass } from './rowHelpers';
@@ -67,17 +68,11 @@ export const ReconcileTxRow: React.FC<ReconcileTxRowProps> = ({
           <PluginSlot name="tx.row.badges" context={{ transaction, category, account }} />
         </div>
 
-        <div className="flex items-center gap-1 font-mono text-[11px] text-(--ink-tertiary)">
+        <DotSeparated className="flex items-center gap-1 font-mono text-[11px] text-(--ink-tertiary)">
           <span>{dateTimeLabel}</span>
-          <span>·</span>
           <span>余额校准</span>
-          {!hideAccountName && (
-            <>
-              <span>·</span>
-              <span>{account?.name || '未知账户'}</span>
-            </>
-          )}
-        </div>
+          {!hideAccountName && <span>{account?.name || '未知账户'}</span>}
+        </DotSeparated>
       </div>
 
       <div className="ml-2.5 shrink-0 text-right">

@@ -45,6 +45,7 @@ export { PaperInput, type PaperInputProps } from '../components/ui/PaperInput';
 export { AmountInput, type AmountInputProps } from '../components/ui/AmountInput';
 export { PaperSelect, type PaperSelectProps, type PaperSelectOption } from '../components/ui/PaperSelect';
 export { PaperChip, type PaperChipProps } from '../components/ui/PaperChip';
+export { DotSeparated, type DotSeparatedProps } from '../components/ui/DotSeparated';
 export { PaperModal, type PaperModalProps } from '../components/ui/PaperModal';
 export { PaperBadge, type PaperBadgeProps } from '../components/ui/PaperBadge';
 export { IconBadge, type IconBadgeProps, type IconBadgeSize, type IconBadgeSurface, type IconBadgeTone } from '../components/ui/IconBadge';

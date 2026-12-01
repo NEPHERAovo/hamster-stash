@@ -7,6 +7,7 @@ import { centsToYuan } from '../../../domain/finance/balanceCalculator';
 import { getAmortizeConfig } from '../../../domain/finance/amortization';
 import { CategoryBadge } from '../../ui/CategoryBadge';
 import { PaperBadge } from '../../ui/PaperBadge';
+import { DotSeparated } from '../../ui/DotSeparated';
 import { PluginSlot } from '../../../plugin-sdk/components/PluginSlot';
 import { VoucherPreviewModal } from '../VoucherPreviewModal';
 import { cn } from '../../../utils/cn';
@@ -136,17 +137,11 @@ export const StandardTxRow: React.FC<StandardTxRowProps> = ({
           <PluginSlot name="tx.row.badges" context={{ transaction, category, account }} />
         </div>
 
-        <div className="flex items-center gap-1 font-mono text-[11px] text-(--ink-tertiary)">
+        <DotSeparated className="flex items-center gap-1 font-mono text-[11px] text-(--ink-tertiary)">
           <span>{dateTimeLabel}</span>
-          <span>·</span>
           <span>{category?.name || (isIncome ? '收入' : '支出')}</span>
-          {!hideAccountName && (
-            <>
-              <span>·</span>
-              <span>{account?.name || '未知账户'}</span>
-            </>
-          )}
-        </div>
+          {!hideAccountName && <span>{account?.name || '未知账户'}</span>}
+        </DotSeparated>
       </div>
 
       <div className="ml-2.5 shrink-0 text-right">

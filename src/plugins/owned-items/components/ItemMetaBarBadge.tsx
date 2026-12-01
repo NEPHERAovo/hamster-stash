@@ -56,7 +56,7 @@ export const ItemMetaBarBadge: React.FC<ItemMetaBarBadgeProps> = ({ context }) =
 
   return (
     <>
-      <span className="metadata-sep shrink-0 text-(--ink-faint) select-none">·</span>
+      <span aria-hidden="true" className="metadata-sep shrink-0 text-(--ink-faint) select-none">·</span>
 
       <PaperChip
         selected={isActive || isTrayOpen}

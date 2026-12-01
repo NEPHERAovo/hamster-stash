@@ -7,6 +7,7 @@ import type { Category } from '../../types/category';
 import { centsToYuan } from '../../domain/finance/balanceCalculator';
 import { PaperModal } from '../ui/PaperModal';
 import { PaperButton } from '../ui/PaperButton';
+import { DotSeparated } from '../ui/DotSeparated';
 import { cn } from '../../utils/cn';
 
 export interface SyncReviewModalProps {
@@ -160,13 +161,14 @@ export const SyncReviewModal: React.FC<SyncReviewModalProps> = ({
     >
       <div className="space-y-3 p-4 text-xs">
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-(--radius-sm) border border-(--rule-hairline) bg-(--paper-sunken)/60 p-2.5">
-          <div className="font-mono text-[11px] text-(--ink-secondary)">
+          <DotSeparated
+            className="font-mono text-[11px] text-(--ink-secondary)"
+            separatorClassName="mx-1.5 text-(--ink-faint)"
+          >
             <span>冲突 {conflictCount}</span>
-            <span className="mx-1.5 text-(--ink-faint)">·</span>
             <span>云端下发 {incomingCount}</span>
-            <span className="mx-1.5 text-(--ink-faint)">·</span>
             <span>本地待推 {pushCount}</span>
-          </div>
+          </DotSeparated>
           <div className="flex items-center gap-1.5">
             <PaperButton
               size="xs"
