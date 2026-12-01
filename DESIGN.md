@@ -1,10 +1,3 @@
----
-name: paper-design-director
-description: >-
-  仓鼠囤囤 Paper 文具拟物模式 (`uiStyle === 'paper'`) 专属设计规范。
-  指导手帐纸感界面、和纸胶带、撕纸毛边、黄铜附件、印泥印章与双轴排版开发。
----
-
 # Paper 文具手帐设计规范
 
 仅适用于 **Paper 模式 (`uiStyle === 'paper'`)**；现代液态玻璃模式由 `src/index.css` 下的 `[data-ui-style="modern"]` 纯 CSS 令牌驱动。

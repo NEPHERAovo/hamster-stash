@@ -1,6 +1,6 @@
 # AGENTS.md — HamsterStash Engineering Guardrails
 
-> Read `LESSONS.md` before changing code. Read `.agents/skills/paper-design-director/SKILL.md` when editing UI or Paper-skin components.
+> Read `LESSONS.md` before changing code. Read `DESIGN.md` when editing UI or Paper-skin components.
 
 ## 1. Architecture & Boundaries
 

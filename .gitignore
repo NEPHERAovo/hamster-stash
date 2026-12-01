@@ -20,6 +20,7 @@ dev-dist
 prototype/
 
 # Editor directories and files
+.agents/
 .vscode/*
 !.vscode/extensions.json
 .idea
