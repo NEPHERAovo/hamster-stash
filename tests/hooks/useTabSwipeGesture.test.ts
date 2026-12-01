@@ -176,6 +176,29 @@ describe('useTabSwipeGesture Hook', () => {
     expect(onTabChange).not.toHaveBeenCalled();
   });
 
+  it('ignores touches inside elements with data-no-tab-swipe="true"', () => {
+    const chartCard = document.createElement('div');
+    chartCard.dataset.noTabSwipe = 'true';
+    const chartSvg = document.createElement('div');
+    chartCard.appendChild(chartSvg);
+    container.appendChild(chartCard);
+
+    renderHook(() =>
+      useTabSwipeGesture({
+        currentTab: 'stats',
+        tabs,
+        onTabChange,
+        targetRef: { current: container },
+      })
+    );
+
+    chartSvg.dispatchEvent(createTouchEvent('touchstart', [{ clientX: 60, clientY: 200 }], chartSvg));
+    chartSvg.dispatchEvent(createTouchEvent('touchmove', [{ clientX: 160, clientY: 200 }], chartSvg));
+    chartSvg.dispatchEvent(createTouchEvent('touchend', [{ clientX: 200, clientY: 200 }], chartSvg));
+
+    expect(onTabChange).not.toHaveBeenCalled();
+  });
+
   it('allows tab swipe when touch starts on button or role="button" item cards', () => {
     const itemCard = document.createElement('div');
     itemCard.setAttribute('role', 'button');

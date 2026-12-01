@@ -1,41 +1,72 @@
 import React, { useState, useRef } from 'react';
 import { CaretLeftIcon as ChevronLeft, CaretRightIcon as ChevronRight } from '@phosphor-icons/react';
+import type { TrendItem } from '../../domain/finance/periodStats';
 import { PaperIconButton } from '../ui/PaperIconButton';
 import { PaperCard } from '../ui/PaperCard';
 import { SegToggle } from '../ui/SegToggle';
 import { centsToYuan } from '../../domain/finance/balanceCalculator';
 import { cn } from '../../utils/cn';
 
-export interface TrendItem {
-  label: string;
-  amount: number;
-  percentage: number;
-}
+export type { TrendItem };
 
-export interface MonthlyTrendBarProps {
+export interface MonthlyTrendBarProps<T extends TrendItem = TrendItem> {
   title: string;
-  trends: TrendItem[];
+  trends: T[];
   className?: string;
   onStepPrev?: () => void;
   onStepNext?: () => void;
+  onSwipePrev?: () => void;
+  onSwipeNext?: () => void;
   canStepNext?: boolean;
+  stepUnitLabel?: string;
   barColor?: string;
   dimension?: 'expense' | 'income' | 'balance';
   onDimensionChange?: (dim: 'expense' | 'income' | 'balance') => void;
+  headerRight?: React.ReactNode;
+  diffLabel?: string;
+  invertDiffColor?: boolean;
+  renderExtra?: (activeItem: T, activeIndex: number) => React.ReactNode;
 }
 
-export const MonthlyTrendBar: React.FC<MonthlyTrendBarProps> = ({
+function formatAmountYuan(cents: number): string {
+  if (cents < 0) return `-¥${centsToYuan(Math.abs(cents))}`;
+  return `¥${centsToYuan(cents)}`;
+}
+
+function formatSignedYuan(cents: number): string {
+  if (cents > 0) return `+¥${centsToYuan(cents)}`;
+  if (cents < 0) return `-¥${centsToYuan(Math.abs(cents))}`;
+  return '¥0.00';
+}
+
+function getDiffColorClass(diff: number, invertDiffColor: boolean): string {
+  if (diff === 0) return 'text-(--ink-tertiary)';
+  const isPositive = diff > 0;
+  if (invertDiffColor) {
+    return isPositive ? 'text-(--color-expense)' : 'text-(--color-income)';
+  }
+  return isPositive ? 'text-(--color-income)' : 'text-(--color-expense)';
+}
+
+export function MonthlyTrendBar<T extends TrendItem = TrendItem>({
   title,
   trends,
   className,
   onStepPrev,
   onStepNext,
+  onSwipePrev,
+  onSwipeNext,
   canStepNext = false,
+  stepUnitLabel = '月',
   barColor = 'var(--color-expense)',
   dimension,
   onDimensionChange,
-}) => {
-  const [selectedIdx, setSelectedIdx] = useState<number>(() => Math.max(0, trends.length - 1));
+  headerRight,
+  diffLabel = '较上月',
+  invertDiffColor = false,
+  renderExtra,
+}: MonthlyTrendBarProps<T>): React.ReactElement | null {
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const touchStartXRef = useRef<number | null>(null);
   const touchStartYRef = useRef<number | null>(null);
 
@@ -43,7 +74,19 @@ export const MonthlyTrendBar: React.FC<MonthlyTrendBarProps> = ({
     return null;
   }
 
-  const activeIdx = Math.min(Math.max(0, selectedIdx), trends.length - 1);
+  const getItemKey = (item: T, idx: number): string => item.key ?? `${item.label}-${idx}`;
+
+  const activeIdx = (() => {
+    if (selectedKey !== null) {
+      const idx = trends.findIndex((item, i) => getItemKey(item, i) === selectedKey);
+      if (idx >= 0) return idx;
+    }
+    return trends.length - 1;
+  })();
+
+  const activeItem = trends[activeIdx];
+  const activePeriodText = activeItem.periodLabel || activeItem.label;
+  const hasDiff = activeItem.diffFromPrev !== undefined && activeItem.diffFromPrev !== null;
 
   const maxAmount = Math.max(...trends.map((t) => t.amount), 0);
   const minAmount = Math.min(...trends.map((t) => t.amount), 0);
@@ -58,14 +101,15 @@ export const MonthlyTrendBar: React.FC<MonthlyTrendBarProps> = ({
 
   const plotW = svgWidth - paddingLeft - paddingRight;
   const plotH = svgHeight - paddingTop - paddingBottom;
-  
+
   const totalRange = hasNegative ? (maxAmount - minAmount) || 1 : maxAmount || 1;
   const baseY = hasNegative
     ? paddingTop + (maxAmount / totalRange) * (plotH - 6)
     : svgHeight - paddingBottom;
 
   const colW = plotW / trends.length;
-  const barW = Math.min(20, Math.max(12, Math.round(colW * 0.38)));
+  const barW = Math.min(20, Math.max(8, Math.round(colW * 0.38)));
+  const isDense = trends.length > 6;
 
   const pointsData = trends.map((t, idx) => {
     const cx = paddingLeft + (idx + 0.5) * colW;
@@ -100,6 +144,16 @@ export const MonthlyTrendBar: React.FC<MonthlyTrendBarProps> = ({
 
   const polylinePoints = pointsData.map((p) => `${p.cx},${p.cy}`).join(' ');
 
+  const triggerStepPrev = () => {
+    setSelectedKey(null);
+    onStepPrev?.();
+  };
+
+  const triggerStepNext = () => {
+    setSelectedKey(null);
+    onStepNext?.();
+  };
+
   const handleTouchStart = (e: React.TouchEvent) => {
     if (e.touches.length === 1) {
       touchStartXRef.current = e.touches[0].clientX;
@@ -116,17 +170,39 @@ export const MonthlyTrendBar: React.FC<MonthlyTrendBarProps> = ({
 
     if (Math.abs(deltaX) > Math.abs(deltaY) && Math.abs(deltaX) > 35) {
       if (deltaX > 0) {
-        onStepPrev?.();
+        setSelectedKey(null);
+        (onSwipePrev ?? onStepPrev)?.();
       } else if (deltaX < 0 && canStepNext) {
-        onStepNext?.();
+        setSelectedKey(null);
+        (onSwipeNext ?? onStepNext)?.();
       }
     }
   };
+
+  const rightControl = headerRight ?? (
+    onDimensionChange && dimension ? (
+      <SegToggle
+        options={[
+          { value: 'expense', label: '支出' },
+          { value: 'income', label: '收入' },
+          { value: 'balance', label: '结余' },
+        ]}
+        value={dimension}
+        onChange={(d) => onDimensionChange(d as 'expense' | 'income' | 'balance')}
+        size="sm"
+        fullWidth={false}
+      />
+    ) : null
+  );
+
+  const prevBtnLabel = `上个${stepUnitLabel}`;
+  const nextBtnLabel = `下个${stepUnitLabel}`;
 
   return (
     <PaperCard
       rounded="md"
       padding="none"
+      data-no-tab-swipe="true"
       className={cn(
         'w-full p-3.5 shadow-xs transition-all duration-200 select-none sm:p-4',
         className
@@ -142,38 +218,43 @@ export const MonthlyTrendBar: React.FC<MonthlyTrendBarProps> = ({
               <PaperIconButton
                 size="sm"
                 icon={ChevronLeft}
-                onClick={onStepPrev}
-                title="上个月"
-                aria-label="上个月"
+                onClick={triggerStepPrev}
+                title={prevBtnLabel}
+                aria-label={prevBtnLabel}
               />
               <PaperIconButton
                 size="sm"
                 icon={ChevronRight}
-                onClick={onStepNext}
+                onClick={triggerStepNext}
                 disabled={!canStepNext}
-                title="下个月"
-                aria-label="下个月"
+                title={nextBtnLabel}
+                aria-label={nextBtnLabel}
               />
             </div>
           )}
         </div>
 
-        {onDimensionChange && dimension && (
-          <div className="shrink-0">
-            <SegToggle
-              options={[
-                { value: 'expense', label: '支出' },
-                { value: 'income', label: '收入' },
-                { value: 'balance', label: '结余' },
-              ]}
-              value={dimension}
-              onChange={(d) => onDimensionChange(d as 'expense' | 'income' | 'balance')}
-              size="sm"
-              fullWidth={false}
-            />
-          </div>
+        {rightControl && <div className="shrink-0">{rightControl}</div>}
+      </div>
+
+      <div
+        data-testid="trend-readout"
+        className="mb-2 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 font-mono tabular-nums"
+      >
+        <div className="flex items-baseline gap-2">
+          <span className="text-[11px] text-(--ink-tertiary)">{activePeriodText}</span>
+          <span className="text-base font-bold text-(--ink-solid)">
+            {formatAmountYuan(activeItem.amount)}
+          </span>
+        </div>
+        {hasDiff && activeItem.diffFromPrev !== null && activeItem.diffFromPrev !== undefined && (
+          <span className={cn('text-[11px] font-medium', getDiffColorClass(activeItem.diffFromPrev, invertDiffColor))}>
+            {diffLabel} {formatSignedYuan(activeItem.diffFromPrev)}
+          </span>
         )}
       </div>
+
+      {renderExtra?.(activeItem, activeIdx)}
 
       <div
         className="relative w-full touch-pan-y"
@@ -184,7 +265,6 @@ export const MonthlyTrendBar: React.FC<MonthlyTrendBarProps> = ({
           viewBox={`0 0 ${svgWidth} ${svgHeight}`}
           className="h-auto w-full overflow-visible select-none"
         >
-          {/* Reference baseline and gridlines */}
           <line
             x1={paddingLeft - 6}
             y1={baseY}
@@ -207,11 +287,10 @@ export const MonthlyTrendBar: React.FC<MonthlyTrendBarProps> = ({
             />
           )}
 
-          {/* Background sunken slots & vertical bars */}
           {pointsData.map((p) => {
             const isSelected = p.idx === activeIdx;
             return (
-              <g key={`bar-${p.idx}`}>
+              <g key={`bar-${getItemKey(p.item, p.idx)}`}>
                 <rect
                   x={p.barX}
                   y={paddingTop}
@@ -235,7 +314,6 @@ export const MonthlyTrendBar: React.FC<MonthlyTrendBarProps> = ({
             );
           })}
 
-          {/* Polyline trend line overlay */}
           <polyline
             points={polylinePoints}
             fill="none"
@@ -246,11 +324,14 @@ export const MonthlyTrendBar: React.FC<MonthlyTrendBarProps> = ({
             opacity="0.8"
           />
 
-          {/* Points, halos and text amounts */}
           {pointsData.map((p) => {
             const isSelected = p.idx === activeIdx;
+            const showValueLabel = !isDense || isSelected;
+            const showAxisLabel =
+              !isDense || p.idx % 2 === 1 || p.idx === trends.length - 1 || isSelected;
+
             return (
-              <g key={`point-${p.idx}`}>
+              <g key={`point-${getItemKey(p.item, p.idx)}`}>
                 {isSelected && (
                   <circle
                     cx={p.cx}
@@ -271,31 +352,33 @@ export const MonthlyTrendBar: React.FC<MonthlyTrendBarProps> = ({
                   strokeWidth={isSelected ? 2.2 : 1.6}
                   className="transition-all duration-150"
                 />
-                <text
-                  x={p.cx}
-                  y={Math.max(12, p.cy - 6)}
-                  textAnchor="middle"
-                  className={cn(
-                    'font-mono text-[9px] tabular-nums transition-colors',
-                    isSelected ? 'fill-(--ink-solid) font-bold' : 'fill-(--ink-tertiary) font-normal'
-                  )}
-                >
-                  {p.item.amount < 0
-                    ? `-¥${centsToYuan(Math.abs(p.item.amount))}`
-                    : `¥${centsToYuan(p.item.amount)}`}
-                </text>
-                <text
-                  x={p.cx}
-                  y={svgHeight - 8}
-                  textAnchor="middle"
-                  className={cn(
-                    'font-mono text-[11px] transition-colors',
-                    isSelected ? 'fill-(--ink-solid) font-bold' : 'fill-(--ink-tertiary) font-normal'
-                  )}
-                >
-                  {p.item.label}
-                </text>
-                {/* Transparent column tap hit-box */}
+                {showValueLabel && (
+                  <text
+                    x={p.cx}
+                    y={Math.max(12, p.cy - 6)}
+                    textAnchor="middle"
+                    className={cn(
+                      'font-mono text-[9px] tabular-nums transition-colors',
+                      isSelected ? 'fill-(--ink-solid) font-bold' : 'fill-(--ink-tertiary) font-normal'
+                    )}
+                  >
+                    {formatAmountYuan(p.item.amount)}
+                  </text>
+                )}
+                {showAxisLabel && (
+                  <text
+                    x={p.cx}
+                    y={svgHeight - 8}
+                    textAnchor="middle"
+                    className={cn(
+                      'font-mono transition-colors',
+                      isDense ? 'text-[10px]' : 'text-[11px]',
+                      isSelected ? 'fill-(--ink-solid) font-bold' : 'fill-(--ink-tertiary) font-normal'
+                    )}
+                  >
+                    {p.item.label}
+                  </text>
+                )}
                 <rect
                   x={paddingLeft + p.idx * colW}
                   y={0}
@@ -303,7 +386,8 @@ export const MonthlyTrendBar: React.FC<MonthlyTrendBarProps> = ({
                   height={svgHeight}
                   fill="transparent"
                   className="cursor-pointer"
-                  onClick={() => setSelectedIdx(p.idx)}
+                  data-testid={p.item.testId}
+                  onClick={() => setSelectedKey(getItemKey(p.item, p.idx))}
                 />
               </g>
             );
@@ -312,6 +396,6 @@ export const MonthlyTrendBar: React.FC<MonthlyTrendBarProps> = ({
       </div>
     </PaperCard>
   );
-};
+}
 
 export default MonthlyTrendBar;

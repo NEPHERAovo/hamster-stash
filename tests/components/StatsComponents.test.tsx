@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import React from 'react';
+import { currentYearMonth } from '../../src/utils/date';
 import { DonutChart } from '../../src/components/stats/DonutChart';
 import { CategoryLegend } from '../../src/components/stats/CategoryLegend';
 import { MonthlyTrendBar } from '../../src/components/stats/MonthlyTrendBar';
@@ -8,7 +9,7 @@ import { SpendingRankList } from '../../src/components/stats/SpendingRankList';
 import { CategoryDetailSubPage } from '../../src/components/stats/CategoryDetailSubPage';
 import { CategoryBadge } from '../../src/components/ui/CategoryBadge';
 import { StatsView } from '../../src/components/stats/StatsView';
-import type { CategoryStatItem, TrendItem } from '../../src/domain/finance/periodStats';
+import type { CategoryStatItem } from '../../src/domain/finance/periodStats';
 
 describe('Modular Stats & UI Components', () => {
   const mockItems: CategoryStatItem[] = [
@@ -30,12 +31,6 @@ describe('Modular Stats & UI Components', () => {
       dashLength: 130,
       dashOffset: 196,
     },
-  ];
-
-  const mockTrends: TrendItem[] = [
-    { label: '09月', amount: 35000, percentage: 50 },
-    { label: '10月', amount: 70000, percentage: 100 },
-    { label: '11月', amount: 56000, percentage: 80 },
   ];
 
   it('renders DonutChart with total amount and SVG segments', () => {
@@ -66,22 +61,35 @@ describe('Modular Stats & UI Components', () => {
   it('renders MonthlyTrendBar with vertical combo chart and interactive selection', () => {
     const handleStepPrev = vi.fn();
     const handleStepNext = vi.fn();
+    const handleSwipePrev = vi.fn();
+    const handleSwipeNext = vi.fn();
 
-    render(
+    const richTrends: TrendItem[] = [
+      { key: '2026-09', label: '09月', periodLabel: '2026年9月', amount: 35000, percentage: 50, diffFromPrev: 5000 },
+      { key: '2026-10', label: '10月', periodLabel: '2026年10月', amount: 70000, percentage: 100, diffFromPrev: 35000 },
+      { key: '2026-11', label: '11月', periodLabel: '2026年11月', amount: 56000, percentage: 80, diffFromPrev: -14000 },
+    ];
+
+    const { container } = render(
       <MonthlyTrendBar
         title="月度支出趋势"
-        trends={mockTrends}
+        trends={richTrends}
         onStepPrev={handleStepPrev}
         onStepNext={handleStepNext}
+        onSwipePrev={handleSwipePrev}
+        onSwipeNext={handleSwipeNext}
         canStepNext={true}
+        invertDiffColor={true}
+        renderExtra={(item) => <div>额外:{item.periodLabel}</div>}
       />
     );
 
     expect(screen.getByText('月度支出趋势')).toBeInTheDocument();
-    expect(screen.getByText('09月')).toBeInTheDocument();
-    expect(screen.getByText('10月')).toBeInTheDocument();
-    expect(screen.getAllByText('11月').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('¥700.00')).toBeInTheDocument();
+    expect(screen.getByText('2026年11月')).toBeInTheDocument();
+    expect(screen.getByText('较上月 -¥140.00')).toHaveClass('text-(--color-income)');
+    expect(screen.getByText('额外:2026年11月')).toBeInTheDocument();
+    expect(container.firstElementChild).toHaveAttribute('data-no-tab-swipe', 'true');
 
     const prevBtn = screen.getByTitle('上个月');
     const nextBtn = screen.getByTitle('下个月');
@@ -93,6 +101,22 @@ describe('Modular Stats & UI Components', () => {
 
     fireEvent.click(nextBtn);
     expect(handleStepNext).toHaveBeenCalledTimes(1);
+
+    const chartArea = container.querySelector('.touch-pan-y')!;
+    fireEvent.touchStart(chartArea, { touches: [{ clientX: 60, clientY: 50 }] });
+    fireEvent.touchEnd(chartArea, { changedTouches: [{ clientX: 160, clientY: 50 }] });
+    expect(handleSwipePrev).toHaveBeenCalledTimes(1);
+
+    fireEvent.touchStart(chartArea, { touches: [{ clientX: 160, clientY: 50 }] });
+    fireEvent.touchEnd(chartArea, { changedTouches: [{ clientX: 60, clientY: 50 }] });
+    expect(handleSwipeNext).toHaveBeenCalledTimes(1);
+
+    const hitRects = container.querySelectorAll('rect.cursor-pointer');
+    fireEvent.click(hitRects[1]);
+    const readout = screen.getByTestId('trend-readout');
+    expect(within(readout).getByText('2026年10月')).toBeInTheDocument();
+    expect(within(readout).getByText('¥700.00')).toBeInTheDocument();
+    expect(within(readout).getByText('较上月 +¥350.00')).toHaveClass('text-(--color-expense)');
   });
 
   it('renders SpendingRankList with category breakdown rows and triggers click', () => {
@@ -198,6 +222,7 @@ describe('Modular Stats & UI Components', () => {
   });
 
   it('renders StatsView with 支出构成 without italic font styling', () => {
+    const ym = currentYearMonth();
     const mockTxs = [
       {
         id: 'tx_1',
@@ -205,7 +230,7 @@ describe('Modular Stats & UI Components', () => {
         amount: 5000,
         categoryId: 'cat_food',
         accountId: 'acct_1',
-        date: '2026-11-15',
+        date: `${ym}-15`,
         createdAt: '',
         updatedAt: '',
       },
@@ -332,6 +357,7 @@ describe('Modular Stats & UI Components', () => {
   });
 
   it('StatsView switches dimensions smoothly inside separate chart cards', () => {
+    const ym = currentYearMonth();
     const mockTxs = [
       {
         id: 'tx_exp',
@@ -339,7 +365,7 @@ describe('Modular Stats & UI Components', () => {
         amount: 50000,
         categoryId: 'cat_food',
         accountId: 'acct_1',
-        date: '2026-11-15',
+        date: `${ym}-15`,
         createdAt: '',
         updatedAt: '',
       },
@@ -349,7 +375,7 @@ describe('Modular Stats & UI Components', () => {
         amount: 120000,
         categoryId: 'cat_sal',
         accountId: 'acct_1',
-        date: '2026-11-10',
+        date: `${ym}-10`,
         createdAt: '',
         updatedAt: '',
       },
@@ -371,6 +397,7 @@ describe('Modular Stats & UI Components', () => {
     expect(screen.getByText('支出构成')).toBeInTheDocument();
     expect(screen.getByText('月度支出趋势')).toBeInTheDocument();
     expect(screen.getByText('总支出')).toBeInTheDocument();
+    expect(screen.getByText('较上月 +¥500.00')).toBeInTheDocument();
 
     const incomeButtons = screen.getAllByRole('button', { name: '收入' });
     expect(incomeButtons.length).toBe(2);
@@ -421,6 +448,7 @@ describe('Modular Stats & UI Components', () => {
   });
 
   it('supports custom date range mode and opens date picker modal on center date click', () => {
+    const ym = currentYearMonth();
     const mockTxs = [
       {
         id: 'tx_exp',
@@ -428,7 +456,7 @@ describe('Modular Stats & UI Components', () => {
         amount: 50000,
         categoryId: 'cat_food',
         accountId: 'acct_1',
-        date: '2026-11-15',
+        date: `${ym}-15`,
         createdAt: '',
         updatedAt: '',
       },

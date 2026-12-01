@@ -288,6 +288,8 @@ export const StatsView: React.FC<StatsViewProps> = ({
     );
   }, [allTransactions, mode, trendTargetKey, isAmortizationEnabled, trendDimension]);
 
+  const trendPageStep = mode === 'year' ? 5 : 6;
+
   const handleStepTrendPrev = () => {
     if (mode === 'custom') return;
     setTrendOffset((prev) => prev - 1);
@@ -298,7 +300,29 @@ export const StatsView: React.FC<StatsViewProps> = ({
     setTrendOffset((prev) => Math.min(0, prev + 1));
   };
 
+  const handleSwipeTrendPrev = () => {
+    if (mode === 'custom') return;
+    setTrendOffset((prev) => prev - trendPageStep);
+  };
+
+  const handleSwipeTrendNext = () => {
+    if (mode === 'custom') return;
+    setTrendOffset((prev) => Math.min(0, prev + trendPageStep));
+  };
+
   const canStepTrendNext = mode !== 'custom' && trendOffset < 0;
+
+  let trendStepUnit = '月';
+  let trendDiffLabel = '较上月';
+  if (mode === 'week') {
+    trendStepUnit = '周';
+    trendDiffLabel = '较上周';
+  } else if (mode === 'year') {
+    trendStepUnit = '年';
+    trendDiffLabel = '较上年';
+  } else if (mode === 'custom') {
+    trendDiffLabel = '较上段';
+  }
 
   const trendTitle = useMemo(() => {
     let prefix = '月度';
@@ -677,9 +701,14 @@ export const StatsView: React.FC<StatsViewProps> = ({
           barColor={trendBarColor}
           dimension={trendDimension}
           onDimensionChange={setTrendDimension}
-          onStepPrev={handleStepTrendPrev}
-          onStepNext={handleStepTrendNext}
+          onStepPrev={mode !== 'custom' ? handleStepTrendPrev : undefined}
+          onStepNext={mode !== 'custom' ? handleStepTrendNext : undefined}
+          onSwipePrev={mode !== 'custom' ? handleSwipeTrendPrev : undefined}
+          onSwipeNext={mode !== 'custom' ? handleSwipeTrendNext : undefined}
           canStepNext={canStepTrendNext}
+          stepUnitLabel={trendStepUnit}
+          diffLabel={trendDiffLabel}
+          invertDiffColor={trendDimension === 'expense'}
         />
       </div>
 

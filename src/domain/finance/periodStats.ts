@@ -40,11 +40,15 @@ export interface CategoryStatItem {
 }
 
 export interface TrendItem {
+  key?: string;
   label: string;
+  periodLabel?: string;
   amount: number; // 单位：分
   percentage: number; // 0 ~ 100 (相对于这几期中的最大绝对值)
+  diffFromPrev?: number | null;
   income?: number;
   expense?: number;
+  testId?: string;
 }
 
 export interface NetWorthTrendPoint {
@@ -364,13 +368,14 @@ export function computePeriodTrends(
   isAmortizationEnabled: boolean = false,
   dimension: 'expense' | 'income' | 'balance' = 'expense'
 ): TrendItem[] {
-  const trends: TrendItem[] = [];
+  const rawTrends: TrendItem[] = [];
   const offsetMap = buildOffsetMap(allTransactions);
 
   if (mode === 'month') {
-    for (let i = count - 1; i >= 0; i--) {
+    for (let i = count; i >= 0; i--) {
       const ym = stepYearMonth(currentKey, -i);
-      const monthNum = dayjs(`${ym}-01`, 'YYYY-MM-DD', true).month() + 1;
+      const parsed = dayjs(`${ym}-01`, 'YYYY-MM-DD', true);
+      const monthNum = parsed.month() + 1;
       let expense = 0;
       let income = 0;
       for (const t of allTransactions) {
@@ -389,11 +394,19 @@ export function computePeriodTrends(
       if (dimension === 'income') amount = income;
       else if (dimension === 'balance') amount = income - expense;
 
-      trends.push({ label: `${monthNum}月`, amount, percentage: 0, income, expense });
+      rawTrends.push({
+        key: ym,
+        label: `${monthNum}月`,
+        periodLabel: `${parsed.year()}年${monthNum}月`,
+        amount,
+        percentage: 0,
+        income,
+        expense,
+      });
     }
   } else if (mode === 'year') {
     const curY = parseInt(currentKey, 10);
-    for (let i = count - 1; i >= 0; i--) {
+    for (let i = count; i >= 0; i--) {
       const y = (curY - i).toString();
       let expense = 0;
       let income = 0;
@@ -413,7 +426,15 @@ export function computePeriodTrends(
       if (dimension === 'income') amount = income;
       else if (dimension === 'balance') amount = income - expense;
 
-      trends.push({ label: `${y}年`, amount, percentage: 0, income, expense });
+      rawTrends.push({
+        key: y,
+        label: `${y}年`,
+        periodLabel: `${y}年`,
+        amount,
+        percentage: 0,
+        income,
+        expense,
+      });
     }
   } else if (mode === 'custom') {
     const [sStr = '', eStr = ''] = currentKey.split('_');
@@ -439,8 +460,11 @@ export function computePeriodTrends(
         let amount = expense;
         if (dimension === 'income') amount = income;
         else if (dimension === 'balance') amount = income - expense;
-        trends.push({
-          label: `${d.month() + 1}.${d.date()}`,
+        const shortLabel = `${d.month() + 1}.${d.date()}`;
+        rawTrends.push({
+          key: dStr,
+          label: shortLabel,
+          periodLabel: `${d.year()}年${d.month() + 1}月${d.date()}日`,
           amount,
           percentage: 0,
           income,
@@ -473,8 +497,12 @@ export function computePeriodTrends(
         let amount = expense;
         if (dimension === 'income') amount = income;
         else if (dimension === 'balance') amount = income - expense;
-        trends.push({
-          label: `${sliceStart.month() + 1}.${sliceStart.date()}`,
+        const shortLabel = `${sliceStart.month() + 1}.${sliceStart.date()}`;
+        const endShortLabel = `${sliceEnd.month() + 1}.${sliceEnd.date()}`;
+        rawTrends.push({
+          key: `${sliceStartStr}_${sliceEndStr}`,
+          label: shortLabel,
+          periodLabel: shortLabel === endShortLabel ? shortLabel : `${shortLabel}–${endShortLabel}`,
           amount,
           percentage: 0,
           income,
@@ -484,7 +512,7 @@ export function computePeriodTrends(
     }
   } else {
     const curDate = parseLocalDate(currentKey);
-    for (let i = count - 1; i >= 0; i--) {
+    for (let i = count; i >= 0; i--) {
       const week = getWeekPeriod(curDate.subtract(i, 'week'));
 
       let expense = 0;
@@ -504,8 +532,13 @@ export function computePeriodTrends(
       else if (dimension === 'balance') amount = income - expense;
 
       const weekStart = parseLocalDate(week.start);
-      trends.push({
-        label: `${weekStart.month() + 1}.${weekStart.date()}`,
+      const weekEnd = parseLocalDate(week.end);
+      const startShort = `${weekStart.month() + 1}.${weekStart.date()}`;
+      const endShort = `${weekEnd.month() + 1}.${weekEnd.date()}`;
+      rawTrends.push({
+        key: week.start,
+        label: startShort,
+        periodLabel: `${startShort}–${endShort}`,
         amount,
         percentage: 0,
         income,
@@ -513,6 +546,21 @@ export function computePeriodTrends(
       });
     }
   }
+
+  const hasBaseline = mode !== 'custom' && rawTrends.length > 1;
+  const visibleTrends = hasBaseline ? rawTrends.slice(1) : rawTrends;
+  const trends = visibleTrends.map((t, idx) => {
+    let diffFromPrev: number | null = null;
+    if (hasBaseline) {
+      diffFromPrev = t.amount - rawTrends[idx].amount;
+    } else if (idx > 0 && visibleTrends[idx - 1]) {
+      diffFromPrev = t.amount - visibleTrends[idx - 1].amount;
+    }
+    return {
+      ...t,
+      diffFromPrev,
+    };
+  });
 
   const maxAbsAmount = Math.max(...trends.map((t) => Math.abs(t.amount)), 1);
   for (const t of trends) {
@@ -646,7 +694,7 @@ export function computeAccountMonthlyBalanceTrends(
   targetEndMonth: string,
   count: number = 6
 ): TrendItem[] {
-  const trends: TrendItem[] = [];
+  const rawTrends: TrendItem[] = [];
 
   const computeTxDelta = (tx: Transaction): number => {
     let delta = 0;
@@ -668,10 +716,11 @@ export function computeAccountMonthlyBalanceTrends(
     return delta;
   };
 
-  for (let i = count - 1; i >= 0; i--) {
+  for (let i = count; i >= 0; i--) {
     const ym = stepYearMonth(targetEndMonth, -i);
-    const monthNum = dayjs(`${ym}-01`, 'YYYY-MM-DD', true).month() + 1;
-    const monthEnd = dayjs(`${ym}-01`, 'YYYY-MM-DD', true).endOf('month').format('YYYY-MM-DD');
+    const parsed = dayjs(`${ym}-01`, 'YYYY-MM-DD', true);
+    const monthNum = parsed.month() + 1;
+    const monthEnd = parsed.endOf('month').format('YYYY-MM-DD');
 
     let postMonthDelta = 0;
     for (const tx of allTransactions) {
@@ -681,12 +730,19 @@ export function computeAccountMonthlyBalanceTrends(
     }
 
     const monthEndBalance = account.balance - postMonthDelta;
-    trends.push({
+    rawTrends.push({
+      key: ym,
       label: `${monthNum}月`,
+      periodLabel: `${parsed.year()}年${monthNum}月`,
       amount: monthEndBalance,
       percentage: 0,
     });
   }
+
+  const trends = rawTrends.slice(1).map((t, idx) => ({
+    ...t,
+    diffFromPrev: t.amount - rawTrends[idx].amount,
+  }));
 
   const maxAmount = Math.max(...trends.map((t) => Math.max(0, t.amount)), 1);
   for (const t of trends) {
@@ -768,7 +824,7 @@ export function computeNetWorthMonthlyTrends(
   };
 
   const rawPoints: Omit<NetWorthTrendPoint, 'diffFromPrev'>[] = [];
-  for (let i = count - 1; i >= 0; i--) {
+  for (let i = count; i >= 0; i--) {
     const ym = stepYearMonth(targetEndMonth, -i);
     const baseDate = dayjs(`${ym}-01`, 'YYYY-MM-DD', true);
     const monthNum = baseDate.month() + 1;
@@ -792,8 +848,8 @@ export function computeNetWorthMonthlyTrends(
     });
   }
 
-  return rawPoints.map((point, idx) => ({
+  return rawPoints.slice(1).map((point, idx) => ({
     ...point,
-    diffFromPrev: idx === 0 ? null : point.amount - rawPoints[idx - 1].amount,
+    diffFromPrev: point.amount - rawPoints[idx].amount,
   }));
 }
