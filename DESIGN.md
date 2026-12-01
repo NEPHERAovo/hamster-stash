@@ -1,33 +1,30 @@
-# Paper 文具手帐设计规范
+# DESIGN.md — HamsterStash Paper UI Guidelines
 
-仅适用于 **Paper 模式 (`uiStyle === 'paper'`)**；现代液态玻璃模式由 `src/index.css` 下的 `[data-ui-style="modern"]` 纯 CSS 令牌驱动。
+> Applies to **Paper mode (`uiStyle === 'paper'`)**. Modern liquid-glass mode is driven purely by `[data-ui-style="modern"]` CSS tokens in `src/index.css`.
 
-## 1. 核心视觉法则
+## 1. Visual Architecture
 
-1. **按天成张小票与纯净动线**：同一天的流水聚合在独立小票容器内（`bg-(--paper-sheet)`、`rounded-[2px]`），日内以 `1px dashed` 分隔。左侧 `26×26px` 方块微标 + 单行副标题（`10:57 · 餐饮 · 微信零钱`） + 右侧等宽金额，移除每笔流水的轧账余额。
-2. **手帐便签抽屉**：顶部居中贴和纸胶带（`.washi-tape`），顶沿小票锯齿（`.paper-sawtooth-top`，外层保持 `overflow: visible`）；4 列无滚动邮票方连分类（`1px dotted border-(--rule-hairline)` 十字分割）；底部 4×4 计算器键盘（第四行继续记账文案为`再记一笔`）。
-3. **物理解构与功能绑定**：核心存根底边裁切 `.paper-deckle-bottom`；仅在挂载凭证时右上角显示黄铜回形针（`.brass-clip`）；状态戳印（待报销、已报销、AA抵扣、物品状态）使用 `.real-stamp` / `.paper-stamp`。操作浮钮保持水平正直。
-4. **排版双轴与主题令牌**：
-   - 数字与对账：`Geist Mono`（`font-mono tabular-nums`）；
-   - 一级页面刊头：英文 `Instrument Serif`（`November 2026`、`Statistics`、`Owned Items`、`Assets`、`Settings`）；
-   - 严禁硬编码 `#ffffff`、`#1E1D1A`、`bg-white`，统一使用 `bg-(--paper-sheet)`、`bg-(--paper-sunken)` 与 `var(--rule-hairline)` 适配 10 套深浅纸张主题。
-5. **双端浮层与返回手势**：禁止强行使用原生 `<dialog>`；通过 `useCloseWatcher` 接管 Android 返回与 `Escape` 降级，`SubPageShell` 保留 iOS `edgeThreshold: 36px` 侧滑。
+- **Receipt-Grouped Ledger**: Group same-day transactions inside a single receipt sheet (`bg-(--paper-sheet)`, `rounded-[2px]`) with `1px dashed` row dividers. Pair a `26x26px` square category badge with a single-line `DotSeparated` subtitle (`time · category · account`) and a right-aligned tabular amount; omit per-row running balances.
+- **Note-Pad Transaction Drawer**: Use top-centered `.washi-tape`, a `.paper-sawtooth-top` upper edge (`overflow: visible` on outer wrappers), a 4-column unscrollable category grid (`1px dotted border-(--rule-hairline)`), and a 4x4 calculator keypad at the bottom.
+- **Physical Craft & Functional Signals**: Cut core summary stubs with `.paper-deckle-bottom`; show `.brass-clip` in the top-right only when a voucher is attached; render transaction states via `.real-stamp` / `.paper-stamp`. Keep floating action buttons level without tilt.
+- **Dual-Axis Typography & Theme Tokens**: Use `Geist Mono` (`font-mono tabular-nums`) for amounts and reconciliation, and `Instrument Serif` (`font-serif-display`) for top-level English page headers (`November 2026`, `Statistics`, `Owned Items`, `Assets`, `Settings`). Never hardcode `#ffffff`, `#1E1D1A`, or `bg-white`; always use `--paper-sheet`, `--paper-sunken`, and `--rule-hairline` across all 10 light/dark paper themes.
+- **Overlays & Navigation Gestures**: Never use native `<dialog>`. Intercept Android back and `Escape` with `useCloseWatcher`, and preserve iOS `edgeThreshold: 36px` edge-swipe in `SubPageShell`.
 
-## 2. 反模板化红线
+## 2. Anti-AI-Slop Guardrails
 
-1. ❌ **严禁圆底大彩圈图标与表格垂直线**。
-2. ❌ **严禁说明式文案、冗余副标题与轻操作 Toast**（常规记账/删改/切开关/换主题静音，仅网络任务、全量导入导出及校验报错弹 Toast）。
-3. ❌ **严禁多层圆角白卡片套娃**与**超过 `6px` 的大圆角**（限定 `2px ~ 4px`，最高 `6px`）。
-4. ❌ **严禁表单内部矩形实线边框套娃**（金额无框大字，备注单条 `1px dashed` 下划线）。
+- **No Generic Pastel Circles or Grid Chrome**: Never use round pastel icon backdrops or vertical table borders.
+- **No Instructional Fluff or Noisy Toasts**: Never add explanatory modal subtitles, parenthetical hints, or switch descriptions; keep routine local CRUD silent (reserve `toast.*` for network tasks, bulk import/export, and validation or fatal errors).
+- **No Nested Rounded Cards**: Keep radii strictly between `2px` (`rounded-xs`) and `4px` (`rounded-sm`), max `6px` — never stack multi-layer white rounded cards.
+- **No Boxed Form Inputs**: Keep transaction amounts borderless and use a single `1px dashed` bottom rule for notes.
 
-## 3. 样式类速查
+## 3. Paper Style Quick Reference
 
-| 维度 | 规约 | 样式类 / 实现 |
-|---|---|---|
-| **圆角** | 严禁 > 6px | `rounded-xs` (2px), `rounded-sm` (4px) |
-| **纸张微噪点** | 全局棉纸质感 | `.paper-pulp-grain` |
-| **撕纸毛边 / 锯齿** | 物理微锯齿边缘 | `.paper-deckle-bottom` / `.paper-sawtooth-top` |
-| **和纸胶带 / 翘角** | 贴带与非对称阴影 | `.washi-tape` / `.corner-lift-shadow` |
-| **数字 / 刊头字体** | 等宽数字 / 衬线刊头 | `font-mono tabular-nums` / `font-serif-display` |
-| **印章 / 附件** | 实体印泥 / 回形针 | `.real-stamp` / `.brass-clip` |
-| **交互微回弹** | 轻量按压反馈 | `active:scale-[0.985] transition-transform` |
+| Surface / Trait | Class / Pattern |
+|---|---|
+| Corner radii | `rounded-xs` (2px), `rounded-sm` (4px), max `6px` |
+| Cotton paper texture | `.paper-pulp-grain` |
+| Torn / sawtooth edges | `.paper-deckle-bottom`, `.paper-sawtooth-top` |
+| Tape & lifted corner | `.washi-tape`, `.corner-lift-shadow` |
+| Numerals & display headers | `font-mono tabular-nums`, `font-serif-display` |
+| Stamps & voucher clip | `.real-stamp` / `.paper-stamp`, `.brass-clip` |
+| Tactile press feedback | `active:scale-[0.985] transition-transform` |

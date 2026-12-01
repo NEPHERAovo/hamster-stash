@@ -11,7 +11,7 @@
 
 ## 2. Language & UI De-Noising
 
-- **Engineering Layer (100% English)**: `AGENTS.md`, `LESSONS.md`, commit messages, test descriptions, and allowed code comments must be in English. `AGENTS.md` and `LESSONS.md` must contain zero literal CJK characters.
+- **Engineering Layer (100% English)**: `AGENTS.md`, `DESIGN.md`, `LESSONS.md`, commit messages, test descriptions, and allowed code comments must be in English. `AGENTS.md`, `DESIGN.md`, and `LESSONS.md` must contain zero literal CJK characters.
 - **Product UI (Concise Chinese)**: User-facing labels, placeholders, buttons, and toasts must be natural, concise Chinese. Exception: top-level `Instrument Serif` page headers (`November 2026`, `Statistics`, `Owned Items`, `Assets`, `Settings`) stay in English.
 - **Silent CRUD**: Routine local actions (save, edit, delete, toggle, category/theme switch) provide immediate DOM feedback and must never trigger toasts. Reserve `toast.*` strictly for network tasks, bulk lifecycle actions (clear/import/export), and blocking validation or fatal errors.
 - **Zero Instructional Fluff**: Never add explanatory modal subtitles, parenthetical form hints, or secondary descriptions under settings switches.
