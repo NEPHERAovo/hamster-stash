@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { describe, it, expect, vi } from 'vitest';
+import { render, screen, fireEvent } from '@testing-library/react';
 import React from 'react';
 import { BalanceSummaryCard } from '../../src/components/ledger/BalanceSummaryCard';
 import type { MonthSummary } from '../../domain/finance/balanceCalculator';
@@ -49,5 +49,39 @@ describe('BalanceSummaryCard component', () => {
     const expenses = screen.getAllByText(/3000\.00/);
     expect(expenses.length).toBe(2);
     expect(screen.getByText('-2000.00')).toBeInTheDocument();
+  });
+
+  it('triggers onEditBudget when clicking the budget setup prompt or budget bar', () => {
+    const onEditBudget = vi.fn();
+    const summary: MonthSummary = {
+      totalIncome: 500000,
+      totalExpense: 100000,
+      netBalance: 400000,
+      retentionRate: 80,
+    };
+
+    const { rerender } = render(
+      <BalanceSummaryCard
+        summary={summary}
+        isBudgetEnabled={true}
+        monthlyBudgetCents={null}
+        onEditBudget={onEditBudget}
+      />
+    );
+
+    fireEvent.click(screen.getByText('点击设置'));
+    expect(onEditBudget).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <BalanceSummaryCard
+        summary={summary}
+        isBudgetEnabled={true}
+        monthlyBudgetCents={200000}
+        onEditBudget={onEditBudget}
+      />
+    );
+
+    fireEvent.click(screen.getByText('月预算 ¥2000.00'));
+    expect(onEditBudget).toHaveBeenCalledTimes(2);
   });
 });

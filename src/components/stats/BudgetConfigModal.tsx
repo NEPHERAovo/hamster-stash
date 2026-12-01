@@ -1,21 +1,18 @@
 import React, { useState } from 'react';
-import type { Category } from '../../types/category';
 import { centsToYuan, yuanToCents } from '../../domain/finance/balanceCalculator';
+import type { SaveBudgetConfigInput } from '../../stores/usePreferenceStore';
 import { PaperModal } from '../ui/PaperModal';
 import { PaperButton } from '../ui/PaperButton';
 import { AmountInput } from '../ui/AmountInput';
-import { CategoryBadge } from '../ui/CategoryBadge';
+import { SegToggle } from '../ui/SegToggle';
 
 export interface BudgetConfigModalProps {
   isOpen: boolean;
   onClose: () => void;
-  categories: Category[];
+  targetMonth: string;
   monthlyBudgetCents: number | null;
-  categoryBudgetsCents: Record<string, number>;
-  onSave: (config: {
-    monthlyBudgetCents: number | null;
-    categoryBudgetsCents: Record<string, number>;
-  }) => void;
+  monthlyBudgetOverrides: Record<string, number>;
+  onSave: (config: SaveBudgetConfigInput) => void;
 }
 
 function centsToInputValue(cents: number | null | undefined): string {
@@ -23,105 +20,97 @@ function centsToInputValue(cents: number | null | undefined): string {
   return centsToYuan(cents).replace(/\.00$/, '');
 }
 
+function formatMonthLabel(ym: string): string {
+  const [y, m] = ym.split('-');
+  if (!y || !m) return ym;
+  return `${y}年${Number(m)}月`;
+}
+
 const BudgetConfigForm: React.FC<Omit<BudgetConfigModalProps, 'isOpen'>> = ({
   onClose,
-  categories,
+  targetMonth,
   monthlyBudgetCents,
-  categoryBudgetsCents,
+  monthlyBudgetOverrides,
   onSave,
 }) => {
-  const expenseCategories = categories.filter((c) => c.type === 'expense');
-  const [totalInput, setTotalInput] = useState(() => centsToInputValue(monthlyBudgetCents));
-  const [catInputs, setCatInputs] = useState<Record<string, string>>(() => {
-    const initial: Record<string, string> = {};
-    for (const cat of expenseCategories) {
-      const val = categoryBudgetsCents[cat.id];
-      if (val && val > 0) {
-        initial[cat.id] = centsToInputValue(val);
-      }
+  const overrideCents = monthlyBudgetOverrides[targetMonth];
+  const hasOverride = typeof overrideCents === 'number' && overrideCents > 0;
+  const [scope, setScope] = useState<'default' | 'month'>(() => (hasOverride ? 'month' : 'default'));
+  const [amountInput, setAmountInput] = useState(() =>
+    centsToInputValue(hasOverride ? overrideCents : monthlyBudgetCents)
+  );
+
+  const handleScopeChange = (nextScope: string) => {
+    const typedScope = nextScope as 'default' | 'month';
+    setScope(typedScope);
+    if (typedScope === 'default') {
+      setAmountInput(centsToInputValue(monthlyBudgetCents));
+    } else {
+      setAmountInput(centsToInputValue(hasOverride ? overrideCents : monthlyBudgetCents));
     }
-    return initial;
-  });
+  };
 
   const handleSubmit = (e: React.SyntheticEvent) => {
     e.preventDefault();
-    const parsedTotal = totalInput.trim() ? yuanToCents(totalInput) : 0;
-    const nextMonthly = parsedTotal > 0 ? parsedTotal : null;
-
-    const nextCategoryBudgets: Record<string, number> = {};
-    for (const cat of expenseCategories) {
-      const raw = (catInputs[cat.id] || '').trim();
-      if (!raw) continue;
-      const cents = yuanToCents(raw);
-      if (cents > 0) {
-        nextCategoryBudgets[cat.id] = cents;
-      }
-    }
-
+    const parsed = amountInput.trim() ? yuanToCents(amountInput) : 0;
     onSave({
-      monthlyBudgetCents: nextMonthly,
-      categoryBudgetsCents: nextCategoryBudgets,
+      scope,
+      month: targetMonth,
+      amountCents: parsed > 0 ? parsed : null,
+    });
+    onClose();
+  };
+
+  const handleResetOverride = () => {
+    onSave({
+      scope: 'month',
+      month: targetMonth,
+      amountCents: null,
     });
     onClose();
   };
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4 p-4">
+      <SegToggle
+        options={[
+          { value: 'default', label: '每月通用' },
+          { value: 'month', label: `仅 ${formatMonthLabel(targetMonth)}` },
+        ]}
+        value={scope}
+        onChange={handleScopeChange}
+        size="sm"
+        fullWidth
+      />
+
       <div className="space-y-1.5">
         <label className="block font-mono text-[11px] font-medium text-(--ink-tertiary)">
-          月度总预算
+          {scope === 'month' ? `${formatMonthLabel(targetMonth)}预算` : '月度默认预算'}
         </label>
         <AmountInput
           size="md"
-          value={totalInput}
-          onChange={setTotalInput}
+          value={amountInput}
+          onChange={setAmountInput}
           placeholder="不限"
         />
       </div>
 
-      {expenseCategories.length > 0 && (
-        <div className="space-y-2 border-t border-dashed border-(--rule-hairline) pt-3">
-          <div className="font-mono text-[11px] font-medium text-(--ink-tertiary)">
-            分类月预算
-          </div>
-          <div
-            data-sheet-no-drag="true"
-            className="max-h-[40vh] divide-y divide-dashed divide-(--rule-hairline)/60 overflow-y-auto pr-0.5"
-          >
-            {expenseCategories.map((cat) => (
-              <div
-                key={cat.id}
-                className="flex items-center justify-between gap-3 py-2"
-              >
-                <div className="flex min-w-0 items-center gap-2">
-                  <CategoryBadge iconName={cat.icon} type="expense" size="sm" />
-                  <span className="truncate text-xs font-medium text-(--ink-primary)">
-                    {cat.name}
-                  </span>
-                </div>
-                <div className="w-28 shrink-0">
-                  <AmountInput
-                    size="sm"
-                    value={catInputs[cat.id] || ''}
-                    onChange={(val) =>
-                      setCatInputs((prev) => ({ ...prev, [cat.id]: val }))
-                    }
-                    placeholder="不限"
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
+      <div className="flex items-center justify-between gap-2 border-t border-dashed border-(--rule-hairline) pt-3">
+        <div>
+          {hasOverride && (
+            <PaperButton type="button" variant="ghost" size="sm" onClick={handleResetOverride}>
+              恢复默认
+            </PaperButton>
+          )}
         </div>
-      )}
-
-      <div className="flex items-center justify-end gap-2 border-t border-dashed border-(--rule-hairline) pt-3">
-        <PaperButton type="button" variant="secondary" size="sm" onClick={onClose}>
-          取消
-        </PaperButton>
-        <PaperButton type="submit" variant="primary" size="sm">
-          保存
-        </PaperButton>
+        <div className="flex items-center gap-2">
+          <PaperButton type="button" variant="secondary" size="sm" onClick={onClose}>
+            取消
+          </PaperButton>
+          <PaperButton type="submit" variant="primary" size="sm">
+            保存
+          </PaperButton>
+        </div>
       </div>
     </form>
   );
@@ -130,9 +119,9 @@ const BudgetConfigForm: React.FC<Omit<BudgetConfigModalProps, 'isOpen'>> = ({
 export const BudgetConfigModal: React.FC<BudgetConfigModalProps> = ({
   isOpen,
   onClose,
-  categories,
+  targetMonth,
   monthlyBudgetCents,
-  categoryBudgetsCents,
+  monthlyBudgetOverrides,
   onSave,
 }) => {
   return (
@@ -140,9 +129,9 @@ export const BudgetConfigModal: React.FC<BudgetConfigModalProps> = ({
       {isOpen && (
         <BudgetConfigForm
           onClose={onClose}
-          categories={categories}
+          targetMonth={targetMonth}
           monthlyBudgetCents={monthlyBudgetCents}
-          categoryBudgetsCents={categoryBudgetsCents}
+          monthlyBudgetOverrides={monthlyBudgetOverrides}
           onSave={onSave}
         />
       )}

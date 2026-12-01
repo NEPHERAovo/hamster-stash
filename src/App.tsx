@@ -16,6 +16,7 @@ import {
   CategoryDetailSubPage,
   type CategoryDrilldownData,
 } from './components/stats';
+import { BudgetConfigModal } from './components/stats/BudgetConfigModal';
 import { NetWorthHeader } from './components/assets/NetWorthHeader';
 import { NetWorthTrendCard } from './components/assets/NetWorthTrendCard';
 import { AccountList } from './components/assets/AccountList';
@@ -39,8 +40,8 @@ import { useLedgerStore } from './stores/useLedgerStore';
 import { useAccountStore } from './stores/useAccountStore';
 import { useCategoryStore } from './stores/useCategoryStore';
 import { useThemeStore } from './stores/useThemeStore';
-import { usePreferenceStore } from './stores/usePreferenceStore';
-import { computeMonthSummary } from './domain/finance/balanceCalculator';
+import { resolveMonthlyBudget, usePreferenceStore } from './stores/usePreferenceStore';
+import { computeMonthSummary, getIncludedNetWorthAccountIds } from './domain/finance/balanceCalculator';
 import { projectTransactionsForMonth } from './domain/finance/amortization';
 import type { PeriodMode } from './domain/finance/periodStats';
 import type { Account } from './types/account';
@@ -73,6 +74,7 @@ export function App() {
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [statsMode, setStatsMode] = useState<PeriodMode>('month');
   const [activeCategoryDrilldown, setActiveCategoryDrilldown] = useState<CategoryDrilldownData | null>(null);
+  const [isLedgerBudgetOpen, setIsLedgerBudgetOpen] = useState(false);
 
   useEffect(() => {
     if (!freshTxId) return;
@@ -227,9 +229,14 @@ export function App() {
     ? accounts.find((a) => a.id === activeDetailAccount.id) || activeDetailAccount
     : null;
 
-  const totalNetWorth = accounts.reduce(
-    (acc, cur) => acc + (cur.isArchived || cur.includeInNetWorth === false ? 0 : cur.balance),
-    0
+  const includedAccountIds = useMemo(
+    () => getIncludedNetWorthAccountIds(accounts),
+    [accounts]
+  );
+
+  const totalNetWorth = useMemo(
+    () => accounts.reduce((acc, cur) => acc + (includedAccountIds.has(cur.id) ? cur.balance : 0), 0),
+    [accounts, includedAccountIds]
   );
 
   const pluginNavTabs = usePluginUIStore((s) => s.navTabs);
@@ -281,6 +288,7 @@ export function App() {
       reconcileAccount,
       isTransferOpen,
       editingTransferTx,
+      isLedgerBudgetOpen,
       hasPluginModal,
     ].some(Boolean);
 
@@ -296,19 +304,14 @@ export function App() {
 
   const displayTransactions = transactions;
 
-  const includedAccountIds = useMemo(
-    () => new Set(accounts.filter((a) => !a.isArchived && a.includeInNetWorth !== false).map((a) => a.id)),
-    [accounts]
-  );
-
-  const statsTransactions = useMemo(
-    () => displayTransactions.filter((t) => includedAccountIds.has(t.accountId)),
-    [displayTransactions, includedAccountIds]
-  );
-
   const isAmortizationEnabled = usePreferenceStore((s) => s.isAmortizationEnabled);
   const isBudgetEnabled = usePreferenceStore((s) => s.isBudgetEnabled);
   const monthlyBudgetCents = usePreferenceStore((s) => s.monthlyBudgetCents);
+  const monthlyBudgetOverrides = usePreferenceStore((s) => s.monthlyBudgetOverrides);
+  const saveBudgetConfig = usePreferenceStore((s) => s.saveBudgetConfig);
+  const ledgerMonthlyBudgetCents = isBudgetEnabled
+    ? resolveMonthlyBudget(monthlyBudgetCents, monthlyBudgetOverrides, currentMonth)
+    : null;
 
   const currentMonthTransactions = useMemo(() => {
     if (isAmortizationEnabled) {
@@ -457,7 +460,9 @@ export function App() {
                 <BalanceSummaryCard
                   summary={displayMonthSummary}
                   monthStr={currentMonth}
-                  monthlyBudgetCents={isBudgetEnabled ? monthlyBudgetCents : null}
+                  isBudgetEnabled={isBudgetEnabled}
+                  monthlyBudgetCents={ledgerMonthlyBudgetCents}
+                  onEditBudget={() => setIsLedgerBudgetOpen(true)}
                 />
               </div>
 
@@ -479,7 +484,7 @@ export function App() {
           {currentTab === 'stats' && (
             <div className="flex min-h-0 w-full flex-1 flex-col">
               <StatsView
-                allTransactions={statsTransactions}
+                allTransactions={displayTransactions}
                 categories={categories}
                 accounts={accounts}
                 mode={statsMode}
@@ -568,6 +573,7 @@ export function App() {
             }}
             onToggleIncludeInNetWorth={async (acct, nextValue) => {
               await updateAccount(acct.id, { includeInNetWorth: nextValue });
+              await loadSettlementSummary();
             }}
             onToggleAutoRepay={async (acct, nextValue) => {
               await updateAccount(acct.id, { autoRepay: nextValue });
@@ -719,6 +725,15 @@ export function App() {
         onClose={() => setIsLoanHubOpen(false)}
       />
 
+      <BudgetConfigModal
+        isOpen={isLedgerBudgetOpen}
+        onClose={() => setIsLedgerBudgetOpen(false)}
+        targetMonth={currentMonth}
+        monthlyBudgetCents={monthlyBudgetCents}
+        monthlyBudgetOverrides={monthlyBudgetOverrides}
+        onSave={saveBudgetConfig}
+      />
+
       <ReconcileModal
         account={reconcileAccount}
         isOpen={Boolean(reconcileAccount)}
@@ -779,6 +794,7 @@ export function App() {
         }}
         onUpdate={async (id, patch) => {
           await updateAccount(id, patch);
+          await loadSettlementSummary();
         }}
       />
 

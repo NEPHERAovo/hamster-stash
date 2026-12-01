@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { CaretRightIcon as ChevronRight, CaretDownIcon, CaretUpIcon } from '@phosphor-icons/react';
 import { PaperButton } from '../ui/PaperButton';
 import { CategoryBadge } from '../ui/CategoryBadge';
-import { DotSeparated } from '../ui/DotSeparated';
 import { centsToYuan } from '../../domain/finance/balanceCalculator';
 import type { CategoryStatItem } from '../../domain/finance/periodStats';
 import { cn } from '../../utils/cn';
@@ -13,7 +12,6 @@ export interface SpendingRankListProps {
   onSelectCategory?: (categoryId: string) => void;
   className?: string;
   txType?: 'expense' | 'income';
-  categoryBudgetsCents?: Record<string, number>;
 }
 
 function getDiffColor(txType: 'expense' | 'income', diff: number): string {
@@ -39,7 +37,6 @@ export const SpendingRankList: React.FC<SpendingRankListProps> = ({
   onSelectCategory,
   className,
   txType = 'expense',
-  categoryBudgetsCents,
 }) => {
   const [isExpanded, setIsExpanded] = useState(false);
 
@@ -58,14 +55,6 @@ export const SpendingRankList: React.FC<SpendingRankListProps> = ({
           const diff = item.amount - previousAmount;
           const diffText = formatDiffText(diff);
           const diffColor = getDiffColor(txType, diff);
-          const catBudget =
-            txType === 'expense' ? categoryBudgetsCents?.[item.categoryId] : undefined;
-          const hasCatBudget = typeof catBudget === 'number' && catBudget > 0;
-          const catRemaining = hasCatBudget ? catBudget - item.amount : 0;
-          const isCatOver = hasCatBudget && catRemaining < 0;
-          const catBudgetPercent = hasCatBudget
-            ? Math.min(100, Math.round((item.amount / catBudget) * 100))
-            : 0;
 
           return (
             <div key={item.categoryId}>
@@ -93,30 +82,9 @@ export const SpendingRankList: React.FC<SpendingRankListProps> = ({
                         {item.name}
                       </span>
                     </div>
-                    <DotSeparated
-                      as="span"
-                      className="inline-flex items-center gap-1.5 font-mono text-[11px] text-(--ink-tertiary) tabular-nums"
-                    >
-                      <span>{item.percentage}%</span>
-                      {hasCatBudget && (
-                        <span className={isCatOver ? 'text-(--color-expense)' : undefined}>
-                          {isCatOver
-                            ? `超支 ¥${centsToYuan(Math.abs(catRemaining))}`
-                            : `余 ¥${centsToYuan(catRemaining)}`}
-                        </span>
-                      )}
-                    </DotSeparated>
-                    {hasCatBudget && (
-                      <div className="mt-0.5 h-1 w-28 max-w-full overflow-hidden rounded-full bg-(--paper-sunken)">
-                        <div
-                          className={cn(
-                            'h-full rounded-full',
-                            isCatOver ? 'bg-(--color-expense)' : 'bg-(--color-accent)'
-                          )}
-                          style={{ width: `${catBudgetPercent}%` }}
-                        />
-                      </div>
-                    )}
+                    <span className="font-mono text-[11px] text-(--ink-tertiary) tabular-nums">
+                      {item.percentage}%
+                    </span>
                   </div>
                 </div>
 

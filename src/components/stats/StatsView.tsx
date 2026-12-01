@@ -21,7 +21,11 @@ import {
   computePeriodBalanceSummary,
   type CategoryStatItem,
 } from '../../domain/finance/periodStats';
-import { centsToYuan } from '../../domain/finance/balanceCalculator';
+import {
+  centsToYuan,
+  filterTransactionsByIncludedAccounts,
+  getIncludedNetWorthAccountIds,
+} from '../../domain/finance/balanceCalculator';
 import { projectTransactionsForMonth } from '../../domain/finance/amortization';
 import { cn } from '../../utils/cn';
 import { TransactionGroup } from '../ledger/TransactionGroup';
@@ -43,7 +47,7 @@ import {
   type DateRangeValue,
 } from '../ui/PaperDatePickerModal';
 import { useThemeStore } from '../../stores/useThemeStore';
-import { usePreferenceStore } from '../../stores/usePreferenceStore';
+import { resolveMonthlyBudget, usePreferenceStore } from '../../stores/usePreferenceStore';
 import {
   dayjs,
   type Dayjs,
@@ -177,15 +181,29 @@ export const StatsView: React.FC<StatsViewProps> = ({
   const isAmortizationEnabled = usePreferenceStore((s) => s.isAmortizationEnabled);
   const isBudgetEnabled = usePreferenceStore((s) => s.isBudgetEnabled);
   const monthlyBudgetCents = usePreferenceStore((s) => s.monthlyBudgetCents);
-  const categoryBudgetsCents = usePreferenceStore((s) => s.categoryBudgetsCents);
+  const monthlyBudgetOverrides = usePreferenceStore((s) => s.monthlyBudgetOverrides);
   const saveBudgetConfig = usePreferenceStore((s) => s.saveBudgetConfig);
+  const effectiveMonthlyBudgetCents =
+    isBudgetEnabled && mode === 'month'
+      ? resolveMonthlyBudget(monthlyBudgetCents, monthlyBudgetOverrides, periodInfo.key)
+      : null;
+
+  const includedAccountIds = useMemo(
+    () => (accounts.length > 0 ? getIncludedNetWorthAccountIds(accounts) : undefined),
+    [accounts]
+  );
+
+  const scopedAllTransactions = useMemo(
+    () => filterTransactionsByIncludedAccounts(allTransactions, includedAccountIds),
+    [allTransactions, includedAccountIds]
+  );
 
   const periodTransactions = useMemo(() => {
     if (mode === 'month' && isAmortizationEnabled) {
-      return projectTransactionsForMonth(allTransactions, periodInfo.key);
+      return projectTransactionsForMonth(scopedAllTransactions, periodInfo.key);
     }
-    return filterTransactionsByPeriod(allTransactions, periodInfo.start, periodInfo.end);
-  }, [allTransactions, periodInfo, mode, isAmortizationEnabled]);
+    return filterTransactionsByPeriod(scopedAllTransactions, periodInfo.start, periodInfo.end);
+  }, [scopedAllTransactions, periodInfo, mode, isAmortizationEnabled]);
 
   const balanceSummary = useMemo(() => {
     return computePeriodBalanceSummary(
@@ -193,9 +211,10 @@ export const StatsView: React.FC<StatsViewProps> = ({
       allTransactions,
       periodInfo,
       mode,
-      isAmortizationEnabled
+      isAmortizationEnabled,
+      includedAccountIds
     );
-  }, [periodTransactions, allTransactions, periodInfo, mode, isAmortizationEnabled]);
+  }, [periodTransactions, allTransactions, periodInfo, mode, isAmortizationEnabled, includedAccountIds]);
 
   const { items: donutItems, totalAmount, circumference } = useMemo(() => {
     if (compositionDimension === 'balance') {
@@ -240,10 +259,11 @@ export const StatsView: React.FC<StatsViewProps> = ({
       isAmortizationEnabled,
       periodInfo.key,
       mode,
-      compositionDimension
+      compositionDimension,
+      includedAccountIds
     );
     return { items: res.items, totalAmount: res.totalAmount, circumference: res.circumference };
-  }, [compositionDimension, balanceSummary, periodTransactions, categories, allTransactions, isAmortizationEnabled, periodInfo.key, mode]);
+  }, [compositionDimension, balanceSummary, periodTransactions, categories, allTransactions, isAmortizationEnabled, periodInfo.key, mode, includedAccountIds]);
 
   const isCompositionEmpty = useMemo(() => {
     if (compositionDimension === 'balance') {
@@ -284,9 +304,10 @@ export const StatsView: React.FC<StatsViewProps> = ({
       trendTargetKey,
       mode === 'year' ? 5 : 6,
       isAmortizationEnabled,
-      trendDimension
+      trendDimension,
+      includedAccountIds
     );
-  }, [allTransactions, mode, trendTargetKey, isAmortizationEnabled, trendDimension]);
+  }, [allTransactions, mode, trendTargetKey, isAmortizationEnabled, trendDimension, includedAccountIds]);
 
   const trendPageStep = mode === 'year' ? 5 : 6;
 
@@ -530,16 +551,22 @@ export const StatsView: React.FC<StatsViewProps> = ({
           {isBudgetEnabled &&
             mode === 'month' &&
             compositionDimension === 'expense' &&
-            typeof monthlyBudgetCents === 'number' &&
-            monthlyBudgetCents > 0 && (() => {
-              const remaining = monthlyBudgetCents - balanceSummary.expense;
+            typeof effectiveMonthlyBudgetCents === 'number' &&
+            effectiveMonthlyBudgetCents > 0 && (() => {
+              const remaining = effectiveMonthlyBudgetCents - balanceSummary.expense;
               const isOver = remaining < 0;
-              const pct = Math.min(100, Math.round((balanceSummary.expense / monthlyBudgetCents) * 100));
+              const pct = Math.min(100, Math.round((balanceSummary.expense / effectiveMonthlyBudgetCents) * 100));
               return (
-                <div className="space-y-1.5 rounded-(--radius-sm) border border-dashed border-(--rule-hairline) bg-(--paper-sunken)/45 px-2.5 py-2 font-mono text-[11px] tabular-nums">
+                <PaperButton
+                  variant="ghost"
+                  size="flush"
+                  fullWidth
+                  onClick={() => setIsBudgetModalOpen(true)}
+                  className="flex-col items-stretch gap-1.5 rounded-(--radius-sm) border border-dashed border-(--rule-hairline) bg-(--paper-sunken)/45 px-2.5 py-2 text-left font-mono text-[11px] font-normal tabular-nums hover:bg-(--paper-sunken)/60"
+                >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-(--ink-tertiary)">
-                      月预算 ¥{centsToYuan(monthlyBudgetCents)} · 已用 {pct}%
+                      月预算 ¥{centsToYuan(effectiveMonthlyBudgetCents)} · 已用 {pct}%
                     </span>
                     <span
                       className={cn(
@@ -561,7 +588,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
                       style={{ width: `${pct}%` }}
                     />
                   </div>
-                </div>
+                </PaperButton>
               );
             })()}
 
@@ -683,9 +710,6 @@ export const StatsView: React.FC<StatsViewProps> = ({
                     totalExpense={totalAmount}
                     onSelectCategory={handleSelectCategory}
                     txType={compositionDimension}
-                    categoryBudgetsCents={
-                      isBudgetEnabled && mode === 'month' ? categoryBudgetsCents : undefined
-                    }
                   />
                 )}
               </div>
@@ -781,9 +805,9 @@ export const StatsView: React.FC<StatsViewProps> = ({
       <BudgetConfigModal
         isOpen={isBudgetModalOpen}
         onClose={() => setIsBudgetModalOpen(false)}
-        categories={categories}
+        targetMonth={periodInfo.key}
         monthlyBudgetCents={monthlyBudgetCents}
-        categoryBudgetsCents={categoryBudgetsCents}
+        monthlyBudgetOverrides={monthlyBudgetOverrides}
         onSave={saveBudgetConfig}
       />
     </div>

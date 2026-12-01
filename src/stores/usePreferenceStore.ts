@@ -9,11 +9,12 @@ export interface AppPreferencesSetting extends StoredEntity {
   isAmortizationEnabled?: boolean;
   isBudgetEnabled?: boolean;
   monthlyBudgetCents?: number | null;
-  categoryBudgetsCents?: Record<string, number>;
+  monthlyBudgetOverrides?: Record<string, number>;
 }
 
 const PREFS_STORAGE_KEY = 'hamsterstash_prefs_v1';
 const DEFAULT_MAJOR_THRESHOLD_YUAN = 200;
+const YEAR_MONTH_RE = /^\d{4}-\d{2}$/;
 
 const sanitizeThreshold = (value: unknown): number => {
   const num = typeof value === 'number' ? value : Number(value);
@@ -28,17 +29,31 @@ const sanitizeOptionalCents = (value: unknown): number | null => {
   return Math.round(num);
 };
 
-const sanitizeCategoryBudgets = (value: unknown): Record<string, number> => {
+const sanitizeMonthlyBudgetOverrides = (value: unknown): Record<string, number> => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
   const result: Record<string, number> = {};
-  for (const [catId, raw] of Object.entries(value as Record<string, unknown>)) {
+  for (const [ym, raw] of Object.entries(value as Record<string, unknown>)) {
     const clean = sanitizeOptionalCents(raw);
-    if (catId && clean !== null) {
-      result[catId] = clean;
+    if (YEAR_MONTH_RE.test(ym) && clean !== null) {
+      result[ym] = clean;
     }
   }
   return result;
 };
+
+export function resolveMonthlyBudget(
+  monthlyBudgetCents: number | null,
+  monthlyBudgetOverrides: Record<string, number>,
+  month: string
+): number | null {
+  const override = monthlyBudgetOverrides[month];
+  if (typeof override === 'number' && override > 0) {
+    return override;
+  }
+  return typeof monthlyBudgetCents === 'number' && monthlyBudgetCents > 0
+    ? monthlyBudgetCents
+    : null;
+}
 
 interface PreferencesPayload {
   majorThresholdYuan: number;
@@ -46,7 +61,7 @@ interface PreferencesPayload {
   isAmortizationEnabled: boolean;
   isBudgetEnabled: boolean;
   monthlyBudgetCents: number | null;
-  categoryBudgetsCents: Record<string, number>;
+  monthlyBudgetOverrides: Record<string, number>;
 }
 
 const getInitialPreferences = (): PreferencesPayload => {
@@ -55,7 +70,7 @@ const getInitialPreferences = (): PreferencesPayload => {
   let isAmortizationEnabled = true;
   let isBudgetEnabled = false;
   let monthlyBudgetCents: number | null = null;
-  let categoryBudgetsCents: Record<string, number> = {};
+  let monthlyBudgetOverrides: Record<string, number> = {};
   try {
     const raw = localStorage.getItem(PREFS_STORAGE_KEY);
     if (raw) {
@@ -65,7 +80,7 @@ const getInitialPreferences = (): PreferencesPayload => {
         isAmortizationEnabled?: unknown;
         isBudgetEnabled?: unknown;
         monthlyBudgetCents?: unknown;
-        categoryBudgetsCents?: unknown;
+        monthlyBudgetOverrides?: unknown;
       };
       if (parsed.majorThresholdYuan !== undefined) {
         majorThresholdYuan = sanitizeThreshold(parsed.majorThresholdYuan);
@@ -82,8 +97,8 @@ const getInitialPreferences = (): PreferencesPayload => {
       if (parsed.monthlyBudgetCents !== undefined) {
         monthlyBudgetCents = sanitizeOptionalCents(parsed.monthlyBudgetCents);
       }
-      if (parsed.categoryBudgetsCents !== undefined) {
-        categoryBudgetsCents = sanitizeCategoryBudgets(parsed.categoryBudgetsCents);
+      if (parsed.monthlyBudgetOverrides !== undefined) {
+        monthlyBudgetOverrides = sanitizeMonthlyBudgetOverrides(parsed.monthlyBudgetOverrides);
       }
     }
   } catch {
@@ -95,7 +110,7 @@ const getInitialPreferences = (): PreferencesPayload => {
     isAmortizationEnabled,
     isBudgetEnabled,
     monthlyBudgetCents,
-    categoryBudgetsCents,
+    monthlyBudgetOverrides,
   };
 };
 
@@ -116,21 +131,24 @@ const writeLocalPreferences = (prefs: PreferencesPayload) => {
   }
 };
 
+export interface SaveBudgetConfigInput {
+  scope: 'default' | 'month';
+  month: string;
+  amountCents: number | null;
+}
+
 interface PreferenceState {
   majorThresholdYuan: number;
   isReimbursementEnabled: boolean;
   isAmortizationEnabled: boolean;
   isBudgetEnabled: boolean;
   monthlyBudgetCents: number | null;
-  categoryBudgetsCents: Record<string, number>;
+  monthlyBudgetOverrides: Record<string, number>;
   setMajorThresholdYuan: (yuan: number) => void;
   setReimbursementEnabled: (enabled: boolean) => void;
   setAmortizationEnabled: (enabled: boolean) => void;
   setBudgetEnabled: (enabled: boolean) => void;
-  saveBudgetConfig: (config: {
-    monthlyBudgetCents: number | null;
-    categoryBudgetsCents: Record<string, number>;
-  }) => void;
+  saveBudgetConfig: (config: SaveBudgetConfigInput) => void;
   loadPreferencesFromDB: () => Promise<void>;
 }
 
@@ -145,7 +163,7 @@ export const usePreferenceStore = create<PreferenceState>((set, get) => {
       isBudgetEnabled: patch.isBudgetEnabled ?? get().isBudgetEnabled,
       monthlyBudgetCents:
         'monthlyBudgetCents' in patch ? (patch.monthlyBudgetCents ?? null) : get().monthlyBudgetCents,
-      categoryBudgetsCents: patch.categoryBudgetsCents ?? get().categoryBudgetsCents,
+      monthlyBudgetOverrides: patch.monthlyBudgetOverrides ?? get().monthlyBudgetOverrides,
     };
     writeLocalPreferences(updated);
     set(updated);
@@ -158,7 +176,7 @@ export const usePreferenceStore = create<PreferenceState>((set, get) => {
     isAmortizationEnabled: initialPrefs.isAmortizationEnabled,
     isBudgetEnabled: initialPrefs.isBudgetEnabled,
     monthlyBudgetCents: initialPrefs.monthlyBudgetCents,
-    categoryBudgetsCents: initialPrefs.categoryBudgetsCents,
+    monthlyBudgetOverrides: initialPrefs.monthlyBudgetOverrides,
 
     setMajorThresholdYuan: (yuan: number) => {
       commitPatch({ majorThresholdYuan: sanitizeThreshold(yuan) });
@@ -176,11 +194,29 @@ export const usePreferenceStore = create<PreferenceState>((set, get) => {
       commitPatch({ isBudgetEnabled: enabled });
     },
 
-    saveBudgetConfig: ({ monthlyBudgetCents, categoryBudgetsCents }) => {
-      commitPatch({
-        monthlyBudgetCents: sanitizeOptionalCents(monthlyBudgetCents),
-        categoryBudgetsCents: sanitizeCategoryBudgets(categoryBudgetsCents),
-      });
+    saveBudgetConfig: ({ scope, month, amountCents }) => {
+      const cleanCents = sanitizeOptionalCents(amountCents);
+      const nextOverrides = { ...get().monthlyBudgetOverrides };
+
+      if (scope === 'default') {
+        if (YEAR_MONTH_RE.test(month)) {
+          delete nextOverrides[month];
+        }
+        commitPatch({
+          monthlyBudgetCents: cleanCents,
+          monthlyBudgetOverrides: nextOverrides,
+        });
+        return;
+      }
+
+      if (!YEAR_MONTH_RE.test(month)) return;
+
+      if (cleanCents !== null) {
+        nextOverrides[month] = cleanCents;
+      } else {
+        delete nextOverrides[month];
+      }
+      commitPatch({ monthlyBudgetOverrides: nextOverrides });
     },
 
     loadPreferencesFromDB: async () => {
@@ -209,10 +245,10 @@ export const usePreferenceStore = create<PreferenceState>((set, get) => {
               record.monthlyBudgetCents !== undefined
                 ? sanitizeOptionalCents(record.monthlyBudgetCents)
                 : get().monthlyBudgetCents,
-            categoryBudgetsCents:
-              record.categoryBudgetsCents !== undefined
-                ? sanitizeCategoryBudgets(record.categoryBudgetsCents)
-                : get().categoryBudgetsCents,
+            monthlyBudgetOverrides:
+              record.monthlyBudgetOverrides !== undefined
+                ? sanitizeMonthlyBudgetOverrides(record.monthlyBudgetOverrides)
+                : get().monthlyBudgetOverrides,
           };
           writeLocalPreferences(updated);
           set(updated);

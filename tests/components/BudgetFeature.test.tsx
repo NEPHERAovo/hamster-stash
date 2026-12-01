@@ -4,11 +4,11 @@ import React from 'react';
 import { BalanceSummaryCard } from '../../src/components/ledger/BalanceSummaryCard';
 import { StatsView } from '../../src/components/stats/StatsView';
 import { SettingsCard } from '../../src/components/settings/SettingsCard';
-import { usePreferenceStore } from '../../src/stores/usePreferenceStore';
+import { resolveMonthlyBudget, usePreferenceStore } from '../../src/stores/usePreferenceStore';
 import type { Category } from '../../src/types/category';
 import type { Account } from '../../src/types/account';
 import type { Transaction } from '../../src/types/transaction';
-import { currentYearMonth } from '../../src/utils/date';
+import { currentYearMonth, stepYearMonth } from '../../src/utils/date';
 
 const CATEGORIES: Category[] = [
   {
@@ -47,13 +47,13 @@ const ACCOUNTS: Account[] = [
   },
 ];
 
-describe('Optional budget management feature', () => {
+describe('Optional monthly budget feature', () => {
   beforeEach(() => {
     localStorage.clear();
     usePreferenceStore.setState({
       isBudgetEnabled: false,
       monthlyBudgetCents: null,
-      categoryBudgetsCents: {},
+      monthlyBudgetOverrides: {},
     });
   });
 
@@ -67,10 +67,12 @@ describe('Optional budget management feature', () => {
     expect(budgetSwitch).toHaveAttribute('aria-checked', 'true');
   });
 
-  it('shows remaining and overspent budget progress on BalanceSummaryCard only when configured', () => {
+  it('shows setup prompt when enabled without budget, and remaining/overspent progress when configured', () => {
+    const onEditBudget = () => {};
     const { rerender } = render(
       <BalanceSummaryCard
         summary={{ totalIncome: 500000, totalExpense: 120000, netBalance: 380000, retentionRate: 76 }}
+        isBudgetEnabled={false}
         monthlyBudgetCents={null}
       />
     );
@@ -79,7 +81,19 @@ describe('Optional budget management feature', () => {
     rerender(
       <BalanceSummaryCard
         summary={{ totalIncome: 500000, totalExpense: 120000, netBalance: 380000, retentionRate: 76 }}
+        isBudgetEnabled={true}
+        monthlyBudgetCents={null}
+        onEditBudget={onEditBudget}
+      />
+    );
+    expect(screen.getByText('点击设置')).toBeInTheDocument();
+
+    rerender(
+      <BalanceSummaryCard
+        summary={{ totalIncome: 500000, totalExpense: 120000, netBalance: 380000, retentionRate: 76 }}
+        isBudgetEnabled={true}
         monthlyBudgetCents={200000}
+        onEditBudget={onEditBudget}
       />
     );
     expect(screen.getByText('月预算 ¥2000.00')).toBeInTheDocument();
@@ -88,14 +102,19 @@ describe('Optional budget management feature', () => {
     rerender(
       <BalanceSummaryCard
         summary={{ totalIncome: 500000, totalExpense: 250000, netBalance: 250000, retentionRate: 50 }}
+        isBudgetEnabled={true}
         monthlyBudgetCents={200000}
       />
     );
     expect(screen.getByText('超支 ¥500.00')).toBeInTheDocument();
   });
 
-  it('hides budget controls in StatsView when disabled and configures monthly & category budgets when enabled', () => {
+  it('supports default monthly budget and per-month overrides without category budgets', () => {
     const ym = currentYearMonth();
+    const prevYm = stepYearMonth(ym, -1);
+    const [y, m] = ym.split('-');
+    const monthLabel = `${y}年${Number(m)}月`;
+
     const txs: Transaction[] = [
       {
         id: 'tx_food_1',
@@ -129,24 +148,34 @@ describe('Optional budget management feature', () => {
     usePreferenceStore.setState({ isBudgetEnabled: true });
     rerender(<StatsView allTransactions={txs} categories={CATEGORIES} accounts={ACCOUNTS} />);
 
-    const budgetBtn = screen.getByRole('button', { name: '预算' });
-    fireEvent.click(budgetBtn);
+    fireEvent.click(screen.getByRole('button', { name: '预算' }));
+    expect(screen.queryByText('分类月预算')).toBeNull();
 
-    const inputs = screen.getAllByPlaceholderText('不限');
-    fireEvent.change(inputs[0], { target: { value: '2000' } });
-    fireEvent.change(inputs[1], { target: { value: '500' } });
-    fireEvent.change(inputs[2], { target: { value: '1200' } });
-
+    const input = screen.getByPlaceholderText('不限');
+    fireEvent.change(input, { target: { value: '2000' } });
     fireEvent.click(screen.getByRole('button', { name: '保存' }));
 
     expect(usePreferenceStore.getState().monthlyBudgetCents).toBe(200000);
-    expect(usePreferenceStore.getState().categoryBudgetsCents).toEqual({
-      cat_food: 50000,
-      cat_shop: 120000,
-    });
+    expect(usePreferenceStore.getState().monthlyBudgetOverrides).toEqual({});
     expect(screen.getByText('月预算 ¥2000.00 · 已用 75%')).toBeInTheDocument();
     expect(screen.getByText('剩余 ¥500.00')).toBeInTheDocument();
-    expect(screen.getByText(/超支 ¥100\.00/)).toBeInTheDocument();
-    expect(screen.getByText(/余 ¥300\.00/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '预算' }));
+    fireEvent.click(screen.getByRole('button', { name: `仅 ${monthLabel}` }));
+    fireEvent.change(screen.getByPlaceholderText('不限'), { target: { value: '3000' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+
+    const stateAfterOverride = usePreferenceStore.getState();
+    expect(stateAfterOverride.monthlyBudgetCents).toBe(200000);
+    expect(stateAfterOverride.monthlyBudgetOverrides).toEqual({ [ym]: 300000 });
+    expect(resolveMonthlyBudget(stateAfterOverride.monthlyBudgetCents, stateAfterOverride.monthlyBudgetOverrides, ym)).toBe(300000);
+    expect(resolveMonthlyBudget(stateAfterOverride.monthlyBudgetCents, stateAfterOverride.monthlyBudgetOverrides, prevYm)).toBe(200000);
+    expect(screen.getByText('月预算 ¥3000.00 · 已用 50%')).toBeInTheDocument();
+    expect(screen.getByText('剩余 ¥1500.00')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '预算' }));
+    fireEvent.click(screen.getByRole('button', { name: '恢复默认' }));
+    expect(usePreferenceStore.getState().monthlyBudgetOverrides).toEqual({});
+    expect(screen.getByText('月预算 ¥2000.00 · 已用 75%')).toBeInTheDocument();
   });
 });
