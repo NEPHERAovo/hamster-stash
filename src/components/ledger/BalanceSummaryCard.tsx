@@ -1,9 +1,11 @@
 import React from 'react';
+import { PencilSimpleIcon as Pencil } from '@phosphor-icons/react';
 import { centsToYuan } from '../../domain/finance/balanceCalculator';
 import type { MonthSummary } from '../../domain/finance/balanceCalculator';
 import { cn } from '../../utils/cn';
 import { PaperSummaryCard } from '../ui/PaperSummaryCard';
 import { PaperButton } from '../ui/PaperButton';
+import { PaperIconButton } from '../ui/PaperIconButton';
 
 export interface BalanceSummaryCardProps {
   summary: MonthSummary;
@@ -28,35 +30,6 @@ export const BalanceSummaryCard: React.FC<BalanceSummaryCardProps> = ({
   const budgetPercent = hasBudget
     ? Math.min(100, Math.round((summary.totalExpense / monthlyBudgetCents) * 100))
     : 0;
-
-  const budgetContent = hasBudget ? (
-    <>
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-(--ink-tertiary)">
-          月预算 ¥{centsToYuan(monthlyBudgetCents)}
-        </span>
-        <span
-          className={cn(
-            'font-semibold',
-            isOverBudget ? 'text-(--color-expense)' : 'text-(--ink-primary)'
-          )}
-        >
-          {isOverBudget
-            ? `超支 ¥${centsToYuan(Math.abs(budgetRemaining))}`
-            : `剩余 ¥${centsToYuan(budgetRemaining)}`}
-        </span>
-      </div>
-      <div className="h-1.5 w-full overflow-hidden rounded-full bg-(--paper-sunken)">
-        <div
-          className={cn(
-            'h-full rounded-full transition-all duration-300',
-            isOverBudget ? 'bg-(--color-expense)' : 'bg-(--color-accent)'
-          )}
-          style={{ width: `${budgetPercent}%` }}
-        />
-      </div>
-    </>
-  ) : null;
 
   return (
     <PaperSummaryCard
@@ -106,35 +79,55 @@ export const BalanceSummaryCard: React.FC<BalanceSummaryCardProps> = ({
         </div>
       </div>
 
-      {hasBudget && onEditBudget && (
-        <PaperButton
-          variant="ghost"
-          size="flush"
-          fullWidth
-          onClick={onEditBudget}
-          className="mt-2.5 flex-col items-stretch gap-1.5 rounded-none border-t border-dashed border-(--rule-hairline)/70 px-0 pt-2 pb-0 text-left font-mono text-[11px] font-normal tabular-nums hover:bg-transparent hover:opacity-80"
-        >
-          {budgetContent}
-        </PaperButton>
-      )}
-
-      {hasBudget && !onEditBudget && (
+      {hasBudget && (
         <div className="mt-2.5 space-y-1.5 border-t border-dashed border-(--rule-hairline)/70 pt-2 font-mono text-[11px] tabular-nums">
-          {budgetContent}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-1">
+              <span className="text-(--ink-tertiary)">
+                月预算 ¥{centsToYuan(monthlyBudgetCents)}
+              </span>
+              {onEditBudget && (
+                <PaperIconButton
+                  variant="ghost"
+                  size="sm"
+                  icon={Pencil}
+                  onClick={onEditBudget}
+                  title="调整预算"
+                  aria-label="调整预算"
+                  className="size-5 text-(--ink-tertiary) hover:text-(--ink-primary)"
+                />
+              )}
+            </div>
+            <span
+              className={cn(
+                'shrink-0 font-semibold',
+                isOverBudget ? 'text-(--color-expense)' : 'text-(--ink-primary)'
+              )}
+            >
+              {isOverBudget
+                ? `超支 ¥${centsToYuan(Math.abs(budgetRemaining))}`
+                : `剩余 ¥${centsToYuan(budgetRemaining)}`}
+            </span>
+          </div>
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-(--paper-sunken)">
+            <div
+              className={cn(
+                'h-full rounded-full transition-all duration-300',
+                isOverBudget ? 'bg-(--color-expense)' : 'bg-(--color-accent)'
+              )}
+              style={{ width: `${budgetPercent}%` }}
+            />
+          </div>
         </div>
       )}
 
       {!hasBudget && isBudgetEnabled && onEditBudget && (
-        <PaperButton
-          variant="ghost"
-          size="flush"
-          fullWidth
-          onClick={onEditBudget}
-          className="mt-2.5 justify-between rounded-none border-t border-dashed border-(--rule-hairline)/70 px-0 pt-2 pb-0 font-mono text-[11px] font-normal text-(--ink-tertiary) hover:bg-transparent hover:text-(--ink-primary)"
-        >
-          <span>月预算</span>
-          <span>点击设置</span>
-        </PaperButton>
+        <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-dashed border-(--rule-hairline)/70 pt-2 font-mono text-[11px]">
+          <span className="text-(--ink-tertiary)">月预算 · 未设置</span>
+          <PaperButton variant="ghost" size="xs" onClick={onEditBudget}>
+            设置
+          </PaperButton>
+        </div>
       )}
     </PaperSummaryCard>
   );

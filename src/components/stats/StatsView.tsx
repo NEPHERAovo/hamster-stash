@@ -4,7 +4,6 @@ import {
   CaretRightIcon as ChevronRight,
   CaretDownIcon,
   ChartPieIcon as PieChart,
-  TargetIcon as Target,
 } from '@phosphor-icons/react';
 import type { Transaction } from '../../types/transaction';
 import type { Category } from '../../types/category';
@@ -33,7 +32,6 @@ import { DonutChart } from './DonutChart';
 import { MonthlyTrendBar } from './MonthlyTrendBar';
 import { SpendingRankList } from './SpendingRankList';
 import { CategoryDetailSubPage } from './CategoryDetailSubPage';
-import { BudgetConfigModal } from './BudgetConfigModal';
 import { SubPageShell, SubPageBackButton } from '../layout/SubPageShell';
 import { PageHeader } from '../layout/PageHeader';
 import { SegToggle } from '../ui/SegToggle';
@@ -131,7 +129,6 @@ export const StatsView: React.FC<StatsViewProps> = ({
     end: todayDate(),
   }));
   const [isDatePickerOpen, setIsDatePickerOpen] = useState(false);
-  const [isBudgetModalOpen, setIsBudgetModalOpen] = useState(false);
 
   const periodInfo = useMemo(() => {
     if (mode === 'week') {
@@ -182,7 +179,6 @@ export const StatsView: React.FC<StatsViewProps> = ({
   const isBudgetEnabled = usePreferenceStore((s) => s.isBudgetEnabled);
   const monthlyBudgetCents = usePreferenceStore((s) => s.monthlyBudgetCents);
   const monthlyBudgetOverrides = usePreferenceStore((s) => s.monthlyBudgetOverrides);
-  const saveBudgetConfig = usePreferenceStore((s) => s.saveBudgetConfig);
   const effectiveMonthlyBudgetCents =
     isBudgetEnabled && mode === 'month'
       ? resolveMonthlyBudget(monthlyBudgetCents, monthlyBudgetOverrides, periodInfo.key)
@@ -517,22 +513,9 @@ export const StatsView: React.FC<StatsViewProps> = ({
           className="w-full space-y-3.5 p-3.5 shadow-xs select-none sm:p-5"
         >
           <div className="flex items-center justify-between gap-2 select-none">
-            <div className="flex min-w-0 items-center gap-2">
-              <span className="truncate text-[13px] font-semibold tracking-tight text-(--ink-primary)">
-                {compositionTitle}
-              </span>
-              {isBudgetEnabled && mode === 'month' && compositionDimension === 'expense' && (
-                <PaperButton
-                  variant="ghost"
-                  size="xs"
-                  leftIcon={<Target className="size-3" />}
-                  onClick={() => setIsBudgetModalOpen(true)}
-                  className="h-6 px-1.5 text-[11px] text-(--ink-secondary)"
-                >
-                  预算
-                </PaperButton>
-              )}
-            </div>
+            <span className="truncate text-[13px] font-semibold tracking-tight text-(--ink-primary)">
+              {compositionTitle}
+            </span>
             <div className="shrink-0">
               <SegToggle
                 options={[
@@ -557,13 +540,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
               const isOver = remaining < 0;
               const pct = Math.min(100, Math.round((balanceSummary.expense / effectiveMonthlyBudgetCents) * 100));
               return (
-                <PaperButton
-                  variant="ghost"
-                  size="flush"
-                  fullWidth
-                  onClick={() => setIsBudgetModalOpen(true)}
-                  className="flex-col items-stretch gap-1.5 rounded-(--radius-sm) border border-dashed border-(--rule-hairline) bg-(--paper-sunken)/45 px-2.5 py-2 text-left font-mono text-[11px] font-normal tabular-nums hover:bg-(--paper-sunken)/60"
-                >
+                <div className="space-y-1.5 rounded-(--radius-sm) border border-dashed border-(--rule-hairline) bg-(--paper-sunken)/45 px-2.5 py-2 font-mono text-[11px] tabular-nums">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-(--ink-tertiary)">
                       月预算 ¥{centsToYuan(effectiveMonthlyBudgetCents)} · 已用 {pct}%
@@ -588,7 +565,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
                       style={{ width: `${pct}%` }}
                     />
                   </div>
-                </PaperButton>
+                </div>
               );
             })()}
 
@@ -801,14 +778,6 @@ export const StatsView: React.FC<StatsViewProps> = ({
         onRangeChange={(range) => {
           setCustomRange(range);
         }}
-      />
-      <BudgetConfigModal
-        isOpen={isBudgetModalOpen}
-        onClose={() => setIsBudgetModalOpen(false)}
-        targetMonth={periodInfo.key}
-        monthlyBudgetCents={monthlyBudgetCents}
-        monthlyBudgetOverrides={monthlyBudgetOverrides}
-        onSave={saveBudgetConfig}
       />
     </div>
   );

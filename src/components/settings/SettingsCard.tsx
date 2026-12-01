@@ -20,6 +20,9 @@ import { PaperCard } from '../ui/PaperCard';
 import { SettingSection, SettingRow } from '../ui/SettingList';
 import { ClearAllDataModal } from './ClearAllDataModal';
 import { PwaInstallGuideModal } from './PwaInstallGuideModal';
+import { BudgetConfigModal } from '../stats/BudgetConfigModal';
+import { centsToYuan } from '../../domain/finance/balanceCalculator';
+import { currentYearMonth } from '../../utils/date';
 import { pluginManager } from '../../core/plugin/PluginManager';
 import { usePluginUIStore } from '../../core/plugin/SlotStore';
 import { PluginSlot } from '../../plugin-sdk/components/PluginSlot';
@@ -48,6 +51,9 @@ export const SettingsCard: React.FC<SettingsCardProps> = ({
     setAmortizationEnabled,
     isBudgetEnabled,
     setBudgetEnabled,
+    monthlyBudgetCents,
+    monthlyBudgetOverrides,
+    saveBudgetConfig,
   } = usePreferenceStore();
   const {
     needRefresh,
@@ -61,6 +67,7 @@ export const SettingsCard: React.FC<SettingsCardProps> = ({
 
   const [isMajorModalOpen, setIsMajorModalOpen] = useState(false);
   const [majorInput, setMajorInput] = useState(String(majorThresholdYuan));
+  const [isBudgetModalOpen, setIsBudgetModalOpen] = useState(false);
   const [isAboutExpanded, setIsAboutExpanded] = useState(false);
   const [isClearAllOpen, setIsClearAllOpen] = useState(false);
   const [isInstallGuideOpen, setIsInstallGuideOpen] = useState(false);
@@ -198,11 +205,25 @@ export const SettingsCard: React.FC<SettingsCardProps> = ({
           right={
             <PaperSwitch
               checked={isBudgetEnabled}
-              onChange={(checked) => setBudgetEnabled(checked)}
+              onChange={(checked) => {
+                setBudgetEnabled(checked);
+                if (checked && !monthlyBudgetCents) {
+                  setIsBudgetModalOpen(true);
+                }
+              }}
               aria-label="预算管理"
             />
           }
         />
+        {isBudgetEnabled && (
+          <SettingRow
+            icon={<SlidersHorizontal className="stroke-1.75 size-3.5" />}
+            title="月度默认预算"
+            value={<span>{monthlyBudgetCents ? `¥${centsToYuan(monthlyBudgetCents)}` : '未设置'}</span>}
+            onClick={() => setIsBudgetModalOpen(true)}
+            chevron
+          />
+        )}
         <SettingRow
           icon={<Flask className="stroke-1.75 size-3.5" />}
           title="沙盒测试模式"
@@ -424,6 +445,16 @@ export const SettingsCard: React.FC<SettingsCardProps> = ({
       <PwaInstallGuideModal
         isOpen={isInstallGuideOpen}
         onClose={() => setIsInstallGuideOpen(false)}
+      />
+
+      <BudgetConfigModal
+        isOpen={isBudgetModalOpen}
+        onClose={() => setIsBudgetModalOpen(false)}
+        targetMonth={currentYearMonth()}
+        monthlyBudgetCents={monthlyBudgetCents}
+        monthlyBudgetOverrides={monthlyBudgetOverrides}
+        allowScopeToggle={false}
+        onSave={saveBudgetConfig}
       />
     </div>
   );

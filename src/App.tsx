@@ -731,6 +731,7 @@ export function App() {
         targetMonth={currentMonth}
         monthlyBudgetCents={monthlyBudgetCents}
         monthlyBudgetOverrides={monthlyBudgetOverrides}
+        currentExpenseCents={displayMonthSummary.totalExpense}
         onSave={saveBudgetConfig}
       />
 

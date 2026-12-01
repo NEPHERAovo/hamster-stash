@@ -69,7 +69,7 @@ describe('BalanceSummaryCard component', () => {
       />
     );
 
-    fireEvent.click(screen.getByText('点击设置'));
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
     expect(onEditBudget).toHaveBeenCalledTimes(1);
 
     rerender(
@@ -81,7 +81,7 @@ describe('BalanceSummaryCard component', () => {
       />
     );
 
-    fireEvent.click(screen.getByText('月预算 ¥2000.00'));
+    fireEvent.click(screen.getByRole('button', { name: '调整预算' }));
     expect(onEditBudget).toHaveBeenCalledTimes(2);
   });
 });
