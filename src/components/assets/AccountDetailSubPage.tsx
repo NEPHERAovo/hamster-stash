@@ -94,6 +94,14 @@ export const AccountDetailSubPage: React.FC<AccountDetailSubPageProps> = ({
     setTrendOffset((prev) => Math.min(0, prev + 1));
   };
 
+  const handleSwipeTrendPrev = () => {
+    setTrendOffset((prev) => prev - 6);
+  };
+
+  const handleSwipeTrendNext = () => {
+    setTrendOffset((prev) => Math.min(0, prev + 6));
+  };
+
   const canStepTrendNext = trendOffset < 0;
 
   const visibleTxs = useMemo(
@@ -393,6 +401,8 @@ export const AccountDetailSubPage: React.FC<AccountDetailSubPageProps> = ({
           barColor="var(--color-income)"
           onStepPrev={handleStepTrendPrev}
           onStepNext={handleStepTrendNext}
+          onSwipePrev={handleSwipeTrendPrev}
+          onSwipeNext={handleSwipeTrendNext}
           canStepNext={canStepTrendNext}
           className="mb-4"
         />
