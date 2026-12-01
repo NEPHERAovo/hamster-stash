@@ -1,7 +1,12 @@
 import type { Transaction } from '../../types/transaction';
 import type { Category } from '../../types/category';
 import type { Account } from '../../types/account';
-import { buildOffsetMap, computeEffectiveExpenseAmount } from './balanceCalculator';
+import {
+  buildOffsetMap,
+  computeEffectiveExpenseAmount,
+  filterTransactionsByIncludedAccounts,
+  getIncludedNetWorthAccountIds,
+} from './balanceCalculator';
 import {
   computeAmortizedMonthlyAmount,
   computeAmortizedYearlyAmount,
@@ -191,7 +196,8 @@ export function computeCategoryDonutStats(
   isAmortizationEnabled: boolean = false,
   periodKey?: string,
   mode?: PeriodMode,
-  txType: 'expense' | 'income' = 'expense'
+  txType: 'expense' | 'income' = 'expense',
+  includedAccountIds?: Set<string>
 ): {
   items: CategoryStatItem[];
   totalExpense: number;
@@ -200,14 +206,16 @@ export function computeCategoryDonutStats(
 } {
   const CIRCUMFERENCE = 326.73;
   const catMap = new Map(categories.map((c) => [c.id, c]));
-  const offsetMap = buildOffsetMap(allTransactions || transactions);
+  const scopedCurrent = filterTransactionsByIncludedAccounts(transactions, includedAccountIds);
+  const scopedAll = filterTransactionsByIncludedAccounts(allTransactions || transactions, includedAccountIds);
+  const offsetMap = buildOffsetMap(scopedAll);
 
   let totalAmount = 0;
   const catTotals = new Map<string, number>();
 
   if (txType === 'expense') {
     if (isAmortizationEnabled && allTransactions && mode === 'month' && periodKey) {
-      for (const t of allTransactions) {
+      for (const t of scopedAll) {
         if (t.type === 'expense') {
           let amt = 0;
           if (getAmortizeConfig(t)) {
@@ -222,7 +230,7 @@ export function computeCategoryDonutStats(
         }
       }
     } else if (isAmortizationEnabled && allTransactions && mode === 'year' && periodKey) {
-      for (const t of allTransactions) {
+      for (const t of scopedAll) {
         if (t.type === 'expense') {
           let amt = 0;
           if (getAmortizeConfig(t)) {
@@ -237,7 +245,7 @@ export function computeCategoryDonutStats(
         }
       }
     } else {
-      for (const t of transactions) {
+      for (const t of scopedCurrent) {
         if (t.type === 'expense') {
           const effective = computeEffectiveExpenseAmount(t, offsetMap);
           totalAmount += effective;
@@ -247,7 +255,7 @@ export function computeCategoryDonutStats(
     }
   } else {
     // txType === 'income': strictly exclude offset reimbursements
-    for (const t of transactions) {
+    for (const t of scopedCurrent) {
       if (t.type === 'income' && !t.offsetTransactionId) {
         totalAmount += t.amount;
         catTotals.set(t.categoryId, (catTotals.get(t.categoryId) || 0) + t.amount);
@@ -261,7 +269,7 @@ export function computeCategoryDonutStats(
     const prevBounds = getPreviousPeriodBounds(mode, periodKey);
     if (txType === 'expense') {
       if (isAmortizationEnabled && mode === 'month') {
-        for (const t of allTransactions) {
+        for (const t of scopedAll) {
           if (t.type === 'expense') {
             let amt = 0;
             if (getAmortizeConfig(t)) {
@@ -275,7 +283,7 @@ export function computeCategoryDonutStats(
           }
         }
       } else if (isAmortizationEnabled && mode === 'year') {
-        for (const t of allTransactions) {
+        for (const t of scopedAll) {
           if (t.type === 'expense') {
             let amt = 0;
             if (getAmortizeConfig(t)) {
@@ -289,7 +297,7 @@ export function computeCategoryDonutStats(
           }
         }
       } else {
-        for (const t of allTransactions) {
+        for (const t of scopedAll) {
           if (t.type === 'expense' && t.date >= prevBounds.start && t.date <= prevBounds.end) {
             const effective = computeEffectiveExpenseAmount(t, offsetMap);
             prevCatTotals.set(t.categoryId, (prevCatTotals.get(t.categoryId) || 0) + effective);
@@ -298,7 +306,7 @@ export function computeCategoryDonutStats(
       }
     } else {
       // Income previous period
-      for (const t of allTransactions) {
+      for (const t of scopedAll) {
         if (t.type === 'income' && !t.offsetTransactionId) {
           if (t.date >= prevBounds.start && t.date <= prevBounds.end) {
             prevCatTotals.set(t.categoryId, (prevCatTotals.get(t.categoryId) || 0) + t.amount);
@@ -366,10 +374,12 @@ export function computePeriodTrends(
   currentKey: string,
   count: number = mode === 'year' ? 5 : 6,
   isAmortizationEnabled: boolean = false,
-  dimension: 'expense' | 'income' | 'balance' = 'expense'
+  dimension: 'expense' | 'income' | 'balance' = 'expense',
+  includedAccountIds?: Set<string>
 ): TrendItem[] {
+  const scopedTransactions = filterTransactionsByIncludedAccounts(allTransactions, includedAccountIds);
   const rawTrends: TrendItem[] = [];
-  const offsetMap = buildOffsetMap(allTransactions);
+  const offsetMap = buildOffsetMap(scopedTransactions);
 
   if (mode === 'month') {
     for (let i = count; i >= 0; i--) {
@@ -378,7 +388,7 @@ export function computePeriodTrends(
       const monthNum = parsed.month() + 1;
       let expense = 0;
       let income = 0;
-      for (const t of allTransactions) {
+      for (const t of scopedTransactions) {
         if (t.type === 'expense') {
           if (isAmortizationEnabled && getAmortizeConfig(t)) {
             expense += computeAmortizedMonthlyAmount(t, ym, offsetMap);
@@ -410,7 +420,7 @@ export function computePeriodTrends(
       const y = (curY - i).toString();
       let expense = 0;
       let income = 0;
-      for (const t of allTransactions) {
+      for (const t of scopedTransactions) {
         if (t.type === 'expense') {
           if (isAmortizationEnabled && getAmortizeConfig(t)) {
             expense += computeAmortizedYearlyAmount(t, y, offsetMap);
@@ -448,7 +458,7 @@ export function computePeriodTrends(
         const dStr = d.format('YYYY-MM-DD');
         let expense = 0;
         let income = 0;
-        for (const t of allTransactions) {
+        for (const t of scopedTransactions) {
           if (t.date === dStr) {
             if (t.type === 'expense') {
               expense += computeEffectiveExpenseAmount(t, offsetMap);
@@ -485,7 +495,7 @@ export function computePeriodTrends(
 
         let expense = 0;
         let income = 0;
-        for (const t of allTransactions) {
+        for (const t of scopedTransactions) {
           if (t.date >= sliceStartStr && t.date <= sliceEndStr) {
             if (t.type === 'expense') {
               expense += computeEffectiveExpenseAmount(t, offsetMap);
@@ -517,7 +527,7 @@ export function computePeriodTrends(
 
       let expense = 0;
       let income = 0;
-      for (const t of allTransactions) {
+      for (const t of scopedTransactions) {
         if (t.date >= week.start && t.date <= week.end) {
           if (t.type === 'expense') {
             expense += computeEffectiveExpenseAmount(t, offsetMap);
@@ -578,12 +588,15 @@ export function computePeriodBalanceSummary(
   allTransactions: Transaction[],
   periodInfo: PeriodInfo,
   mode: PeriodMode,
-  isAmortizationEnabled: boolean = false
+  isAmortizationEnabled: boolean = false,
+  includedAccountIds?: Set<string>
 ): PeriodBalanceSummary {
-  const offsetMap = buildOffsetMap(allTransactions);
+  const scopedCurrent = filterTransactionsByIncludedAccounts(transactions, includedAccountIds);
+  const scopedAll = filterTransactionsByIncludedAccounts(allTransactions, includedAccountIds);
+  const offsetMap = buildOffsetMap(scopedAll);
 
   let income = 0;
-  for (const t of transactions) {
+  for (const t of scopedCurrent) {
     if (t.type === 'income' && !t.offsetTransactionId) {
       income += t.amount;
     }
@@ -591,7 +604,7 @@ export function computePeriodBalanceSummary(
 
   let expense = 0;
   if (isAmortizationEnabled && mode === 'month') {
-    for (const t of allTransactions) {
+    for (const t of scopedAll) {
       if (t.type === 'expense') {
         if (getAmortizeConfig(t)) {
           expense += computeAmortizedMonthlyAmount(t, periodInfo.key, offsetMap);
@@ -601,7 +614,7 @@ export function computePeriodBalanceSummary(
       }
     }
   } else if (isAmortizationEnabled && mode === 'year') {
-    for (const t of allTransactions) {
+    for (const t of scopedAll) {
       if (t.type === 'expense') {
         if (getAmortizeConfig(t)) {
           expense += computeAmortizedYearlyAmount(t, periodInfo.key, offsetMap);
@@ -611,7 +624,7 @@ export function computePeriodBalanceSummary(
       }
     }
   } else {
-    for (const t of transactions) {
+    for (const t of scopedCurrent) {
       if (t.type === 'expense') {
         expense += computeEffectiveExpenseAmount(t, offsetMap);
       }
@@ -627,7 +640,7 @@ export function computePeriodBalanceSummary(
   let prevExpense = 0;
 
   if (isAmortizationEnabled && mode === 'month') {
-    for (const t of allTransactions) {
+    for (const t of scopedAll) {
       if (t.type === 'income' && !t.offsetTransactionId && t.date.startsWith(prevBounds.key)) {
         prevIncome += t.amount;
       } else if (t.type === 'expense') {
@@ -639,7 +652,7 @@ export function computePeriodBalanceSummary(
       }
     }
   } else if (isAmortizationEnabled && mode === 'year') {
-    for (const t of allTransactions) {
+    for (const t of scopedAll) {
       if (t.type === 'income' && !t.offsetTransactionId && t.date.startsWith(prevBounds.key)) {
         prevIncome += t.amount;
       } else if (t.type === 'expense') {
@@ -651,7 +664,7 @@ export function computePeriodBalanceSummary(
       }
     }
   } else {
-    for (const t of allTransactions) {
+    for (const t of scopedAll) {
       if (t.date >= prevBounds.start && t.date <= prevBounds.end) {
         if (t.type === 'income' && !t.offsetTransactionId) {
           prevIncome += t.amount;
@@ -754,16 +767,27 @@ export function computeAccountMonthlyBalanceTrends(
 
 function computeHistoricalLoanNetBalance(
   allTransactions: Transaction[],
-  monthEnd: string
+  monthEnd: string,
+  includedAccountIds?: Set<string>
 ): number {
-  const originById = new Map<string, { direction: 'lend' | 'borrow'; amount: number }>();
+  const isAccountIncluded = (accountId: string) =>
+    !includedAccountIds || includedAccountIds.has(accountId);
+
+  const originById = new Map<
+    string,
+    { direction: 'lend' | 'borrow'; amount: number; included: boolean }
+  >();
   const repaidByOriginId = new Map<string, number>();
   let unlinkedDelta = 0;
 
   for (const tx of allTransactions) {
     if (tx.type !== 'loan' || tx.date > monthEnd) continue;
     if (tx.loanRole === 'origin' && (tx.loanDirection === 'lend' || tx.loanDirection === 'borrow')) {
-      originById.set(tx.id, { direction: tx.loanDirection, amount: tx.amount });
+      originById.set(tx.id, {
+        direction: tx.loanDirection,
+        amount: tx.amount,
+        included: isAccountIncluded(tx.accountId),
+      });
     }
   }
 
@@ -774,15 +798,18 @@ function computeHistoricalLoanNetBalance(
         tx.relatedLoanId,
         (repaidByOriginId.get(tx.relatedLoanId) || 0) + tx.amount
       );
-    } else if (tx.loanDirection === 'lend') {
-      unlinkedDelta -= tx.amount;
-    } else if (tx.loanDirection === 'borrow') {
-      unlinkedDelta += tx.amount;
+    } else if (isAccountIncluded(tx.accountId)) {
+      if (tx.loanDirection === 'lend') {
+        unlinkedDelta -= tx.amount;
+      } else if (tx.loanDirection === 'borrow') {
+        unlinkedDelta += tx.amount;
+      }
     }
   }
 
   let loanNet = unlinkedDelta;
   for (const [originId, info] of originById.entries()) {
+    if (!info.included) continue;
     const repaid = repaidByOriginId.get(originId) || 0;
     const remaining = Math.max(0, info.amount - repaid);
     loanNet += info.direction === 'lend' ? remaining : -remaining;
@@ -797,10 +824,8 @@ export function computeNetWorthMonthlyTrends(
   targetEndMonth: string,
   count: number = 6
 ): NetWorthTrendPoint[] {
-  const includedAccounts = accounts.filter(
-    (a) => !a.isArchived && a.includeInNetWorth !== false
-  );
-  const includedIds = new Set(includedAccounts.map((a) => a.id));
+  const includedIds = getIncludedNetWorthAccountIds(accounts);
+  const includedAccounts = accounts.filter((a) => includedIds.has(a.id));
   const currentAccountsSum = includedAccounts.reduce((sum, a) => sum + a.balance, 0);
 
   const computeIncludedAccountsDelta = (tx: Transaction): number => {
@@ -838,7 +863,7 @@ export function computeNetWorthMonthlyTrends(
     }
 
     const accountsBalance = currentAccountsSum - postMonthDelta;
-    const loanNetBalance = computeHistoricalLoanNetBalance(allTransactions, monthEnd);
+    const loanNetBalance = computeHistoricalLoanNetBalance(allTransactions, monthEnd, includedIds);
     rawPoints.push({
       yearMonth: ym,
       label: `${monthNum}月`,

@@ -29,6 +29,7 @@ interface HubItem {
   amount: number;
   isExpenseOrDebt: boolean;
   statusLabel: string;
+  isExcludedFromNetWorth?: boolean;
   transaction: Transaction;
   installment?: ActiveInstallment;
 }
@@ -59,6 +60,7 @@ export const LoanChainModal: React.FC<LoanChainModalProps> = ({
   }, [showReimbTab]);
 
   const allItems = useMemo(() => {
+    const excludedSet = new Set(settlementSummary.excludedTransactionIds || []);
     const list: HubItem[] = [];
 
     for (const l of settlementSummary.pendingLoans) {
@@ -86,6 +88,7 @@ export const LoanChainModal: React.FC<LoanChainModalProps> = ({
         amount: rem,
         isExpenseOrDebt: !isLend,
         statusLabel,
+        isExcludedFromNetWorth: excludedSet.has(l.id),
         transaction: l,
       });
     }
@@ -101,6 +104,7 @@ export const LoanChainModal: React.FC<LoanChainModalProps> = ({
         amount: r.amount,
         isExpenseOrDebt: false,
         statusLabel: '待报销',
+        isExcludedFromNetWorth: excludedSet.has(r.id),
         transaction: r,
       });
     }
@@ -114,6 +118,7 @@ export const LoanChainModal: React.FC<LoanChainModalProps> = ({
         amount: inst.remainingDebt,
         isExpenseOrDebt: true,
         statusLabel: '分期待还',
+        isExcludedFromNetWorth: excludedSet.has(inst.transaction.id),
         transaction: inst.transaction,
         installment: inst,
       });
@@ -201,6 +206,11 @@ export const LoanChainModal: React.FC<LoanChainModalProps> = ({
                       >
                         {entry.statusLabel}
                       </span>
+                      {entry.isExcludedFromNetWorth && (
+                        <span className="real-stamp shrink-0 px-1 py-0.5 text-[9px] text-(--ink-tertiary)">
+                          不计净资产
+                        </span>
+                      )}
                     </div>
                     <div className="mt-0.5 truncate font-mono text-[11px] text-(--ink-tertiary)">
                       {entry.subtitle}

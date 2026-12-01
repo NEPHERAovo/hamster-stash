@@ -56,6 +56,84 @@ export interface PendingSettlementSummary {
   pendingLoans: Transaction[];
   pendingReimbursements: Transaction[];
   pendingInstallments: ActiveInstallment[];
+  excludedTransactionIds?: string[];
+}
+
+export function computePendingSettlementSummary(
+  all: Transaction[],
+  options?: {
+    currentMonth?: string;
+    includedAccountIds?: Set<string>;
+  }
+): PendingSettlementSummary {
+  const includedIds = options?.includedAccountIds;
+  const isIncluded = (tx: Transaction) => !includedIds || includedIds.has(tx.accountId);
+
+  let lendPendingAmount = 0;
+  let reimbPendingAmount = 0;
+  let borrowPendingAmount = 0;
+
+  const pendingLoans: Transaction[] = [];
+  const pendingReimbursements: Transaction[] = [];
+  const excludedTransactionIds: string[] = [];
+
+  for (const t of all) {
+    if (t.isReimbursable && t.reimburseStatus === 'pending') {
+      pendingReimbursements.push(t);
+      if (isIncluded(t)) {
+        reimbPendingAmount += t.amount;
+      } else {
+        excludedTransactionIds.push(t.id);
+      }
+    }
+
+    if (t.type === 'loan' && t.loanRole === 'origin' && t.loanStatus !== 'settled') {
+      const remaining = Math.max(0, t.amount - (t.repaidAmount || 0));
+      if (remaining > 0) {
+        pendingLoans.push(t);
+        if (isIncluded(t)) {
+          if (t.loanDirection === 'lend') {
+            lendPendingAmount += remaining;
+          } else if (t.loanDirection === 'borrow') {
+            borrowPendingAmount += remaining;
+          }
+        } else {
+          excludedTransactionIds.push(t.id);
+        }
+      }
+    }
+  }
+
+  const offsetMap = buildOffsetMap(all);
+  const { installments } = computePendingInstallments(
+    all,
+    options?.currentMonth || currentYearMonth(),
+    offsetMap
+  );
+
+  let installmentPendingAmount = 0;
+  for (const inst of installments) {
+    if (isIncluded(inst.transaction)) {
+      installmentPendingAmount += inst.remainingDebt;
+    } else {
+      excludedTransactionIds.push(inst.transaction.id);
+    }
+  }
+
+  const netPendingAmount =
+    lendPendingAmount + reimbPendingAmount - (borrowPendingAmount + installmentPendingAmount);
+
+  return {
+    lendPendingAmount,
+    reimbPendingAmount,
+    borrowPendingAmount,
+    installmentPendingAmount,
+    netPendingAmount,
+    pendingLoans,
+    pendingReimbursements,
+    pendingInstallments: installments,
+    excludedTransactionIds,
+  };
 }
 
 export class TransactionService {
@@ -371,51 +449,14 @@ export class TransactionService {
   }
 
   async getPendingSettlementSummary(
-    preloadedTransactions?: Transaction[]
+    preloadedTransactions?: Transaction[],
+    options?: {
+      currentMonth?: string;
+      includedAccountIds?: Set<string>;
+    }
   ): Promise<PendingSettlementSummary> {
     const all = preloadedTransactions ?? (await this.txRepo.findAll());
-
-    let lendPendingAmount = 0;
-    let reimbPendingAmount = 0;
-    let borrowPendingAmount = 0;
-
-    const pendingLoans: Transaction[] = [];
-    const pendingReimbursements: Transaction[] = [];
-
-    for (const t of all) {
-      if (t.isReimbursable && t.reimburseStatus === 'pending') {
-        reimbPendingAmount += t.amount;
-        pendingReimbursements.push(t);
-      }
-
-      if (t.type === 'loan' && t.loanRole === 'origin' && t.loanStatus !== 'settled') {
-        const remaining = Math.max(0, t.amount - (t.repaidAmount || 0));
-        if (remaining > 0) {
-          if (t.loanDirection === 'lend') {
-            lendPendingAmount += remaining;
-          } else if (t.loanDirection === 'borrow') {
-            borrowPendingAmount += remaining;
-          }
-          pendingLoans.push(t);
-        }
-      }
-    }
-
-    const offsetMap = buildOffsetMap(all);
-    const { totalRemainingDebt, installments } = computePendingInstallments(all, currentYearMonth(), offsetMap);
-
-    const netPendingAmount = lendPendingAmount + reimbPendingAmount - (borrowPendingAmount + totalRemainingDebt);
-
-    return {
-      lendPendingAmount,
-      reimbPendingAmount,
-      borrowPendingAmount,
-      installmentPendingAmount: totalRemainingDebt,
-      netPendingAmount,
-      pendingLoans,
-      pendingReimbursements,
-      pendingInstallments: installments,
-    };
+    return computePendingSettlementSummary(all, options);
   }
 
   async deleteTransaction(id: string, options?: { unlinkOffsets?: boolean }): Promise<void> {

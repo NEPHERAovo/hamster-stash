@@ -11,6 +11,8 @@ import {
   computeAccountMonthlyBalanceTrends,
   computeNetWorthMonthlyTrends,
 } from '../../src/domain/finance/periodStats';
+import { getIncludedNetWorthAccountIds } from '../../src/domain/finance/balanceCalculator';
+import { computePendingSettlementSummary } from '../../src/domain/transaction/transactionService';
 import type { Transaction } from '../../src/types/transaction';
 import type { Category } from '../../src/types/category';
 import type { Account } from '../../src/types/account';
@@ -446,6 +448,112 @@ describe('Period Statistics Domain Logic', () => {
       expect(nwTrends[1].loanNetBalance).toBe(30000);
       expect(nwTrends[1].amount).toBe(180000);
       expect(nwTrends[1].diffFromPrev).toBe(20000);
+    });
+
+    it('excludes includeInNetWorth=false account loans from net worth and settlement totals while keeping details viewable', () => {
+      const accts: Account[] = [
+        {
+          id: 'a_inc',
+          name: '主力卡',
+          type: 'savings',
+          balance: 100000,
+          currency: 'CNY',
+          icon: 'landmark',
+          sortOrder: 1,
+          includeInNetWorth: true,
+          createdAt: '',
+          updatedAt: '',
+        },
+        {
+          id: 'a_exc',
+          name: '副业账户',
+          type: 'savings',
+          balance: 80000,
+          currency: 'CNY',
+          icon: 'wallet',
+          sortOrder: 2,
+          includeInNetWorth: false,
+          createdAt: '',
+          updatedAt: '',
+        },
+      ];
+
+      const txs: Transaction[] = [
+        {
+          id: 'tx_loan_inc',
+          type: 'loan',
+          amount: 20000,
+          categoryId: 'cat_loan',
+          accountId: 'a_inc',
+          loanDirection: 'lend',
+          loanRole: 'origin',
+          loanStatus: 'pending',
+          date: '2026-11-05',
+          createdAt: '',
+          updatedAt: '',
+        },
+        {
+          id: 'tx_loan_exc',
+          type: 'loan',
+          amount: 50000,
+          categoryId: 'cat_loan',
+          accountId: 'a_exc',
+          loanDirection: 'borrow',
+          loanRole: 'origin',
+          loanStatus: 'pending',
+          date: '2026-11-06',
+          createdAt: '',
+          updatedAt: '',
+        },
+        {
+          id: 'tx_reimb_exc',
+          type: 'expense',
+          amount: 12000,
+          categoryId: 'cat_food',
+          accountId: 'a_exc',
+          isReimbursable: true,
+          reimburseStatus: 'pending',
+          date: '2026-11-07',
+          createdAt: '',
+          updatedAt: '',
+        },
+        {
+          id: 'tx_inst_exc',
+          type: 'expense',
+          amount: 60000,
+          categoryId: 'cat_shop',
+          accountId: 'a_exc',
+          ext: { amortize: { enabled: true, months: 6 } },
+          date: '2026-11-08',
+          createdAt: '',
+          updatedAt: '',
+        },
+      ];
+
+      const nwTrends = computeNetWorthMonthlyTrends(accts, txs, '2026-11', 2);
+      expect(nwTrends[1].accountsBalance).toBe(100000);
+      expect(nwTrends[1].loanNetBalance).toBe(20000);
+      expect(nwTrends[1].amount).toBe(120000);
+
+      const includedIds = getIncludedNetWorthAccountIds(accts);
+      const settlement = computePendingSettlementSummary(txs, {
+        currentMonth: '2026-11',
+        includedAccountIds: includedIds,
+      });
+
+      expect(settlement.lendPendingAmount).toBe(20000);
+      expect(settlement.borrowPendingAmount).toBe(0);
+      expect(settlement.reimbPendingAmount).toBe(0);
+      expect(settlement.installmentPendingAmount).toBe(0);
+      expect(settlement.netPendingAmount).toBe(20000);
+
+      expect(settlement.pendingLoans).toHaveLength(2);
+      expect(settlement.pendingReimbursements).toHaveLength(1);
+      expect(settlement.pendingInstallments).toHaveLength(1);
+      expect(settlement.excludedTransactionIds).toEqual(
+        expect.arrayContaining(['tx_loan_exc', 'tx_reimb_exc', 'tx_inst_exc'])
+      );
+      expect(settlement.excludedTransactionIds).not.toContain('tx_loan_inc');
     });
   });
 });

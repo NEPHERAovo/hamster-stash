@@ -233,4 +233,26 @@ describe('LoanChainModal', () => {
     expect(screen.getByRole('button', { name: '报销' })).toBeInTheDocument();
     usePreferenceStore.setState({ isReimbursementEnabled: true });
   });
+
+  it('marks excluded-account items with an 不计净资产 badge while keeping details viewable', () => {
+    useLedgerStore.setState({
+      settlementSummary: {
+        lendPendingAmount: 0,
+        reimbPendingAmount: 0,
+        borrowPendingAmount: 0,
+        installmentPendingAmount: 0,
+        netPendingAmount: 0,
+        pendingLoans: [mockPendingLoan],
+        pendingReimbursements: [],
+        pendingInstallments: [],
+        excludedTransactionIds: [mockPendingLoan.id],
+      },
+      transactions: [mockPendingLoan],
+    });
+
+    render(<LoanChainModal isOpen={true} onClose={vi.fn()} />);
+
+    expect(screen.getByText(/借给 张三/)).toBeInTheDocument();
+    expect(screen.getByText('不计净资产')).toBeInTheDocument();
+  });
 });

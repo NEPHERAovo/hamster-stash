@@ -1,4 +1,5 @@
 import type { Account, AccountType } from '../../types/account';
+import { getIncludedNetWorthAccountIds } from '../finance/balanceCalculator';
 import type { MiddlewareRunner } from '../../types/middleware';
 import type { AccountRepository } from '../../core/repositories/AccountRepository';
 import type { TransactionRepository } from '../../core/repositories/TransactionRepository';
@@ -135,9 +136,9 @@ export class AccountService {
 
   private async internalCalculateNetWorth(): Promise<number> {
     const accounts = await this.acctRepo.findAll();
+    const includedIds = getIncludedNetWorthAccountIds(accounts);
     return accounts.reduce(
-      (acc, cur) =>
-        acc + (cur.isArchived || cur.includeInNetWorth === false ? 0 : cur.balance),
+      (acc, cur) => acc + (includedIds.has(cur.id) ? cur.balance : 0),
       0
     );
   }

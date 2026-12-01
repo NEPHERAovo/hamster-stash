@@ -1,5 +1,26 @@
 import type { Transaction } from '../../types/transaction';
+import type { Account } from '../../types/account';
 import { getAmortizeConfig, computeAmortizedMonthlyAmount } from './amortization';
+
+export interface StatsFilterOptions {
+  includedAccountIds?: Set<string>;
+}
+
+export function getIncludedNetWorthAccountIds(accounts: Account[]): Set<string> {
+  return new Set(
+    accounts
+      .filter((a) => !a.isArchived && a.includeInNetWorth !== false)
+      .map((a) => a.id)
+  );
+}
+
+export function filterTransactionsByIncludedAccounts(
+  transactions: Transaction[],
+  includedAccountIds?: Set<string>
+): Transaction[] {
+  if (!includedAccountIds) return transactions;
+  return transactions.filter((t) => includedAccountIds.has(t.accountId));
+}
 
 export interface MonthSummary {
   totalIncome: number;    // 单位：分
@@ -49,12 +70,8 @@ export function computeMonthSummary(
   }
 ): MonthSummary {
   const allTxs = allTransactions || transactions;
-  const filteredAll = options?.includedAccountIds
-    ? allTxs.filter((t) => options.includedAccountIds!.has(t.accountId))
-    : allTxs;
-  const filteredCurrent = options?.includedAccountIds
-    ? transactions.filter((t) => options.includedAccountIds!.has(t.accountId))
-    : transactions;
+  const filteredAll = filterTransactionsByIncludedAccounts(allTxs, options?.includedAccountIds);
+  const filteredCurrent = filterTransactionsByIncludedAccounts(transactions, options?.includedAccountIds);
 
   const offsetMap = buildOffsetMap(filteredAll);
   let totalIncome = 0;

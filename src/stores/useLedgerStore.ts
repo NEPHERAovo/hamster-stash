@@ -3,6 +3,7 @@ import type { Transaction } from '../types/transaction';
 import { core } from '../core';
 import {
   computeMonthSummary,
+  getIncludedNetWorthAccountIds,
   type MonthSummary,
 } from '../domain/finance/balanceCalculator';
 import type {
@@ -74,7 +75,12 @@ export const useLedgerStore = create<LedgerState>((set, get) => ({
 
   loadSettlementSummary: async () => {
     await core.init();
-    const settlementSummary = await core.txService.getPendingSettlementSummary();
+    const accounts = useAccountStore.getState().accounts;
+    const includedAccountIds =
+      accounts.length > 0 ? getIncludedNetWorthAccountIds(accounts) : undefined;
+    const settlementSummary = await core.txService.getPendingSettlementSummary(undefined, {
+      includedAccountIds,
+    });
     set({ settlementSummary });
   },
 
@@ -86,16 +92,18 @@ export const useLedgerStore = create<LedgerState>((set, get) => ({
     const currentMonth = get().currentMonth || currentYearMonth();
     const monthTxs = all.filter((t) => typeof t.date === 'string' && t.date.startsWith(currentMonth));
     const accounts = useAccountStore.getState().accounts;
-    const includedAccountIds = accounts.length > 0
-      ? new Set(accounts.filter((a) => !a.isArchived && a.includeInNetWorth !== false).map((a) => a.id))
-      : undefined;
+    const includedAccountIds =
+      accounts.length > 0 ? getIncludedNetWorthAccountIds(accounts) : undefined;
     const isAmortizationEnabled = usePreferenceStore.getState().isAmortizationEnabled;
     const summary = computeMonthSummary(monthTxs, all, {
       includedAccountIds,
       currentMonth,
       isAmortizationEnabled,
     });
-    const settlementSummary = await core.txService.getPendingSettlementSummary(all);
+    const settlementSummary = await core.txService.getPendingSettlementSummary(all, {
+      currentMonth,
+      includedAccountIds,
+    });
 
     set({
       transactions: all,
@@ -114,16 +122,17 @@ export const useLedgerStore = create<LedgerState>((set, get) => ({
     const all = await core.txService.listTransactions();
     const monthTxs = all.filter((tx) => typeof tx.date === 'string' && tx.date.startsWith(month));
     const accounts = useAccountStore.getState().accounts;
-    const includedAccountIds = accounts.length > 0
-      ? new Set(accounts.filter((a) => !a.isArchived && a.includeInNetWorth !== false).map((a) => a.id))
-      : undefined;
+    const includedAccountIds =
+      accounts.length > 0 ? getIncludedNetWorthAccountIds(accounts) : undefined;
     const isAmortizationEnabled = usePreferenceStore.getState().isAmortizationEnabled;
     const summary = computeMonthSummary(monthTxs, all, {
       includedAccountIds,
       currentMonth: month,
       isAmortizationEnabled,
     });
-    const settlementSummary = await core.txService.getPendingSettlementSummary(all);
+    const settlementSummary = await core.txService.getPendingSettlementSummary(all, {
+      includedAccountIds,
+    });
 
     set({
       currentMonth: month,
