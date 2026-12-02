@@ -1,4 +1,4 @@
-import type { DataAdapter, StoredEntity } from '../../types/adapter';
+import type { DataAdapter, StoredEntity, TransactionAdapter } from '../../types/adapter';
 
 export class MemoryAdapter implements DataAdapter {
   readonly id = 'memory';
@@ -52,43 +52,67 @@ export class MemoryAdapter implements DataAdapter {
     const storeNames = Object.keys(entries);
     if (storeNames.length === 0) return;
 
-    await this.runInTransaction(storeNames, async () => {
+    await this.runInTransaction(storeNames, async (tx) => {
       for (const storeName of storeNames) {
-        await this.clearStore(storeName);
+        await tx.clearStore(storeName);
         for (const item of entries[storeName]) {
-          await this.put(storeName, item);
+          await tx.put(storeName, item);
         }
       }
     });
   }
 
-  async runInTransaction<T>(stores: string[], fn: () => Promise<T>): Promise<T> {
+  async runInTransaction<T>(
+    stores: string[],
+    fn: (tx: TransactionAdapter) => Promise<T>
+  ): Promise<T> {
     const execute = async (): Promise<T> => {
-      const backups = new Map<string, Map<string, StoredEntity>>();
+      const allowedStores = new Set(stores);
+      const staged = new Map<string, Map<string, StoredEntity>>();
       for (const store of stores) {
+        const cloneMap = new Map<string, StoredEntity>();
         const existing = this.collections.get(store);
         if (existing) {
-          const cloneMap = new Map<string, StoredEntity>();
           for (const [k, v] of existing.entries()) {
             cloneMap.set(k, structuredClone(v));
           }
-          backups.set(store, cloneMap);
         }
+        staged.set(store, cloneMap);
       }
 
-      try {
-        return await fn();
-      } catch (err) {
-        for (const store of stores) {
-          const backup = backups.get(store);
-          if (backup) {
-            this.collections.set(store, backup);
-          } else {
-            this.collections.delete(store);
-          }
+      const resolveStaged = (store: string): Map<string, StoredEntity> => {
+        if (!allowedStores.has(store)) {
+          throw new Error(`Store ${store} is not included in active transaction.`);
         }
-        throw err;
+        return staged.get(store)!;
+      };
+
+      const txAdapter: TransactionAdapter = {
+        get: async <E extends StoredEntity>(store: string, id: string) => {
+          const item = resolveStaged(store).get(id);
+          return item ? (structuredClone(item) as E) : null;
+        },
+        getAll: async <E extends StoredEntity>(store: string) => {
+          return Array.from(resolveStaged(store).values()).map(
+            (item) => structuredClone(item) as E
+          );
+        },
+        put: async <E extends StoredEntity>(store: string, entity: E) => {
+          resolveStaged(store).set(entity.id, structuredClone(entity));
+        },
+        remove: async (store: string, id: string) => {
+          resolveStaged(store).delete(id);
+        },
+        clearStore: async (store: string) => {
+          resolveStaged(store).clear();
+        },
+      };
+
+      const result = await fn(txAdapter);
+      for (const [store, col] of staged.entries()) {
+        this.collections.set(store, col);
       }
+      return result;
     };
 
     const nextRun = this.txQueue.then(execute, execute);

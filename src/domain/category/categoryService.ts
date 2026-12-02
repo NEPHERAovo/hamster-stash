@@ -93,8 +93,10 @@ export class CategoryService {
   async removeCategory(id: string): Promise<{ archived: boolean }> {
     return this.catRepo.runInTransaction(
       [STORES.CATEGORIES, STORES.TRANSACTIONS],
-      async () => {
-        const all = await this.catRepo.findAll();
+      async (tx) => {
+        const catRepo = this.catRepo.withTransaction(tx);
+        const txRepo = this.txRepo.withTransaction(tx);
+        const all = await catRepo.findAll();
         const target = all.find((c) => c.id === id);
         if (!target) {
           throw new Error('分类不存在');
@@ -107,24 +109,25 @@ export class CategoryService {
           throw new Error('至少需保留一个可用分类');
         }
 
-        const txs = await this.txRepo.findAll();
+        const txs = await txRepo.findAll();
         const hasLinkedTransactions = txs.some((t) => t.categoryId === id);
 
         if (hasLinkedTransactions) {
-          await this.catRepo.update(id, { isArchived: true });
+          await catRepo.update(id, { isArchived: true });
           return { archived: true };
         }
 
-        await this.catRepo.delete(id);
+        await catRepo.delete(id);
         return { archived: false };
       }
     );
   }
 
   async reorderCategories(orderedIds: string[]): Promise<Category[]> {
-    await this.catRepo.runInTransaction([STORES.CATEGORIES], async () => {
+    await this.catRepo.runInTransaction([STORES.CATEGORIES], async (tx) => {
+      const catRepo = this.catRepo.withTransaction(tx);
       for (let index = 0; index < orderedIds.length; index++) {
-        await this.catRepo.update(orderedIds[index], { sortOrder: index + 1 });
+        await catRepo.update(orderedIds[index], { sortOrder: index + 1 });
       }
     });
     return this.listCategories();

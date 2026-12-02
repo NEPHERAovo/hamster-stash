@@ -34,19 +34,25 @@ export interface ExportOptions {
   includeTombstones?: boolean;
 }
 
-export interface DataAdapter {
-  readonly id: string;
-  initialize(): Promise<void>;
-  destroy(): Promise<void>;
-
+export interface TransactionAdapter {
   get<T extends StoredEntity>(store: string, id: string): Promise<T | null>;
   getAll<T extends StoredEntity>(store: string): Promise<T[]>;
   put<T extends StoredEntity>(store: string, entity: T): Promise<void>;
   remove(store: string, id: string): Promise<void>;
   clearStore(store: string): Promise<void>;
+}
+
+export interface DataAdapter extends TransactionAdapter {
+  readonly id: string;
+  initialize(): Promise<void>;
+  destroy(): Promise<void>;
+
   clearAll(): Promise<void>;
   replaceAll(entries: Record<string, StoredEntity[]>): Promise<void>;
-  runInTransaction<T>(stores: string[], fn: () => Promise<T>): Promise<T>;
+  runInTransaction<T>(
+    stores: string[],
+    fn: (tx: TransactionAdapter) => Promise<T>
+  ): Promise<T>;
 }
 
 export type AdapterResolver = DataAdapter | (() => DataAdapter);

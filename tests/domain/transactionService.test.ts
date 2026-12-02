@@ -374,6 +374,46 @@ describe('TransactionService & Core Bookkeeping Logic', () => {
         txService.updateTransaction(valid.id, { categoryId: 'cat_salary' })
       ).rejects.toThrow('分类类型与交易收支类型不匹配');
     });
+
+    it('falls back to another existing income category during settleReimbursement when cat_other_in is absent', async () => {
+      const reimbExpense = await txService.recordTransaction({
+        type: 'expense',
+        amount: 4500,
+        accountId: 'acct_wechat',
+        categoryId: 'cat_food',
+        date: '2026-10-12',
+        isReimbursable: true,
+      });
+
+      const settledIncome = await txService.settleReimbursement(reimbExpense.id, 'acct_bank', '2026-10-15');
+      expect(settledIncome.type).toBe('income');
+      expect(settledIncome.categoryId).toBe('cat_salary');
+      expect(settledIncome.offsetTransactionId).toBe(reimbExpense.id);
+    });
+
+    it('rejects importTransactions with mismatched category type atomically without mutating account balances', async () => {
+      await expect(
+        txService.importTransactions([
+          {
+            type: 'expense',
+            amount: 2000,
+            accountId: 'acct_wechat',
+            categoryId: 'cat_food',
+            date: '2026-10-10',
+          },
+          {
+            type: 'expense',
+            amount: 3000,
+            accountId: 'acct_wechat',
+            categoryId: 'cat_salary',
+            date: '2026-10-11',
+          },
+        ])
+      ).rejects.toThrow('分类类型与交易收支类型不匹配');
+
+      expect((await acctRepo.findById('acct_wechat'))?.balance).toBe(100000);
+      expect(await txRepo.findAll()).toHaveLength(0);
+    });
   });
 
   describe('财务结余与汇算规则 (Financial Calculations)', () => {

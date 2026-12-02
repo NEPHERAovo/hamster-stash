@@ -3,6 +3,7 @@ import type {
   DataAdapter,
   QueryOptions,
   StoredEntity,
+  TransactionAdapter,
 } from '../../types/adapter';
 
 export interface RepositoryConfig {
@@ -28,6 +29,7 @@ export class BaseRepository<T extends StoredEntity> {
   protected readonly defaultOrderBy?: string;
   protected readonly defaultOrderDirection: 'asc' | 'desc';
   protected readonly idPrefix: string;
+  protected scopedAdapter?: TransactionAdapter;
 
   constructor(
     adapterResolver: AdapterResolver,
@@ -53,8 +55,18 @@ export class BaseRepository<T extends StoredEntity> {
     return resolved;
   }
 
+  protected get crudAdapter(): TransactionAdapter {
+    return this.scopedAdapter ?? this.adapter;
+  }
+
+  withTransaction(tx: TransactionAdapter): this {
+    const scoped = Object.create(this) as this;
+    scoped.scopedAdapter = tx;
+    return scoped;
+  }
+
   async findById(id: string): Promise<T | null> {
-    const item = await this.adapter.get<T>(this.storeName, id);
+    const item = await this.crudAdapter.get<T>(this.storeName, id);
     if (!item || (this.useTombstone && item.deletedAt)) {
       return null;
     }
@@ -62,11 +74,11 @@ export class BaseRepository<T extends StoredEntity> {
   }
 
   async getRawById(id: string): Promise<T | null> {
-    return this.adapter.get<T>(this.storeName, id);
+    return this.crudAdapter.get<T>(this.storeName, id);
   }
 
   async findAllRaw(): Promise<T[]> {
-    return this.adapter.getAll<T>(this.storeName);
+    return this.crudAdapter.getAll<T>(this.storeName);
   }
 
   async findAll(options?: QueryOptions): Promise<T[]> {
@@ -119,7 +131,7 @@ export class BaseRepository<T extends StoredEntity> {
   }
 
   protected async fetchAllForQuery(): Promise<T[]> {
-    return this.adapter.getAll<T>(this.storeName);
+    return this.crudAdapter.getAll<T>(this.storeName);
   }
 
   async create(data: CreateEntityInput<T>): Promise<T> {
@@ -138,12 +150,12 @@ export class BaseRepository<T extends StoredEntity> {
     } as unknown as T;
     delete entity.deletedAt;
 
-    await this.adapter.put(this.storeName, entity);
+    await this.crudAdapter.put(this.storeName, entity);
     return entity;
   }
 
   async update(id: string, data: Partial<Omit<T, 'id'>>): Promise<T> {
-    const item = await this.adapter.get<T>(this.storeName, id);
+    const item = await this.crudAdapter.get<T>(this.storeName, id);
     if (!item || (this.useTombstone && item.deletedAt)) {
       throw new Error(`Item ${id} not found in store ${this.storeName}`);
     }
@@ -161,7 +173,7 @@ export class BaseRepository<T extends StoredEntity> {
       }
     }
 
-    await this.adapter.put(this.storeName, updated);
+    await this.crudAdapter.put(this.storeName, updated);
     return updated;
   }
 
@@ -172,7 +184,7 @@ export class BaseRepository<T extends StoredEntity> {
       updatedAt?: string;
     }
   ): Promise<T> {
-    const existing = await this.adapter.get<T>(this.storeName, id);
+    const existing = await this.crudAdapter.get<T>(this.storeName, id);
     if (existing && (!this.useTombstone || !existing.deletedAt)) {
       return this.update(id, data as Partial<Omit<T, 'id'>>);
     }
@@ -184,20 +196,26 @@ export class BaseRepository<T extends StoredEntity> {
 
   async delete(id: string): Promise<void> {
     if (!this.useTombstone) {
-      await this.adapter.remove(this.storeName, id);
+      await this.crudAdapter.remove(this.storeName, id);
       return;
     }
-    const existing = await this.adapter.get<T>(this.storeName, id);
+    const existing = await this.crudAdapter.get<T>(this.storeName, id);
     if (!existing || existing.deletedAt) return;
     const now = new Date().toISOString();
-    await this.adapter.put(this.storeName, {
+    await this.crudAdapter.put(this.storeName, {
       ...existing,
       deletedAt: now,
       updatedAt: now,
     });
   }
 
-  async runInTransaction<R>(stores: string[], fn: () => Promise<R>): Promise<R> {
+  async runInTransaction<R>(
+    stores: string[],
+    fn: (tx: TransactionAdapter) => Promise<R>
+  ): Promise<R> {
+    if (this.scopedAdapter) {
+      throw new Error('Nested runInTransaction is not supported.');
+    }
     return this.adapter.runInTransaction(stores, fn);
   }
 }

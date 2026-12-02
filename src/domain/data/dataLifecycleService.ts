@@ -12,6 +12,7 @@ import type {
   ExportData,
   ExportOptions,
   StoredEntity,
+  TransactionAdapter,
 } from '../../types/adapter';
 import type { Account } from '../../types/account';
 import type { Category } from '../../types/category';
@@ -149,11 +150,12 @@ export class DataLifecycleService {
   }
 
   private async reconcileEntityStore(
+    tx: TransactionAdapter,
     storeName: string,
     targetList: StoredEntity[],
     ignoredIds?: Set<string>
   ): Promise<{ writtenCount: number; removedCount: number }> {
-    const currentList = await this.adapter.getAll<StoredEntity>(storeName);
+    const currentList = await tx.getAll<StoredEntity>(storeName);
     const currentMap = new Map(currentList.map((item) => [item.id, item]));
     const targetIds = new Set<string>();
     let writtenCount = 0;
@@ -164,7 +166,7 @@ export class DataLifecycleService {
       targetIds.add(target.id);
       const existing = currentMap.get(target.id);
       if (!existing || !areValuesCanonicallyEqual(existing, target)) {
-        await this.adapter.put(storeName, target);
+        await tx.put(storeName, target);
         writtenCount++;
       }
     }
@@ -172,7 +174,7 @@ export class DataLifecycleService {
     for (const existingId of currentMap.keys()) {
       if (ignoredIds?.has(existingId)) continue;
       if (!targetIds.has(existingId)) {
-        await this.adapter.remove(storeName, existingId);
+        await tx.remove(storeName, existingId);
         removedCount++;
       }
     }
@@ -211,24 +213,28 @@ export class DataLifecycleService {
       STORES.SETTINGS,
     ];
 
-    await this.adapter.runInTransaction(targetStores, async () => {
+    await this.adapter.runInTransaction(targetStores, async (tx) => {
       await this.reconcileEntityStore(
+        tx,
         STORES.TRANSACTIONS,
         normalized.transactions as StoredEntity[]
       );
       await this.reconcileEntityStore(
+        tx,
         STORES.ACCOUNTS,
         normalized.accounts as StoredEntity[]
       );
       await this.reconcileEntityStore(
+        tx,
         STORES.CATEGORIES,
         normalized.categories as StoredEntity[]
       );
       await this.reconcileEntityStore(
+        tx,
         STORES.PLUGIN_DATA,
         (normalized.plugins?.data as StoredEntity[]) || []
       );
-      await this.adapter.remove(STORES.SETTINGS, 'webdav_sync_base');
+      await tx.remove(STORES.SETTINGS, 'webdav_sync_base');
     });
 
     return true;
@@ -255,30 +261,36 @@ export class DataLifecycleService {
     let writtenCount = 0;
     let removedCount = 0;
 
-    await this.adapter.runInTransaction(syncStores, async () => {
+    await this.adapter.runInTransaction(syncStores, async (tx) => {
       const results = [
         await this.reconcileEntityStore(
+          tx,
           STORES.TRANSACTIONS,
           (data.transactions || []) as StoredEntity[]
         ),
         await this.reconcileEntityStore(
+          tx,
           STORES.ACCOUNTS,
           (data.accounts || []) as StoredEntity[]
         ),
         await this.reconcileEntityStore(
+          tx,
           STORES.CATEGORIES,
           (data.categories || []) as StoredEntity[]
         ),
         await this.reconcileEntityStore(
+          tx,
           STORES.SETTINGS,
           toSettingsEntities(data.settings, now),
           preserveSettingKeys
         ),
         await this.reconcileEntityStore(
+          tx,
           STORES.PLUGIN_DATA,
           (data.plugins?.data as StoredEntity[]) || []
         ),
         await this.reconcileEntityStore(
+          tx,
           STORES.PLUGIN_SETTINGS,
           toSettingsEntities(data.plugins?.settings, now)
         ),

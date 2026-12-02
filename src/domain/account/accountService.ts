@@ -90,12 +90,14 @@ export class AccountService {
 
     return this.acctRepo.runInTransaction(
       [STORES.ACCOUNTS, STORES.TRANSACTIONS],
-      async () => {
-        const all = await this.acctRepo.findAll();
+      async (tx) => {
+        const acctRepo = this.acctRepo.withTransaction(tx);
+        const txRepo = this.txRepo?.withTransaction(tx);
+        const all = await acctRepo.findAll();
         const sortOrder =
           all.length > 0 ? Math.max(...all.map((a) => a.sortOrder)) + 1 : 1;
 
-        const created = await this.acctRepo.create({
+        const created = await acctRepo.create({
           name: input.name.trim(),
           note: input.note?.trim() || undefined,
           type: input.type,
@@ -115,9 +117,9 @@ export class AccountService {
           sortOrder,
         });
 
-        if (this.txRepo && input.initialBalance && input.initialBalance !== 0) {
+        if (txRepo && input.initialBalance && input.initialBalance !== 0) {
           const today = todayDate();
-          await this.txRepo.create({
+          await txRepo.create({
             type: 'reconcile',
             amount: Math.abs(input.initialBalance),
             reconcileDiff: input.initialBalance,
@@ -231,24 +233,35 @@ export class AccountService {
   async deleteAccount(id: string, force: boolean = false): Promise<void> {
     return this.acctRepo.runInTransaction(
       [STORES.ACCOUNTS, STORES.TRANSACTIONS],
-      async () => {
-        const all = await this.acctRepo.findAll();
+      async (tx) => {
+        const acctRepo = this.acctRepo.withTransaction(tx);
+        const txRepo = this.txRepo?.withTransaction(tx);
+        const all = await acctRepo.findAll();
         if (all.length <= 1) {
           throw new Error('系统至少需保留一个资金账户');
         }
 
-        if (this.txRepo) {
-          const txs = await this.txRepo.findByAccount(id);
+        if (txRepo) {
+          const txs = await txRepo.findByAccount(id);
           if (txs.length > 0) {
             if (!force) {
               throw new Error(`该账户下已有 ${txs.length} 条交易流水`);
             }
-            for (const tx of txs) {
-              await this.txRepo.delete(tx.id);
+            for (const item of txs) {
+              await txRepo.delete(item.id);
             }
           }
         }
-        await this.acctRepo.delete(id);
+        for (const acct of all) {
+          if (acct.id !== id && acct.repaymentAccountId === id) {
+            await acctRepo.update(acct.id, {
+              repaymentAccountId: undefined,
+              autoRepay: false,
+              autoRepayEnabledAt: undefined,
+            });
+          }
+        }
+        await acctRepo.delete(id);
       }
     );
   }

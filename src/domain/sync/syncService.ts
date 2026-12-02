@@ -1,6 +1,7 @@
 import type { AttachmentRecord, AttachmentStore } from '../../core/attachments/attachmentStore';
 import type { SettingsService } from '../settings/settingsService';
 import type { DataLifecycleService } from '../data/dataLifecycleService';
+import { normalizeDataIds } from '../data/idNormalizer';
 import { webdavClient, type WebDavConfig } from './webdavClient';
 import {
   createSyncEncryptionMeta,
@@ -477,7 +478,8 @@ export class SyncService {
       throw new Error('未找到对应的同步前快照');
     }
 
-    await this.dataLifecycleService.applySyncChanges(sanitizeSyncPayload(target.snapshot), {
+    const { data: normalizedSnapshot } = normalizeDataIds(sanitizeSyncPayload(target.snapshot));
+    await this.dataLifecycleService.applySyncChanges(normalizedSnapshot, {
       preserveSettingKeys: LOCAL_ONLY_SETTING_KEYS,
     });
     this.deps.onDataImported?.();
@@ -921,10 +923,13 @@ export class SyncService {
     );
 
     const mergeResult = resolveSyncPlan(plan, resolutions, { retainTombstones: true, nowIso: now });
-    const cleanMerged = sanitizeSyncPayload(mergeResult.merged);
+    const normalizedMerged = normalizeDataIds(sanitizeSyncPayload(mergeResult.merged));
+    const cleanMerged = normalizedMerged.data;
     const mergedSerialized = serializeExportDataToShards(cleanMerged);
+    const effectiveChangedLocal = mergeResult.changedLocal || normalizedMerged.changed;
+    const effectiveChangedRemote = mergeResult.changedRemote || normalizedMerged.changed;
 
-    if (mergeResult.changedLocal) {
+    if (effectiveChangedLocal) {
       await this.savePreSyncRollbackSnapshot(plan.localSnapshot, now);
       await this.dataLifecycleService.applySyncChanges(cleanMerged, {
         preserveSettingKeys: LOCAL_ONLY_SETTING_KEYS,
@@ -932,7 +937,7 @@ export class SyncService {
       this.deps.onDataImported?.();
     }
 
-    if (mergeResult.changedRemote || encCtx.modeChanged) {
+    if (effectiveChangedRemote || encCtx.modeChanged) {
       await this.uploadChangedShards(
         config,
         mergedSerialized,

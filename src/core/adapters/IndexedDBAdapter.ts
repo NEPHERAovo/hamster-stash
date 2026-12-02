@@ -1,6 +1,6 @@
 import { openDB, type IDBPDatabase, type IDBPTransaction } from 'idb';
 import { DB_VERSION, STORES, getActiveDbName } from '../db/schema';
-import type { DataAdapter, StoredEntity } from '../../types/adapter';
+import type { DataAdapter, StoredEntity, TransactionAdapter } from '../../types/adapter';
 
 type ReadWriteTx = IDBPTransaction<unknown, string[], 'readwrite'>;
 
@@ -10,8 +10,6 @@ export class IndexedDBAdapter implements DataAdapter {
   private dbName: string;
   private initPromise: Promise<void> | null = null;
   private txQueue: Promise<void> = Promise.resolve();
-  private activeTx: ReadWriteTx | null = null;
-  private activeTxStores = new Set<string>();
 
   constructor(dbName?: string) {
     this.dbName = dbName || getActiveDbName();
@@ -83,57 +81,28 @@ export class IndexedDBAdapter implements DataAdapter {
     return this.db;
   }
 
-  private getActiveObjectStore(store: string) {
-    if (!this.activeTx || !this.activeTxStores.has(store)) return null;
-    return this.activeTx.objectStore(store);
-  }
-
   async get<T extends StoredEntity>(store: string, id: string): Promise<T | null> {
-    const activeStore = this.getActiveObjectStore(store);
-    if (activeStore) {
-      const item = await activeStore.get(id);
-      return (item as T) ?? null;
-    }
     const db = this.getDB();
     const item = await db.get(store, id);
     return (item as T) ?? null;
   }
 
   async getAll<T extends StoredEntity>(store: string): Promise<T[]> {
-    const activeStore = this.getActiveObjectStore(store);
-    if (activeStore) {
-      return (await activeStore.getAll()) as T[];
-    }
     const db = this.getDB();
     return (await db.getAll(store)) as T[];
   }
 
   async put<T extends StoredEntity>(store: string, entity: T): Promise<void> {
-    const activeStore = this.getActiveObjectStore(store);
-    if (activeStore) {
-      await activeStore.put(entity);
-      return;
-    }
     const db = this.getDB();
     await db.put(store, entity);
   }
 
   async remove(store: string, id: string): Promise<void> {
-    const activeStore = this.getActiveObjectStore(store);
-    if (activeStore) {
-      await activeStore.delete(id);
-      return;
-    }
     const db = this.getDB();
     await db.delete(store, id);
   }
 
   async clearStore(store: string): Promise<void> {
-    const activeStore = this.getActiveObjectStore(store);
-    if (activeStore) {
-      await activeStore.clear();
-      return;
-    }
     const db = this.getDB();
     await db.clear(store);
   }
@@ -152,38 +121,60 @@ export class IndexedDBAdapter implements DataAdapter {
     const storeNames = Object.keys(entries);
     if (storeNames.length === 0) return;
 
-    await this.runInTransaction(storeNames, async () => {
+    await this.runInTransaction(storeNames, async (tx) => {
       for (const storeName of storeNames) {
-        await this.clearStore(storeName);
+        await tx.clearStore(storeName);
         for (const item of entries[storeName]) {
-          await this.put(storeName, item);
+          await tx.put(storeName, item);
         }
       }
     });
   }
 
-  async runInTransaction<T>(stores: string[], fn: () => Promise<T>): Promise<T> {
+  async runInTransaction<T>(
+    stores: string[],
+    fn: (tx: TransactionAdapter) => Promise<T>
+  ): Promise<T> {
     const execute = async (): Promise<T> => {
       const db = this.getDB();
-      const tx = db.transaction(stores, 'readwrite') as unknown as ReadWriteTx;
-      this.activeTx = tx;
-      this.activeTxStores = new Set(stores);
+      const idbTx = db.transaction(stores, 'readwrite') as unknown as ReadWriteTx;
+      const allowedStores = new Set(stores);
+      const resolveStore = (store: string) => {
+        if (!allowedStores.has(store)) {
+          throw new Error(`Store ${store} is not included in active transaction.`);
+        }
+        return idbTx.objectStore(store);
+      };
+      const txAdapter: TransactionAdapter = {
+        get: async <E extends StoredEntity>(store: string, id: string) => {
+          const item = await resolveStore(store).get(id);
+          return (item as E) ?? null;
+        },
+        getAll: async <E extends StoredEntity>(store: string) => {
+          return (await resolveStore(store).getAll()) as E[];
+        },
+        put: async <E extends StoredEntity>(store: string, entity: E) => {
+          await resolveStore(store).put(entity);
+        },
+        remove: async (store: string, id: string) => {
+          await resolveStore(store).delete(id);
+        },
+        clearStore: async (store: string) => {
+          await resolveStore(store).clear();
+        },
+      };
+
       try {
-        const result = await fn();
-        this.activeTx = null;
-        this.activeTxStores.clear();
-        await tx.done;
+        const result = await fn(txAdapter);
+        await idbTx.done;
         return result;
       } catch (err) {
         try {
-          tx.abort();
+          idbTx.abort();
         } catch {
           void 0;
         }
         throw err;
-      } finally {
-        this.activeTx = null;
-        this.activeTxStores.clear();
       }
     };
 

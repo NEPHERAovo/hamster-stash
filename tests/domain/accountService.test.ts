@@ -260,4 +260,28 @@ describe('AccountService', () => {
     expect(txs2[0].categoryId).toBe('cat_reconcile');
     expect(txs2[0].note).toBe('初始欠款');
   });
+
+  it('clears repaymentAccountId and disables autoRepay on credit cards when their repayment account is deleted', async () => {
+    const debit = await acctService.createAccount({
+      name: '还款储蓄卡',
+      type: 'savings',
+      initialBalance: 100000,
+    });
+    const credit = await acctService.createAccount({
+      name: '自动还款信用卡',
+      type: 'credit',
+      initialBalance: -20000,
+      billingDay: 5,
+      repaymentDay: 20,
+      repaymentAccountId: debit.id,
+      autoRepay: true,
+    });
+
+    await acctService.deleteAccount(debit.id, true);
+
+    const updatedCredit = await acctRepo.findById(credit.id);
+    expect(updatedCredit?.repaymentAccountId).toBeUndefined();
+    expect(updatedCredit?.autoRepay).toBe(false);
+    expect(updatedCredit?.autoRepayEnabledAt).toBeUndefined();
+  });
 });

@@ -36,10 +36,12 @@ export class CreditAutoRepayService {
   }
 
   private async executeAutoRepay(asOfDate: string): Promise<AutoRepayRunResult> {
-    return this.txRepo.runInTransaction([STORES.ACCOUNTS, STORES.TRANSACTIONS], async () => {
-      const accounts = await this.acctRepo.findAll();
-      const rawTxs = await this.txRepo.findAllRaw();
-      const activeTxs = await this.txRepo.findAll();
+    return this.txRepo.runInTransaction([STORES.ACCOUNTS, STORES.TRANSACTIONS], async (tx) => {
+      const acctRepo = this.acctRepo.withTransaction(tx);
+      const txRepo = this.txRepo.withTransaction(tx);
+      const accounts = await acctRepo.findAll();
+      const rawTxs = await txRepo.findAllRaw();
+      const activeTxs = await txRepo.findAll();
       const acctMap = new Map(accounts.map((a) => [a.id, a]));
       const createdTransactions: Transaction[] = [];
 
@@ -90,10 +92,10 @@ export class CreditAutoRepayService {
             continue;
           }
 
-          await this.acctRepo.adjustBalance(repayAcct.id, -repayAmount);
-          await this.acctRepo.adjustBalance(acct.id, repayAmount);
+          await acctRepo.adjustBalance(repayAcct.id, -repayAmount);
+          await acctRepo.adjustBalance(acct.id, repayAmount);
 
-          const tx = await this.txRepo.create({
+          const createdTx = await txRepo.create({
             id: buildAutoRepayTransactionId(acct.id, repayDate),
             type: 'transfer',
             amount: repayAmount,
@@ -109,11 +111,11 @@ export class CreditAutoRepayService {
             },
           });
 
-          rawTxs.push(tx);
-          activeTxs.push(tx);
-          acctTxs.push(tx);
+          rawTxs.push(createdTx);
+          activeTxs.push(createdTx);
+          acctTxs.push(createdTx);
           runningCreditBalance += repayAmount;
-          createdTransactions.push(tx);
+          createdTransactions.push(createdTx);
         }
       }
 

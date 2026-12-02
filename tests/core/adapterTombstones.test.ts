@@ -95,8 +95,13 @@ describe('Repository soft-delete tombstones and adapter transactions', () => {
     });
 
     await expect(
-      adapter.runInTransaction([STORES.ACCOUNTS, STORES.TRANSACTIONS], async () => {
-        await acctRepo.adjustBalance('acct_tx_1', -2500);
+      adapter.runInTransaction([STORES.ACCOUNTS, STORES.TRANSACTIONS], async (tx) => {
+        const scopedAcctRepo = acctRepo.withTransaction(tx);
+        await scopedAcctRepo.adjustBalance('acct_tx_1', -2500);
+        expect((await acctRepo.findById('acct_tx_1'))?.balance).toBe(10000);
+        await expect(tx.get(STORES.SETTINGS, 'sample_setting')).rejects.toThrow(
+          'Store settings is not included in active transaction.'
+        );
         throw new Error('simulated failure');
       })
     ).rejects.toThrow('simulated failure');
