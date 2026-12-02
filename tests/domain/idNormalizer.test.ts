@@ -100,6 +100,7 @@ describe('Canonical ID Normalizer', () => {
           categoryId: 'cat_other_in',
           offsetTransactionId: 'id_1732_aa_host',
           date: '2026-11-21',
+          ext: { autoRepayCreditAccountId: 'old_credit' },
           createdAt: '2026-11-21T09:00:00.000Z',
           updatedAt: '2026-11-21T09:00:00.000Z',
         },
@@ -133,6 +134,7 @@ describe('Canonical ID Normalizer', () => {
     expect(aaOffset.accountId).toBe(bank.id);
     expect(aaOffset.toAccountId).toBe(credit.id);
     expect(aaOffset.offsetTransactionId).toBe(aaHost.id);
+    expect(aaOffset.ext?.autoRepayCreditAccountId).toBe(credit.id);
 
     expect(firstPass.data.plugins?.data[0].id).toMatch(/^pd_[0-9a-f]{16}$/);
 

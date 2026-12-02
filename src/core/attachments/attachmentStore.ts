@@ -95,6 +95,24 @@ export class AttachmentStore {
     const repo = await this.getRepo();
     return repo.findAll();
   }
+
+  async deleteAttachment(id: string): Promise<void> {
+    const repo = await this.getRepo();
+    await repo.delete(id);
+  }
+
+  async gcOrphanedAttachments(activeAttachmentIds: Set<string>): Promise<number> {
+    const repo = await this.getRepo();
+    const all = await repo.findAll();
+    let deletedCount = 0;
+    for (const att of all) {
+      if (!activeAttachmentIds.has(att.id)) {
+        await repo.delete(att.id);
+        deletedCount++;
+      }
+    }
+    return deletedCount;
+  }
 }
 
 export const attachmentStore = new AttachmentStore();

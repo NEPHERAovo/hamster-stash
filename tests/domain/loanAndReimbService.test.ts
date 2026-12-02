@@ -207,6 +207,47 @@ describe('Loan Linking & Reimbursement Settlement Business Logic', () => {
 
       const updatedReimb = await txRepo.findById(reimbTx.id);
       expect(updatedReimb?.reimburseStatus).toBe('settled');
+
+      await expect(
+        txService.settleReimbursement(reimbTx.id, 'acct_wechat', '2026-10-11')
+      ).rejects.toThrow('该笔报销已结算');
+
+      await txService.deleteTransaction(incomeTx.id);
+      const revertedReimb = await txRepo.findById(reimbTx.id);
+      expect(revertedReimb?.reimburseStatus).toBe('pending');
+    });
+
+    it('unlinks child repayment relatedLoanId when loan origin is deleted and blocks concurrent double settlement', async () => {
+      const orig = await txService.recordTransaction({
+        type: 'loan',
+        amount: 50000,
+        accountId: 'acct_wechat',
+        categoryId: 'cat_lend_out',
+        date: '2026-10-07',
+        loanDirection: 'lend',
+        loanRole: 'origin',
+      });
+      const repay = await txService.recordTransaction({
+        type: 'loan',
+        amount: 20000,
+        accountId: 'acct_wechat',
+        categoryId: 'cat_loan_repay',
+        date: '2026-10-08',
+        loanDirection: 'lend',
+        loanRole: 'repayment',
+        relatedLoanId: orig.id,
+      });
+
+      const [r1, r2] = await Promise.allSettled([
+        txService.settleLoanOrigin(orig.id, 'acct_wechat', '2026-10-09'),
+        txService.settleLoanOrigin(orig.id, 'acct_wechat', '2026-10-09'),
+      ]);
+      expect([r1.status, r2.status].filter((s) => s === 'fulfilled')).toHaveLength(1);
+      expect([r1.status, r2.status].filter((s) => s === 'rejected')).toHaveLength(1);
+
+      await txService.deleteTransaction(orig.id);
+      const unlinkedChild = await txRepo.findById(repay.id);
+      expect(unlinkedChild?.relatedLoanId).toBeUndefined();
     });
   });
 

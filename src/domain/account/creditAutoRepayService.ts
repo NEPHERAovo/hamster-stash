@@ -3,13 +3,15 @@ import type { TransactionRepository } from '../../core/repositories/TransactionR
 import { STORES } from '../../core/db/schema';
 import { isCreditAccount } from '../../types/account';
 import type { Transaction } from '../../types/transaction';
-import { todayDate } from '../../utils/date';
+import { dayjs, todayDate } from '../../utils/date';
 import {
   buildAutoRepayTransactionId,
   computeAutoRepayDueAmount,
   enumerateDueRepaymentCycles,
   hasAutoRepayRecordForCycle,
 } from '../finance/creditAutoRepay';
+
+const MAX_AUTO_REPAY_LOOKBACK_DAYS = 85;
 
 export interface AutoRepayRunResult {
   createdCount: number;
@@ -62,7 +64,11 @@ export class CreditAutoRepayService {
           continue;
         }
 
-        const enabledFrom = acct.autoRepayEnabledAt || asOfDate;
+        const rawEnabledFrom = acct.autoRepayEnabledAt || asOfDate;
+        const minLookbackDate = dayjs(asOfDate)
+          .subtract(MAX_AUTO_REPAY_LOOKBACK_DAYS, 'day')
+          .format('YYYY-MM-DD');
+        const enabledFrom = rawEnabledFrom < minLookbackDate ? minLookbackDate : rawEnabledFrom;
         const cycles = enumerateDueRepaymentCycles({
           billingDay: acct.billingDay,
           repaymentDay: acct.repaymentDay,

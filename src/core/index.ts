@@ -83,6 +83,22 @@ export class CoreContext {
             });
         };
 
+    const scopedAttachmentStore = customAdapter
+      ? new AttachmentStore(resolveAdapter, () => this.init())
+      : attachmentStore;
+
+    const cleanupOrphanAttachment = async (attachmentId: string): Promise<void> => {
+      try {
+        const remaining = await this.txRepo.findAll();
+        const stillUsed = remaining.some((t) => t.voucher?.attachmentId === attachmentId);
+        if (!stillUsed) {
+          await scopedAttachmentStore.deleteAttachment(attachmentId);
+        }
+      } catch {
+        void 0;
+      }
+    };
+
     this.seedService = new SeedService(resolveAdapter);
     this.catService = new CategoryService(this.catRepo, this.txRepo);
     this.settingsService = new SettingsService(this.settingsRepo);
@@ -91,7 +107,8 @@ export class CoreContext {
       this.txRepo,
       this.acctRepo,
       this.catRepo,
-      runMiddleware
+      runMiddleware,
+      cleanupOrphanAttachment
     );
     this.acctService = new AccountService(this.acctRepo, this.txRepo, runMiddleware);
     this.creditAutoRepayService = new CreditAutoRepayService(this.acctRepo, this.txRepo);
@@ -106,9 +123,6 @@ export class CoreContext {
       onDataImported,
       resetActivePlugins,
     };
-    const scopedAttachmentStore = customAdapter
-      ? new AttachmentStore(resolveAdapter, () => this.init())
-      : attachmentStore;
 
     const syncDeps = {
       ensureReady: () => this.init(),

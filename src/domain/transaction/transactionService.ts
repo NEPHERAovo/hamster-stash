@@ -142,17 +142,20 @@ export class TransactionService {
   private acctRepo: AccountRepository;
   private catRepo: CategoryRepository;
   private runMiddleware?: MiddlewareRunner;
+  private onAttachmentPossiblyOrphaned?: (attachmentId: string) => Promise<void>;
 
   constructor(
     txRepo: TransactionRepository,
     acctRepo: AccountRepository,
     catRepo: CategoryRepository,
-    runMiddleware?: MiddlewareRunner
+    runMiddleware?: MiddlewareRunner,
+    onAttachmentPossiblyOrphaned?: (attachmentId: string) => Promise<void>
   ) {
     this.txRepo = txRepo;
     this.acctRepo = acctRepo;
     this.catRepo = catRepo;
     this.runMiddleware = runMiddleware;
+    this.onAttachmentPossiblyOrphaned = onAttachmentPossiblyOrphaned;
   }
 
   private executeMiddleware<P, R>(
@@ -424,6 +427,9 @@ export class TransactionService {
     if (!orig || !orig.isReimbursable) {
       throw new Error(`报销交易不存在或非待报销交易: ${txId}`);
     }
+    if (orig.reimburseStatus === 'settled') {
+      throw new Error('该笔报销已结算');
+    }
 
     const allCats = await this.catRepo.findAll();
     const incomeCats = allCats.filter((c) => c.type === 'income');
@@ -454,10 +460,20 @@ export class TransactionService {
           [STORES.ACCOUNTS, STORES.CATEGORIES, STORES.TRANSACTIONS],
           async (tx) => {
             const { txRepo } = this.scopedRepos(tx);
-            await txRepo.update(orig.id, {
+            const freshOrig = await txRepo.findById(txId);
+            if (!freshOrig || !freshOrig.isReimbursable) {
+              throw new Error(`报销交易不存在或非待报销交易: ${txId}`);
+            }
+            if (freshOrig.reimburseStatus === 'settled') {
+              throw new Error('该笔报销已结算');
+            }
+            await txRepo.update(freshOrig.id, {
               reimburseStatus: 'settled',
             });
-            return this.executeRecordTransaction(finalInput, tx);
+            return this.executeRecordTransaction(
+              { ...finalInput, amount: freshOrig.amount },
+              tx
+            );
           }
         )
     );
@@ -480,8 +496,7 @@ export class TransactionService {
 
     const today = settleDate || todayDate();
     const categoryId = orig.loanDirection === 'lend' ? 'cat_loan_repay' : 'cat_debt_clear';
-
-    return this.recordTransaction({
+    const repayInput: CreateTransactionInput = {
       type: 'loan',
       amount: remaining,
       accountId: settleAccountId,
@@ -491,7 +506,31 @@ export class TransactionService {
       relatedLoanId: orig.id,
       date: today,
       note: `全额结清: ${orig.note || orig.loanParty || '借贷尾款'}`,
-    });
+    };
+
+    return this.executeMiddleware(
+      'transaction:record',
+      { input: repayInput },
+      async ({ input: finalInput }) =>
+        this.txRepo.runInTransaction(
+          [STORES.ACCOUNTS, STORES.CATEGORIES, STORES.TRANSACTIONS],
+          async (tx) => {
+            const { txRepo } = this.scopedRepos(tx);
+            const freshOrig = await txRepo.findById(originLoanId);
+            if (!freshOrig || freshOrig.type !== 'loan' || freshOrig.loanRole !== 'origin') {
+              throw new Error(`原始借贷记录不存在: ${originLoanId}`);
+            }
+            const freshRemaining = freshOrig.amount - (freshOrig.repaidAmount || 0);
+            if (freshRemaining <= 0) {
+              throw new Error('该笔借贷已完全结清');
+            }
+            return this.executeRecordTransaction(
+              { ...finalInput, amount: freshRemaining },
+              tx
+            );
+          }
+        )
+    );
   }
 
   async getPendingSettlementSummary(
@@ -516,7 +555,7 @@ export class TransactionService {
   }
 
   private async internalDeleteTransaction(id: string, options?: { unlinkOffsets?: boolean }): Promise<void> {
-    return this.txRepo.runInTransaction(
+    const removedAttachmentId = await this.txRepo.runInTransaction(
       [STORES.ACCOUNTS, STORES.TRANSACTIONS],
       async (tx) => {
         const { txRepo } = this.scopedRepos(tx);
@@ -534,10 +573,36 @@ export class TransactionService {
           }
         }
 
+        if (existing.type === 'income' && existing.offsetTransactionId) {
+          const targetExpense = await txRepo.findById(existing.offsetTransactionId);
+          if (targetExpense && targetExpense.isReimbursable && targetExpense.reimburseStatus === 'settled') {
+            const otherOffsets = (await txRepo.findOffsetsByExpenseId(targetExpense.id)).filter(
+              (o) => o.id !== id
+            );
+            if (otherOffsets.length === 0) {
+              await txRepo.update(targetExpense.id, { reimburseStatus: 'pending' });
+            }
+          }
+        }
+
+        if (existing.type === 'loan' && existing.loanRole === 'origin') {
+          const allTxs = await txRepo.findAll();
+          for (const child of allTxs) {
+            if (child.id !== id && child.relatedLoanId === id) {
+              await txRepo.update(child.id, { relatedLoanId: undefined });
+            }
+          }
+        }
+
         await this.applyAccountAndLoanEffects(existing, -1, tx);
         await txRepo.delete(id);
+        return existing.voucher?.attachmentId;
       }
     );
+
+    if (removedAttachmentId && this.onAttachmentPossiblyOrphaned) {
+      await this.onAttachmentPossiblyOrphaned(removedAttachmentId);
+    }
   }
 
   async updateTransaction(id: string, patch: Partial<CreateTransactionInput>): Promise<Transaction> {
@@ -551,7 +616,7 @@ export class TransactionService {
   }
 
   private async internalUpdateTransaction(id: string, patch: Partial<CreateTransactionInput>): Promise<Transaction> {
-    return this.txRepo.runInTransaction(
+    const { updated, orphanedAttachmentId } = await this.txRepo.runInTransaction(
       [STORES.ACCOUNTS, STORES.CATEGORIES, STORES.TRANSACTIONS],
       async (tx) => {
         const { txRepo } = this.scopedRepos(tx);
@@ -582,6 +647,13 @@ export class TransactionService {
         const rawDirection = 'loanDirection' in patch ? patch.loanDirection : oldTx.loanDirection;
         const rawRole = 'loanRole' in patch ? patch.loanRole : oldTx.loanRole;
         const { loanDirection, loanRole } = this.resolveLoanMetadata(nextType, nextCategoryId, rawDirection, rawRole);
+
+        let nextReconcileDiff: number | undefined;
+        if (nextType === 'reconcile') {
+          if (oldTx.reconcileDiff !== undefined) {
+            nextReconcileDiff = oldTx.reconcileDiff < 0 ? -nextAmount : nextAmount;
+          }
+        }
 
         const candidateInput: CreateTransactionInput = {
           type: nextType,
@@ -617,13 +689,42 @@ export class TransactionService {
           }
         }
 
+        if (
+          oldTx.type === 'income' &&
+          oldTx.offsetTransactionId &&
+          (nextType !== 'income' || nextOffsetTxId !== oldTx.offsetTransactionId)
+        ) {
+          const targetExpense = await txRepo.findById(oldTx.offsetTransactionId);
+          if (targetExpense && targetExpense.isReimbursable && targetExpense.reimburseStatus === 'settled') {
+            const otherOffsets = (await txRepo.findOffsetsByExpenseId(targetExpense.id)).filter(
+              (o) => o.id !== id
+            );
+            if (otherOffsets.length === 0) {
+              await txRepo.update(targetExpense.id, { reimburseStatus: 'pending' });
+            }
+          }
+        }
+
+        if (
+          oldTx.type === 'loan' &&
+          oldTx.loanRole === 'origin' &&
+          (nextType !== 'loan' || loanRole !== 'origin')
+        ) {
+          const allTxs = await txRepo.findAll();
+          for (const child of allTxs) {
+            if (child.id !== id && child.relatedLoanId === id) {
+              await txRepo.update(child.id, { relatedLoanId: undefined });
+            }
+          }
+        }
+
         await this.applyAccountAndLoanEffects(
           {
             type: nextType,
             amount: nextAmount,
             accountId: nextAccountId,
             toAccountId: nextToAccountId,
-            reconcileDiff: oldTx.reconcileDiff,
+            reconcileDiff: nextReconcileDiff,
             loanDirection,
             loanRole,
             relatedLoanId: nextRelatedLoanId,
@@ -647,12 +748,13 @@ export class TransactionService {
 
         const reimburseStatus = nextIsReimbursable ? oldTx.reimburseStatus || 'pending' : undefined;
 
-        return txRepo.update(id, {
+        const saved = await txRepo.update(id, {
           type: nextType,
           amount: nextAmount,
           accountId: nextAccountId,
           categoryId: nextCategoryId,
           toAccountId: nextType === 'transfer' ? nextToAccountId : undefined,
+          reconcileDiff: nextReconcileDiff,
           date: nextDate,
           note: nextNote,
           tags: nextTags,
@@ -670,8 +772,21 @@ export class TransactionService {
           ext: nextExt,
           createdAt: patch.createdAt || oldTx.createdAt,
         });
+
+        const oldAttId = oldTx.voucher?.attachmentId;
+        const newAttId = nextVoucher?.attachmentId;
+        return {
+          updated: saved,
+          orphanedAttachmentId: oldAttId && oldAttId !== newAttId ? oldAttId : undefined,
+        };
       }
     );
+
+    if (orphanedAttachmentId && this.onAttachmentPossiblyOrphaned) {
+      await this.onAttachmentPossiblyOrphaned(orphanedAttachmentId);
+    }
+
+    return updated;
   }
 
   async importTransactions(
@@ -728,16 +843,21 @@ export class TransactionService {
 
           if (existing) {
             if (syncAccountBalance) {
-              if (existing.type === 'expense') {
-                await acctRepo.adjustBalance(existing.accountId, existing.amount);
-              } else if (existing.type === 'income') {
-                await acctRepo.adjustBalance(existing.accountId, -existing.amount);
-              }
-              if (r.type === 'expense') {
-                await acctRepo.adjustBalance(r.accountId, -r.amount);
-              } else if (r.type === 'income') {
-                await acctRepo.adjustBalance(r.accountId, r.amount);
-              }
+              await this.applyAccountAndLoanEffects(existing, -1, tx);
+              await this.applyAccountAndLoanEffects(
+                {
+                  type: r.type,
+                  amount: r.amount,
+                  accountId: r.accountId,
+                  toAccountId: existing.toAccountId,
+                  reconcileDiff: existing.reconcileDiff,
+                  loanDirection: existing.loanDirection,
+                  loanRole: existing.loanRole,
+                  relatedLoanId: existing.relatedLoanId,
+                },
+                1,
+                tx
+              );
             }
 
             await txRepo.update(existing.id, {
@@ -757,11 +877,15 @@ export class TransactionService {
           }
 
           if (syncAccountBalance) {
-            if (r.type === 'expense') {
-              await acctRepo.adjustBalance(r.accountId, -r.amount);
-            } else if (r.type === 'income') {
-              await acctRepo.adjustBalance(r.accountId, r.amount);
-            }
+            await this.applyAccountAndLoanEffects(
+              {
+                type: r.type,
+                amount: r.amount,
+                accountId: r.accountId,
+              },
+              1,
+              tx
+            );
           }
 
           await txRepo.create({

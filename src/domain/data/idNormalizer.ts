@@ -209,12 +209,25 @@ export function normalizeDataIds(data: ExportData): { data: ExportData; changed:
     const nextOffsetId = tx.offsetTransactionId ? mapId(txRes.idMap, tx.offsetTransactionId) : undefined;
     const nextRelatedLoanId = tx.relatedLoanId ? mapId(txRes.idMap, tx.relatedLoanId) : undefined;
 
+    let nextExt = tx.ext;
+    if (
+      tx.ext &&
+      typeof tx.ext.autoRepayCreditAccountId === 'string' &&
+      acctRes.idMap.has(tx.ext.autoRepayCreditAccountId)
+    ) {
+      nextExt = {
+        ...tx.ext,
+        autoRepayCreditAccountId: acctRes.idMap.get(tx.ext.autoRepayCreditAccountId)!,
+      };
+    }
+
     if (
       nextAcctId === tx.accountId &&
       nextCatId === tx.categoryId &&
       nextToAcctId === tx.toAccountId &&
       nextOffsetId === tx.offsetTransactionId &&
-      nextRelatedLoanId === tx.relatedLoanId
+      nextRelatedLoanId === tx.relatedLoanId &&
+      nextExt === tx.ext
     ) {
       return tx;
     }
@@ -226,6 +239,7 @@ export function normalizeDataIds(data: ExportData): { data: ExportData; changed:
       ...(tx.toAccountId ? { toAccountId: nextToAcctId } : {}),
       ...(tx.offsetTransactionId ? { offsetTransactionId: nextOffsetId } : {}),
       ...(tx.relatedLoanId ? { relatedLoanId: nextRelatedLoanId } : {}),
+      ...(nextExt !== tx.ext ? { ext: nextExt } : {}),
     };
   });
 

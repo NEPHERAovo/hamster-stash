@@ -163,4 +163,34 @@ describe('Credit Auto-Repay Logic & Service', () => {
     const resAfterDelete = await core.creditAutoRepayService.runAutoRepayIfNeeded('2026-12-12');
     expect(resAfterDelete.createdCount).toBe(0);
   });
+
+  it('bounds auto-repay backfill lookback within tombstone TTL so purged historical cycles never resurrect', async () => {
+    const debit = await core.acctService.createAccount({
+      name: '工资卡',
+      type: 'savings',
+      initialBalance: 500000,
+    });
+    const credit = await core.acctService.createAccount({
+      name: '信用卡',
+      type: 'credit',
+      billingDay: 1,
+      repaymentDay: 10,
+      repaymentAccountId: debit.id,
+      autoRepay: true,
+      autoRepayEnabledAt: '2026-01-01',
+    });
+
+    await core.txService.recordTransaction({
+      type: 'expense',
+      amount: 10000,
+      accountId: credit.id,
+      categoryId: 'cat_food',
+      date: '2026-01-15',
+    });
+
+    const res = await core.creditAutoRepayService.runAutoRepayIfNeeded('2026-12-15');
+    for (const tx of res.createdTransactions) {
+      expect(tx.date >= '2026-09-21').toBe(true);
+    }
+  });
 });
