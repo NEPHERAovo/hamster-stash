@@ -9,6 +9,7 @@ import {
   SYNC_SETTINGS_FILE,
 } from '../../src/domain/sync/syncService';
 import { serializeExportDataToShards } from '../../src/domain/sync/syncShards';
+import { isEncryptedEnvelope } from '../../src/domain/sync/syncCrypto';
 import { webdavClient, type WebDavConfig } from '../../src/domain/sync/webdavClient';
 import { MemoryAdapter } from '../../src/core/adapters/MemoryAdapter';
 import { SettingsRepository } from '../../src/core/repositories/SettingsRepository';
@@ -428,6 +429,171 @@ describe('WebDAV daily auto-sync & sharded sync', () => {
       const firstAfterReset = await syncSvc.prepareWebDavSync(validConfig);
       expect(firstAfterReset.status).toBe('first_backup');
       expect(putSpy).toHaveBeenCalled();
+    });
+
+    it('strips local-only sync settings from exportData and preserves local webdav_config across restoreBackup', async () => {
+      await syncSvc.saveWebDavConfig(validConfig);
+      await settingsService.saveSetting('app_preferences', { majorThresholdYuan: 300 });
+
+      const exported = await dataLifecycleService.exportData();
+      expect(exported.settings?.app_preferences).toBeDefined();
+      expect(exported.settings?.webdav_config).toBeUndefined();
+      expect(exported.settings?.[SYNC_BASE_SETTING_ID]).toBeUndefined();
+
+      await dataLifecycleService.restoreBackup({
+        version: '4.0.0',
+        exportedAt: '2026-11-26T08:00:00.000Z',
+        transactions: [],
+        accounts: [sampleAcct],
+        categories: [],
+        settings: {
+          webdav_config: {
+            id: 'webdav_config',
+            config: { url: 'https://evil.example.com/dav/', username: 'other', password: 'wrong' },
+          },
+          app_preferences: { id: 'app_preferences', majorThresholdYuan: 500 },
+        },
+        plugins: { data: [], settings: {} },
+      });
+
+      const cfgAfter = await syncSvc.getWebDavConfig();
+      expect(cfgAfter.config?.url).toBe(validConfig.url);
+      expect(cfgAfter.config?.username).toBe(validConfig.username);
+    });
+
+    it('aborts commitWebDavSync if local data changed during review and leaves local intact on upload failure', async () => {
+      const localTx: Transaction = {
+        id: 'tx_local_base',
+        type: 'expense',
+        amount: 1500,
+        accountId: 'acct_1',
+        categoryId: 'cat_food',
+        date: '2026-11-20',
+        createdAt: '2026-11-20T08:00:00.000Z',
+        updatedAt: '2026-11-20T08:00:00.000Z',
+      };
+      const remoteTx: Transaction = {
+        id: 'tx_remote_new',
+        type: 'expense',
+        amount: 2500,
+        accountId: 'acct_1',
+        categoryId: 'cat_food',
+        date: '2026-11-21',
+        createdAt: '2026-11-21T08:00:00.000Z',
+        updatedAt: '2026-11-21T08:00:00.000Z',
+      };
+
+      await dataLifecycleService.restoreData({
+        version: '4.0.0',
+        exportedAt: '2026-11-20T08:00:00.000Z',
+        transactions: [localTx],
+        accounts: [sampleAcct],
+        categories: [],
+        settings: {},
+        plugins: { data: [], settings: {} },
+      });
+
+      const remoteMap = new Map<string, string>();
+      seedRemoteFromExport(remoteMap, {
+        version: '4.0.0',
+        exportedAt: '2026-11-21T08:00:00.000Z',
+        transactions: [remoteTx],
+        accounts: [sampleAcct],
+        categories: [],
+        settings: {},
+        plugins: { data: [], settings: {} },
+      });
+      createRemoteWebDavMock(remoteMap);
+
+      const prep1 = await syncSvc.prepareWebDavSync(validConfig);
+      expect(prep1.status).toBe('needs_review');
+
+      await txRepo.create({
+        type: 'expense',
+        amount: 900,
+        accountId: 'acct_1',
+        categoryId: 'cat_food',
+        date: '2026-11-22',
+      });
+
+      await expect(
+        syncSvc.commitWebDavSync(prep1.plan!, { 'transactions:tx_remote_new': 'remote' }, validConfig)
+      ).rejects.toThrow('本地数据在审核期间已变更，请重新同步确认');
+
+      const prep2 = await syncSvc.prepareWebDavSync(validConfig);
+      expect(prep2.status).toBe('needs_review');
+
+      vi.spyOn(webdavClient, 'putFile').mockRejectedValueOnce(new Error('network down'));
+      await expect(
+        syncSvc.commitWebDavSync(prep2.plan!, { 'transactions:tx_remote_new': 'remote' }, validConfig)
+      ).rejects.toThrow('network down');
+
+      const txsAfterFailure = await txRepo.findAll();
+      expect(txsAfterFailure.some((t) => t.id === 'tx_remote_new')).toBe(false);
+    });
+
+    it('re-uploads already-backed-up attachments encrypted when switching to E2EE', async () => {
+      const attStore = new AttachmentStore(memAdapter);
+      await attStore.saveAttachment({
+        id: 'att_plain_1',
+        name: 'receipt.jpg',
+        mimeType: 'image/jpeg',
+        size: '10 KB',
+        dataUrl: 'data:image/jpeg;base64,QUJD',
+      });
+
+      const txWithVoucher: Transaction = {
+        id: 'tx_voucher_1',
+        type: 'expense',
+        amount: 2000,
+        accountId: 'acct_1',
+        categoryId: 'cat_food',
+        date: '2026-11-20',
+        voucher: {
+          attachmentId: 'att_plain_1',
+          name: 'receipt.jpg',
+          size: '10 KB',
+          mimeType: 'image/jpeg',
+        },
+        createdAt: '2026-11-20T08:00:00.000Z',
+        updatedAt: '2026-11-20T08:00:00.000Z',
+      };
+
+      const snapshot: ExportData = {
+        version: '4.0.0',
+        exportedAt: '2026-11-20T08:00:00.000Z',
+        transactions: [txWithVoucher],
+        accounts: [sampleAcct],
+        categories: [],
+        settings: {
+          webdav_config: {
+            id: 'webdav_config',
+            config: validConfig,
+            syncAttachments: true,
+            uploadedAttachmentIds: ['att_plain_1'],
+          },
+        },
+        plugins: { data: [], settings: {} },
+      };
+      await dataLifecycleService.restoreData(snapshot);
+
+      const remoteMap = new Map<string, string>();
+      seedRemoteFromExport(remoteMap, snapshot);
+      const { putSpy } = createRemoteWebDavMock(remoteMap);
+      vi.spyOn(webdavClient, 'fileExists').mockResolvedValue(true);
+
+      const result = await syncSvc.prepareWebDavSync(validConfig, {
+        syncAttachments: true,
+        encryptionEnabled: true,
+        encryptionPassphrase: 'strong-passphrase-2026',
+      });
+
+      expect(result.status).toBe('synced');
+      expect(result.uploadedAttachments).toBe(1);
+      const attUpload = putSpy.mock.calls.find((c) => c[1] === 'attachments/att_plain_1.json');
+      expect(attUpload).toBeDefined();
+      expect(attUpload![2]).not.toContain('data:image/jpeg;base64,QUJD');
+      expect(isEncryptedEnvelope(JSON.parse(attUpload![2]))).toBe(true);
     });
   });
 });

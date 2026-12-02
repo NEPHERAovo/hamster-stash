@@ -32,6 +32,7 @@ export interface ExportData {
 
 export interface ExportOptions {
   includeTombstones?: boolean;
+  includeLocalSettings?: boolean;
 }
 
 export interface TransactionAdapter {

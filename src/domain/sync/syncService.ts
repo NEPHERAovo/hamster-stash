@@ -1,6 +1,9 @@
 import type { AttachmentRecord, AttachmentStore } from '../../core/attachments/attachmentStore';
 import type { SettingsService } from '../settings/settingsService';
-import type { DataLifecycleService } from '../data/dataLifecycleService';
+import {
+  LOCAL_ONLY_SETTING_KEYS,
+  type DataLifecycleService,
+} from '../data/dataLifecycleService';
 import { normalizeDataIds } from '../data/idNormalizer';
 import { webdavClient, type WebDavConfig } from './webdavClient';
 import {
@@ -50,12 +53,6 @@ export const SYNC_BASE_SETTING_ID = 'webdav_sync_base';
 export const SYNC_ROLLBACK_SNAPSHOTS_SETTING_ID = 'webdav_sync_rollback_snapshots';
 export const MAX_ROLLBACK_SNAPSHOTS = 3;
 export const SYNC_DECRYPT_TOOL_FILE = 'decrypt.html';
-
-const LOCAL_ONLY_SETTING_KEYS = new Set<string>([
-  'webdav_config',
-  SYNC_BASE_SETTING_ID,
-  SYNC_ROLLBACK_SNAPSHOTS_SETTING_ID,
-]);
 
 export interface WebDavSettingRecord extends StoredEntity {
   id: 'webdav_config';
@@ -156,16 +153,27 @@ export function sanitizeSyncPayload(data: ExportData): ExportData {
 export class SyncService {
   private deps: SyncServiceDeps;
   private pendingAutoSync: Promise<AutoSyncRunResult> | null = null;
+  private syncLockQueue: Promise<void> = Promise.resolve();
   private pendingReviewPlan: {
     plan: SyncDiffPlan;
     config: WebDavConfig;
     syncAttachments: boolean;
+    preparedLocalHashes?: Record<string, string>;
     remoteShardHashes?: Record<string, string>;
     encryptionEnabled?: boolean;
     encryptionPassphrase?: string;
     remoteEncryptionMeta?: SyncEncryptionMeta;
   } | null = null;
   private autoSyncReviewSuppressedForSession = false;
+
+  private runWithSyncLock<T>(fn: () => Promise<T>): Promise<T> {
+    const next = this.syncLockQueue.then(fn, fn);
+    this.syncLockQueue = next.then(
+      () => undefined,
+      () => undefined
+    );
+    return next;
+  }
 
   constructor(deps: SyncServiceDeps = {}) {
     this.deps = deps;
@@ -471,23 +479,26 @@ export class SyncService {
   async restoreRollbackSnapshot(
     snapshotId: string
   ): Promise<{ restoredAt: string; transactionCount: number }> {
-    await this.ensureReady();
-    const entries = await this.getRollbackSnapshotEntries();
-    const target = entries.find((entry) => entry.id === snapshotId);
-    if (!target) {
-      throw new Error('未找到对应的同步前快照');
-    }
+    return this.runWithSyncLock(async () => {
+      await this.ensureReady();
+      const entries = await this.getRollbackSnapshotEntries();
+      const target = entries.find((entry) => entry.id === snapshotId);
+      if (!target) {
+        throw new Error('未找到对应的同步前快照');
+      }
 
-    const { data: normalizedSnapshot } = normalizeDataIds(sanitizeSyncPayload(target.snapshot));
-    await this.dataLifecycleService.applySyncChanges(normalizedSnapshot, {
-      preserveSettingKeys: LOCAL_ONLY_SETTING_KEYS,
+      const { data: normalizedSnapshot } = normalizeDataIds(sanitizeSyncPayload(target.snapshot));
+      await this.dataLifecycleService.applySyncChanges(normalizedSnapshot, {
+        preserveSettingKeys: LOCAL_ONLY_SETTING_KEYS,
+      });
+      this.pendingReviewPlan = null;
+      this.deps.onDataImported?.();
+
+      return {
+        restoredAt: target.createdAt,
+        transactionCount: target.transactionCount,
+      };
     });
-    this.deps.onDataImported?.();
-
-    return {
-      restoredAt: target.createdAt,
-      transactionCount: target.transactionCount,
-    };
   }
 
   private async getBaseRecord(): Promise<SyncBaseRecord | null> {
@@ -583,7 +594,8 @@ export class SyncService {
     config: WebDavConfig,
     transactions: Transaction[],
     alreadyUploaded: string[],
-    encryptKey: CryptoKey | null
+    encryptKey: CryptoKey | null,
+    forceReupload: boolean = false
   ): Promise<{ uploadedCount: number; nextUploadedIds: string[] }> {
     const uploadedSet = new Set(alreadyUploaded);
     const store = this.deps.attachmentStore;
@@ -598,11 +610,11 @@ export class SyncService {
 
     let uploadedCount = 0;
     for (const attId of referencedIds) {
-      if (uploadedSet.has(attId)) continue;
+      if (!forceReupload && uploadedSet.has(attId)) continue;
       const local = await store.getAttachment(attId);
       if (!local?.dataUrl) continue;
       const remotePath = `attachments/${attId}.json`;
-      if (!(await webdavClient.fileExists(config, remotePath))) {
+      if (forceReupload || !(await webdavClient.fileExists(config, remotePath))) {
         const rawJson = JSON.stringify({
           id: local.id,
           name: local.name,
@@ -629,6 +641,7 @@ export class SyncService {
     uploadedAttachmentIds: string[];
     nowIso: string;
     encryptKey: CryptoKey | null;
+    forceReuploadAttachments?: boolean;
     uploadedDecryptHtml?: boolean;
     baseSnapshot?: { data: ExportData; shardHashes: Record<string, string> };
   }): Promise<number> {
@@ -639,7 +652,8 @@ export class SyncService {
         params.config,
         params.transactions,
         params.uploadedAttachmentIds,
-        params.encryptKey
+        params.encryptKey,
+        Boolean(params.forceReuploadAttachments)
       );
       uploadedCount = res.uploadedCount;
       nextUploadedIds = res.nextUploadedIds;
@@ -746,144 +760,149 @@ export class SyncService {
       encryptionPassphrase?: string;
     }
   ): Promise<WebDavSyncPrepareResult> {
-    await this.ensureReady();
-    const stored = await this.getWebDavConfig();
-    const config = this.resolveValidatedConfig(customConfig || stored.config || undefined);
-    const shouldBackupAttachments = options?.syncAttachments ?? stored.syncAttachments;
-    const encryptionEnabled = options?.encryptionEnabled ?? stored.encryptionEnabled;
-    const encryptionPassphrase = options?.encryptionPassphrase ?? stored.encryptionPassphrase;
+    return this.runWithSyncLock(async () => {
+      await this.ensureReady();
+      const stored = await this.getWebDavConfig();
+      const config = this.resolveValidatedConfig(customConfig || stored.config || undefined);
+      const shouldBackupAttachments = options?.syncAttachments ?? stored.syncAttachments;
+      const encryptionEnabled = options?.encryptionEnabled ?? stored.encryptionEnabled;
+      const encryptionPassphrase = options?.encryptionPassphrase ?? stored.encryptionPassphrase;
 
-    const rawLocalData = await this.dataLifecycleService.exportData({ includeTombstones: true });
-    const localData = sanitizeSyncPayload(rawLocalData);
-    const localSerialized = serializeExportDataToShards(localData);
-    const remoteManifestContent = await webdavClient.fetchFile(config, SYNC_MANIFEST_FILE);
-    const now = new Date().toISOString();
+      const rawLocalData = await this.dataLifecycleService.exportData({ includeTombstones: true });
+      const localData = sanitizeSyncPayload(rawLocalData);
+      const localSerialized = serializeExportDataToShards(localData);
+      const remoteManifestContent = await webdavClient.fetchFile(config, SYNC_MANIFEST_FILE);
+      const now = new Date().toISOString();
 
-    if (!remoteManifestContent) {
-      const encCtx = await this.resolveEncryptionContext(encryptionEnabled, encryptionPassphrase);
-      await this.uploadChangedShards(
-        config,
-        localSerialized,
-        now,
-        undefined,
-        encCtx.encryptKey && encCtx.meta
-          ? { key: encCtx.encryptKey, meta: encCtx.meta, forceAll: true }
-          : undefined
+      if (!remoteManifestContent) {
+        const encCtx = await this.resolveEncryptionContext(encryptionEnabled, encryptionPassphrase);
+        await this.uploadChangedShards(
+          config,
+          localSerialized,
+          now,
+          undefined,
+          encCtx.encryptKey && encCtx.meta
+            ? { key: encCtx.encryptKey, meta: encCtx.meta, forceAll: true }
+            : undefined
+        );
+        const uploadedAttachments = await this.finalizeSyncState({
+          config,
+          transactions: localData.transactions,
+          shouldBackupAttachments,
+          uploadedAttachmentIds: stored.uploadedAttachmentIds,
+          nowIso: now,
+          encryptKey: encCtx.encryptKey,
+          forceReuploadAttachments: encCtx.modeChanged && Boolean(encCtx.encryptKey),
+          uploadedDecryptHtml: stored.uploadedDecryptHtml,
+          baseSnapshot: { data: localData, shardHashes: localSerialized.hashes },
+        });
+        return {
+          status: 'first_backup',
+          uploadedAttachments,
+          message:
+            uploadedAttachments > 0
+              ? `首次备份成功，已上传账本及 ${uploadedAttachments} 个凭证附件`
+              : '首次备份成功，已上传账本数据到云端',
+        };
+      }
+
+      let parsedManifest: unknown;
+      try {
+        parsedManifest = JSON.parse(remoteManifestContent);
+      } catch {
+        throw new Error('云端同步索引文件损坏，请清空云端旧文件后重新同步');
+      }
+      if (!isValidSyncManifest(parsedManifest)) {
+        throw new Error('云端同步数据格式不兼容或已损坏，请清空云端旧文件后重新同步');
+      }
+
+      const encCtx = await this.resolveEncryptionContext(
+        encryptionEnabled,
+        encryptionPassphrase,
+        parsedManifest.encryption
       );
-      const uploadedAttachments = await this.finalizeSyncState({
+
+      const baseRecord = await this.getBaseRecord();
+      const hashesUnchanged =
+        !encCtx.modeChanged &&
+        baseRecord &&
+        areValuesCanonicallyEqual(parsedManifest.files, baseRecord.shardHashes) &&
+        areValuesCanonicallyEqual(localSerialized.hashes, baseRecord.shardHashes);
+
+      if (hashesUnchanged) {
+        const uploadedAttachments = await this.finalizeSyncState({
+          config,
+          transactions: localData.transactions,
+          shouldBackupAttachments,
+          uploadedAttachmentIds: stored.uploadedAttachmentIds,
+          nowIso: now,
+          encryptKey: encCtx.encryptKey,
+          uploadedDecryptHtml: stored.uploadedDecryptHtml,
+        });
+        const attSuffix = uploadedAttachments > 0 ? `，另备份 ${uploadedAttachments} 个凭证附件` : '';
+        return { status: 'up_to_date', uploadedAttachments, message: `同步完成：数据已是最新${attSuffix}` };
+      }
+
+      const remoteData = await this.fetchRemoteExportData(
         config,
-        transactions: localData.transactions,
-        shouldBackupAttachments,
-        uploadedAttachmentIds: stored.uploadedAttachmentIds,
-        nowIso: now,
-        encryptKey: encCtx.encryptKey,
-        uploadedDecryptHtml: stored.uploadedDecryptHtml,
-        baseSnapshot: { data: localData, shardHashes: localSerialized.hashes },
-      });
-      return {
-        status: 'first_backup',
-        uploadedAttachments,
-        message:
-          uploadedAttachments > 0
-            ? `首次备份成功，已上传账本及 ${uploadedAttachments} 个凭证附件`
-            : '首次备份成功，已上传账本数据到云端',
-      };
-    }
+        parsedManifest,
+        baseRecord,
+        encCtx.decryptKey
+      );
+      const plan = buildThreeWaySyncPlan(localData, remoteData, baseRecord?.snapshot ?? null);
 
-    let parsedManifest: unknown;
-    try {
-      parsedManifest = JSON.parse(remoteManifestContent);
-    } catch {
-      throw new Error('云端同步索引文件损坏，请清空云端旧文件后重新同步');
-    }
-    if (!isValidSyncManifest(parsedManifest)) {
-      throw new Error('云端同步数据格式不兼容或已损坏，请清空云端旧文件后重新同步');
-    }
+      if (plan.isStrictlyEqual && !encCtx.modeChanged) {
+        const uploadedAttachments = await this.finalizeSyncState({
+          config,
+          transactions: localData.transactions,
+          shouldBackupAttachments,
+          uploadedAttachmentIds: stored.uploadedAttachmentIds,
+          nowIso: now,
+          encryptKey: encCtx.encryptKey,
+          uploadedDecryptHtml: stored.uploadedDecryptHtml,
+          baseSnapshot: { data: localData, shardHashes: localSerialized.hashes },
+        });
+        const attSuffix = uploadedAttachments > 0 ? `，另备份 ${uploadedAttachments} 个凭证附件` : '';
+        return { status: 'up_to_date', uploadedAttachments, message: `同步完成：数据已是最新${attSuffix}` };
+      }
 
-    const encCtx = await this.resolveEncryptionContext(
-      encryptionEnabled,
-      encryptionPassphrase,
-      parsedManifest.encryption
-    );
+      if (!plan.requiresReview) {
+        const committed = await this.commitWebDavSyncUnlocked(plan, {}, config, {
+          syncAttachments: shouldBackupAttachments,
+          preparedLocalHashes: localSerialized.hashes,
+          remoteShardHashes: parsedManifest.files,
+          encryptionEnabled,
+          encryptionPassphrase,
+          remoteEncryptionMeta: parsedManifest.encryption,
+        });
+        return {
+          status: 'synced',
+          message: committed.message,
+          stats: committed.stats,
+          uploadedAttachments: committed.uploadedAttachments,
+        };
+      }
 
-    const baseRecord = await this.getBaseRecord();
-    const hashesUnchanged =
-      !encCtx.modeChanged &&
-      baseRecord &&
-      areValuesCanonicallyEqual(parsedManifest.files, baseRecord.shardHashes) &&
-      areValuesCanonicallyEqual(localSerialized.hashes, baseRecord.shardHashes);
-
-    if (hashesUnchanged) {
-      const uploadedAttachments = await this.finalizeSyncState({
+      const totalNeedConfirm = plan.incomingItems.length + plan.conflictItems.length;
+      this.pendingReviewPlan = {
+        plan,
         config,
-        transactions: localData.transactions,
-        shouldBackupAttachments,
-        uploadedAttachmentIds: stored.uploadedAttachmentIds,
-        nowIso: now,
-        encryptKey: encCtx.encryptKey,
-        uploadedDecryptHtml: stored.uploadedDecryptHtml,
-      });
-      const attSuffix = uploadedAttachments > 0 ? `，另备份 ${uploadedAttachments} 个凭证附件` : '';
-      return { status: 'up_to_date', uploadedAttachments, message: `同步完成：数据已是最新${attSuffix}` };
-    }
-
-    const remoteData = await this.fetchRemoteExportData(
-      config,
-      parsedManifest,
-      baseRecord,
-      encCtx.decryptKey
-    );
-    const plan = buildThreeWaySyncPlan(localData, remoteData, baseRecord?.snapshot ?? null);
-
-    if (plan.isStrictlyEqual && !encCtx.modeChanged) {
-      const uploadedAttachments = await this.finalizeSyncState({
-        config,
-        transactions: localData.transactions,
-        shouldBackupAttachments,
-        uploadedAttachmentIds: stored.uploadedAttachmentIds,
-        nowIso: now,
-        encryptKey: encCtx.encryptKey,
-        uploadedDecryptHtml: stored.uploadedDecryptHtml,
-        baseSnapshot: { data: localData, shardHashes: localSerialized.hashes },
-      });
-      const attSuffix = uploadedAttachments > 0 ? `，另备份 ${uploadedAttachments} 个凭证附件` : '';
-      return { status: 'up_to_date', uploadedAttachments, message: `同步完成：数据已是最新${attSuffix}` };
-    }
-
-    if (!plan.requiresReview) {
-      const committed = await this.commitWebDavSync(plan, {}, config, {
         syncAttachments: shouldBackupAttachments,
+        preparedLocalHashes: localSerialized.hashes,
         remoteShardHashes: parsedManifest.files,
         encryptionEnabled,
         encryptionPassphrase,
         remoteEncryptionMeta: parsedManifest.encryption,
-      });
-      return {
-        status: 'synced',
-        message: committed.message,
-        stats: committed.stats,
-        uploadedAttachments: committed.uploadedAttachments,
       };
-    }
 
-    const totalNeedConfirm = plan.incomingItems.length + plan.conflictItems.length;
-    this.pendingReviewPlan = {
-      plan,
-      config,
-      syncAttachments: shouldBackupAttachments,
-      remoteShardHashes: parsedManifest.files,
-      encryptionEnabled,
-      encryptionPassphrase,
-      remoteEncryptionMeta: parsedManifest.encryption,
-    };
-
-    return {
-      status: 'needs_review',
-      plan,
-      config,
-      syncAttachments: shouldBackupAttachments,
-      message: `检测到 ${totalNeedConfirm} 项云端下发或差异变更，请确认合并方式`,
-    };
+      return {
+        status: 'needs_review',
+        plan,
+        config,
+        syncAttachments: shouldBackupAttachments,
+        message: `检测到 ${totalNeedConfirm} 项云端下发或差异变更，请确认合并方式`,
+      };
+    });
   }
 
   async commitWebDavSync(
@@ -892,6 +911,25 @@ export class SyncService {
     customConfig?: WebDavConfig,
     options?: {
       syncAttachments?: boolean;
+      preparedLocalHashes?: Record<string, string>;
+      remoteShardHashes?: Record<string, string>;
+      encryptionEnabled?: boolean;
+      encryptionPassphrase?: string;
+      remoteEncryptionMeta?: SyncEncryptionMeta;
+    }
+  ): Promise<WebDavSyncCommitResult> {
+    return this.runWithSyncLock(() =>
+      this.commitWebDavSyncUnlocked(plan, resolutions, customConfig, options)
+    );
+  }
+
+  private async commitWebDavSyncUnlocked(
+    plan: SyncDiffPlan,
+    resolutions: Record<string, SyncResolutionChoice> = {},
+    customConfig?: WebDavConfig,
+    options?: {
+      syncAttachments?: boolean;
+      preparedLocalHashes?: Record<string, string>;
       remoteShardHashes?: Record<string, string>;
       encryptionEnabled?: boolean;
       encryptionPassphrase?: string;
@@ -914,6 +952,22 @@ export class SyncService {
       options?.remoteEncryptionMeta ?? this.pendingReviewPlan?.remoteEncryptionMeta;
     const effectiveRemoteShardHashes =
       options?.remoteShardHashes ?? this.pendingReviewPlan?.remoteShardHashes;
+    const expectedLocalHashes =
+      options?.preparedLocalHashes ?? this.pendingReviewPlan?.preparedLocalHashes;
+
+    if (expectedLocalHashes) {
+      const currentRawLocal = await this.dataLifecycleService.exportData({
+        includeTombstones: true,
+      });
+      const currentLocalHashes = serializeExportDataToShards(
+        sanitizeSyncPayload(currentRawLocal)
+      ).hashes;
+      if (!areValuesCanonicallyEqual(currentLocalHashes, expectedLocalHashes)) {
+        this.pendingReviewPlan = null;
+        throw new Error('本地数据在审核期间已变更，请重新同步确认');
+      }
+    }
+
     const now = new Date().toISOString();
 
     const encCtx = await this.resolveEncryptionContext(
@@ -929,14 +983,6 @@ export class SyncService {
     const effectiveChangedLocal = mergeResult.changedLocal || normalizedMerged.changed;
     const effectiveChangedRemote = mergeResult.changedRemote || normalizedMerged.changed;
 
-    if (effectiveChangedLocal) {
-      await this.savePreSyncRollbackSnapshot(plan.localSnapshot, now);
-      await this.dataLifecycleService.applySyncChanges(cleanMerged, {
-        preserveSettingKeys: LOCAL_ONLY_SETTING_KEYS,
-      });
-      this.deps.onDataImported?.();
-    }
-
     if (effectiveChangedRemote || encCtx.modeChanged) {
       await this.uploadChangedShards(
         config,
@@ -949,6 +995,14 @@ export class SyncService {
       );
     }
 
+    if (effectiveChangedLocal) {
+      await this.savePreSyncRollbackSnapshot(plan.localSnapshot, now);
+      await this.dataLifecycleService.applySyncChanges(cleanMerged, {
+        preserveSettingKeys: LOCAL_ONLY_SETTING_KEYS,
+      });
+      this.deps.onDataImported?.();
+    }
+
     const uploadedAttachments = await this.finalizeSyncState({
       config,
       transactions: cleanMerged.transactions,
@@ -956,6 +1010,7 @@ export class SyncService {
       uploadedAttachmentIds: stored.uploadedAttachmentIds,
       nowIso: now,
       encryptKey: encCtx.encryptKey,
+      forceReuploadAttachments: encCtx.modeChanged && Boolean(encCtx.encryptKey),
       uploadedDecryptHtml: stored.uploadedDecryptHtml,
       baseSnapshot: { data: cleanMerged, shardHashes: mergedSerialized.hashes },
     });

@@ -192,17 +192,33 @@ describe('Repository soft-delete tombstones and adapter transactions', () => {
     const idbGate = new Promise<void>((resolve) => {
       releaseIdbTx = resolve;
     });
+    const idbEvents: string[] = [];
 
     const idbTx1 = idbAdapter.runInTransaction([STORES.ACCOUNTS], async () => {
+      idbEvents.push('tx1:start');
       await idbGate;
+      idbEvents.push('tx1:end');
     });
-    const idbTx2 = idbAdapter.runInTransaction([STORES.ACCOUNTS], async () => 'second');
+    const directPut = idbAdapter
+      .put(STORES.PLUGIN_SETTINGS, {
+        id: 'direct_put',
+        createdAt: '',
+        updatedAt: '',
+      })
+      .then(() => {
+        idbEvents.push('put:done');
+      });
+    const idbTx2 = idbAdapter.runInTransaction([STORES.ACCOUNTS], async () => {
+      idbEvents.push('tx2:start');
+      return 'second';
+    });
 
     const pluginSetting = await idbAdapter.get(STORES.PLUGIN_SETTINGS, 'owned-items');
     expect(pluginSetting).toMatchObject({ id: 'owned-items', settings: { enabled: true } });
 
     releaseIdbTx();
-    const [, secondRes] = await Promise.all([idbTx1, idbTx2]);
+    const [, , secondRes] = await Promise.all([idbTx1, directPut, idbTx2]);
     expect(secondRes).toBe('second');
+    expect(idbEvents).toEqual(['tx1:start', 'tx1:end', 'put:done', 'tx2:start']);
   });
 });

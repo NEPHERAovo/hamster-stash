@@ -20,6 +20,12 @@ import type { Transaction } from '../../types/transaction';
 
 const SNAPSHOT_VERSION = '4.0.0';
 
+export const LOCAL_ONLY_SETTING_KEYS = new Set<string>([
+  'webdav_config',
+  'webdav_sync_base',
+  'webdav_sync_rollback_snapshots',
+]);
+
 function filterActive<T extends StoredEntity>(
   items: T[],
   includeTombstones?: boolean
@@ -87,6 +93,14 @@ export class DataLifecycleService {
     if (this.deps.ensureReady) {
       await this.deps.ensureReady();
     }
+    const exportStores = [
+      STORES.TRANSACTIONS,
+      STORES.ACCOUNTS,
+      STORES.CATEGORIES,
+      STORES.SETTINGS,
+      STORES.PLUGIN_DATA,
+      STORES.PLUGIN_SETTINGS,
+    ];
     const [
       rawTxs,
       rawAccts,
@@ -94,16 +108,18 @@ export class DataLifecycleService {
       settingsList,
       rawPluginData,
       pluginSettingsList,
-    ] = await Promise.all([
-      this.adapter.getAll<Transaction>(STORES.TRANSACTIONS),
-      this.adapter.getAll<Account>(STORES.ACCOUNTS),
-      this.adapter.getAll<Category>(STORES.CATEGORIES),
-      this.adapter.getAll<StoredEntity>(STORES.SETTINGS),
-      this.adapter.getAll<StoredEntity>(STORES.PLUGIN_DATA),
-      this.adapter.getAll<StoredEntity>(STORES.PLUGIN_SETTINGS),
-    ]);
+    ] = await this.adapter.runInTransaction(exportStores, async (tx) => {
+      const txs = await tx.getAll<Transaction>(STORES.TRANSACTIONS);
+      const accts = await tx.getAll<Account>(STORES.ACCOUNTS);
+      const cats = await tx.getAll<Category>(STORES.CATEGORIES);
+      const settingsRows = await tx.getAll<StoredEntity>(STORES.SETTINGS);
+      const pluginDataRows = await tx.getAll<StoredEntity>(STORES.PLUGIN_DATA);
+      const pluginSettingRows = await tx.getAll<StoredEntity>(STORES.PLUGIN_SETTINGS);
+      return [txs, accts, cats, settingsRows, pluginDataRows, pluginSettingRows] as const;
+    });
 
     const includeTombstones = options?.includeTombstones;
+    const includeLocalSettings = options?.includeLocalSettings;
     const transactions = filterActive(rawTxs, includeTombstones);
     const accounts = filterActive(rawAccts, includeTombstones);
     const categories = filterActive(rawCats, includeTombstones);
@@ -111,7 +127,9 @@ export class DataLifecycleService {
 
     const settings: Record<string, unknown> = {};
     for (const s of settingsList) {
-      if (s.id && !s.deletedAt) settings[s.id] = s;
+      if (!s.id || s.deletedAt) continue;
+      if (!includeLocalSettings && LOCAL_ONLY_SETTING_KEYS.has(s.id)) continue;
+      settings[s.id] = s;
     }
 
     const pluginSettings: Record<string, unknown> = {};
@@ -183,28 +201,6 @@ export class DataLifecycleService {
   }
 
   async normalizeStoredIdsIfNeeded(): Promise<boolean> {
-    const [transactions, accounts, categories, pluginData] = await Promise.all([
-      this.adapter.getAll<Transaction>(STORES.TRANSACTIONS),
-      this.adapter.getAll<Account>(STORES.ACCOUNTS),
-      this.adapter.getAll<Category>(STORES.CATEGORIES),
-      this.adapter.getAll<StoredEntity>(STORES.PLUGIN_DATA),
-    ]);
-
-    const { data: normalized, changed } = normalizeDataIds({
-      version: SNAPSHOT_VERSION,
-      exportedAt: '',
-      transactions,
-      accounts,
-      categories,
-      settings: {},
-      plugins: {
-        data: pluginData,
-        settings: {},
-      },
-    });
-
-    if (!changed) return false;
-
     const targetStores = [
       STORES.TRANSACTIONS,
       STORES.ACCOUNTS,
@@ -213,7 +209,27 @@ export class DataLifecycleService {
       STORES.SETTINGS,
     ];
 
-    await this.adapter.runInTransaction(targetStores, async (tx) => {
+    return this.adapter.runInTransaction(targetStores, async (tx) => {
+      const transactions = await tx.getAll<Transaction>(STORES.TRANSACTIONS);
+      const accounts = await tx.getAll<Account>(STORES.ACCOUNTS);
+      const categories = await tx.getAll<Category>(STORES.CATEGORIES);
+      const pluginData = await tx.getAll<StoredEntity>(STORES.PLUGIN_DATA);
+
+      const { data: normalized, changed } = normalizeDataIds({
+        version: SNAPSHOT_VERSION,
+        exportedAt: '',
+        transactions,
+        accounts,
+        categories,
+        settings: {},
+        plugins: {
+          data: pluginData,
+          settings: {},
+        },
+      });
+
+      if (!changed) return false;
+
       await this.reconcileEntityStore(
         tx,
         STORES.TRANSACTIONS,
@@ -235,9 +251,8 @@ export class DataLifecycleService {
         (normalized.plugins?.data as StoredEntity[]) || []
       );
       await tx.remove(STORES.SETTINGS, 'webdav_sync_base');
+      return true;
     });
-
-    return true;
   }
 
   async applySyncChanges(
@@ -308,8 +323,66 @@ export class DataLifecycleService {
     if (!Array.isArray(data.transactions) || !Array.isArray(data.accounts)) {
       throw new Error('无效的备份文件结构');
     }
+    if (this.deps.ensureReady) {
+      await this.deps.ensureReady();
+    }
     const { data: normalized } = normalizeDataIds(data);
-    await this.restoreData(normalized);
+    const cleanedSettings: Record<string, unknown> = {};
+    if (normalized.settings) {
+      for (const [k, v] of Object.entries(normalized.settings)) {
+        if (!LOCAL_ONLY_SETTING_KEYS.has(k)) {
+          cleanedSettings[k] = v;
+        }
+      }
+    }
+    const now = new Date().toISOString();
+    const restoreStores = [
+      STORES.TRANSACTIONS,
+      STORES.ACCOUNTS,
+      STORES.CATEGORIES,
+      STORES.SETTINGS,
+      STORES.PLUGIN_DATA,
+      STORES.PLUGIN_SETTINGS,
+    ];
+    await this.adapter.runInTransaction(restoreStores, async (tx) => {
+      const existingSettings = await tx.getAll<StoredEntity>(STORES.SETTINGS);
+      const preservedLocalSettings = existingSettings.filter(
+        (item) => item.id === 'webdav_config' || item.id === 'webdav_sync_rollback_snapshots'
+      );
+
+      await tx.clearStore(STORES.TRANSACTIONS);
+      for (const item of (normalized.transactions || []) as StoredEntity[]) {
+        await tx.put(STORES.TRANSACTIONS, item);
+      }
+
+      await tx.clearStore(STORES.ACCOUNTS);
+      for (const item of (normalized.accounts || []) as StoredEntity[]) {
+        await tx.put(STORES.ACCOUNTS, item);
+      }
+
+      await tx.clearStore(STORES.CATEGORIES);
+      for (const item of (normalized.categories || []) as StoredEntity[]) {
+        await tx.put(STORES.CATEGORIES, item);
+      }
+
+      await tx.clearStore(STORES.SETTINGS);
+      for (const item of toSettingsEntities(cleanedSettings, now)) {
+        await tx.put(STORES.SETTINGS, item);
+      }
+      for (const preserved of preservedLocalSettings) {
+        await tx.put(STORES.SETTINGS, preserved);
+      }
+
+      await tx.clearStore(STORES.PLUGIN_DATA);
+      for (const item of (normalized.plugins?.data as StoredEntity[]) || []) {
+        await tx.put(STORES.PLUGIN_DATA, item);
+      }
+
+      await tx.clearStore(STORES.PLUGIN_SETTINGS);
+      for (const item of toSettingsEntities(normalized.plugins?.settings, now)) {
+        await tx.put(STORES.PLUGIN_SETTINGS, item);
+      }
+    });
     this.deps.onDataImported?.();
   }
 

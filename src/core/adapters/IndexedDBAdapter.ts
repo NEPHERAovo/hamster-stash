@@ -8,6 +8,7 @@ export class IndexedDBAdapter implements DataAdapter {
   readonly id = 'indexeddb';
   private db: IDBPDatabase | null = null;
   private dbName: string;
+  private hasInitialized = false;
   private initPromise: Promise<void> | null = null;
   private txQueue: Promise<void> = Promise.resolve();
 
@@ -61,6 +62,7 @@ export class IndexedDBAdapter implements DataAdapter {
             });
 
           this.db = await createDb(this.dbName);
+          this.hasInitialized = true;
         } finally {
           this.initPromise = null;
         }
@@ -70,51 +72,73 @@ export class IndexedDBAdapter implements DataAdapter {
   }
 
   async destroy(): Promise<void> {
+    this.hasInitialized = false;
     if (this.db) {
       this.db.close();
       this.db = null;
     }
   }
 
-  private getDB(): IDBPDatabase {
-    if (!this.db) throw new Error('IndexedDBAdapter is not initialized. Call initialize() first.');
-    return this.db;
+  private async ensureDB(): Promise<IDBPDatabase> {
+    if (this.db) return this.db;
+    if (this.hasInitialized) {
+      await this.initialize();
+      if (this.db) return this.db;
+    }
+    throw new Error('IndexedDBAdapter is not initialized. Call initialize() first.');
+  }
+
+  private enqueueWrite<T>(fn: () => Promise<T>): Promise<T> {
+    const nextRun = this.txQueue.then(fn, fn);
+    this.txQueue = nextRun.then(
+      () => undefined,
+      () => undefined
+    );
+    return nextRun;
   }
 
   async get<T extends StoredEntity>(store: string, id: string): Promise<T | null> {
-    const db = this.getDB();
+    const db = await this.ensureDB();
     const item = await db.get(store, id);
     return (item as T) ?? null;
   }
 
   async getAll<T extends StoredEntity>(store: string): Promise<T[]> {
-    const db = this.getDB();
+    const db = await this.ensureDB();
     return (await db.getAll(store)) as T[];
   }
 
   async put<T extends StoredEntity>(store: string, entity: T): Promise<void> {
-    const db = this.getDB();
-    await db.put(store, entity);
+    await this.enqueueWrite(async () => {
+      const db = await this.ensureDB();
+      await db.put(store, entity);
+    });
   }
 
   async remove(store: string, id: string): Promise<void> {
-    const db = this.getDB();
-    await db.delete(store, id);
+    await this.enqueueWrite(async () => {
+      const db = await this.ensureDB();
+      await db.delete(store, id);
+    });
   }
 
   async clearStore(store: string): Promise<void> {
-    const db = this.getDB();
-    await db.clear(store);
+    await this.enqueueWrite(async () => {
+      const db = await this.ensureDB();
+      await db.clear(store);
+    });
   }
 
   async clearAll(): Promise<void> {
-    const db = this.getDB();
-    const storesToClear = Object.values(STORES);
-    const tx = db.transaction(storesToClear, 'readwrite');
-    for (const storeName of storesToClear) {
-      await tx.objectStore(storeName).clear();
-    }
-    await tx.done;
+    await this.enqueueWrite(async () => {
+      const db = await this.ensureDB();
+      const storesToClear = Object.values(STORES);
+      const tx = db.transaction(storesToClear, 'readwrite');
+      for (const storeName of storesToClear) {
+        await tx.objectStore(storeName).clear();
+      }
+      await tx.done;
+    });
   }
 
   async replaceAll(entries: Record<string, StoredEntity[]>): Promise<void> {
@@ -136,7 +160,7 @@ export class IndexedDBAdapter implements DataAdapter {
     fn: (tx: TransactionAdapter) => Promise<T>
   ): Promise<T> {
     const execute = async (): Promise<T> => {
-      const db = this.getDB();
+      const db = await this.ensureDB();
       const idbTx = db.transaction(stores, 'readwrite') as unknown as ReadWriteTx;
       const allowedStores = new Set(stores);
       const resolveStore = (store: string) => {
