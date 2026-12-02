@@ -208,5 +208,42 @@ describe('Plugin Kernel (插件微内核核心能力)', () => {
       expect(loadCalled).toBe(true);
       expect(manager.isPluginEnabled('lazy-test')).toBe(true);
     });
+
+    it('reconciles plugin activation state from plugin_settings via syncPluginsFromSettings', async () => {
+      manager.registerLazyPlugin({
+        manifest: {
+          id: 'lazy-sync',
+          name: 'Lazy Sync',
+          version: '1.0.0',
+          description: 'Lazy synced plugin',
+          icon: 'box',
+          defaultEnabled: false,
+        },
+        load: async () => new TestPlugin(),
+      });
+
+      await manager.init();
+      expect(manager.isPluginEnabled('lazy-sync')).toBe(false);
+
+      await adapter.put('plugin_settings', {
+        id: 'lazy-sync',
+        settings: { enabled: true },
+        createdAt: '2026-11-26T00:00:00.000Z',
+        updatedAt: '2026-11-26T00:00:00.000Z',
+      });
+
+      await manager.syncPluginsFromSettings();
+      expect(manager.isPluginEnabled('lazy-sync')).toBe(true);
+
+      await adapter.put('plugin_settings', {
+        id: 'lazy-sync',
+        settings: { enabled: false },
+        createdAt: '2026-11-26T00:00:00.000Z',
+        updatedAt: '2026-11-26T00:01:00.000Z',
+      });
+
+      await manager.syncPluginsFromSettings();
+      expect(manager.isPluginEnabled('lazy-sync')).toBe(false);
+    });
   });
 });

@@ -72,7 +72,16 @@ export class CoreContext {
 
     const onDataImported = customAdapter
       ? undefined
-      : () => pluginManager.emitHostEvent('data:imported');
+      : () => {
+          void pluginManager
+            .syncPluginsFromSettings()
+            .then(() => {
+              pluginManager.emitHostEvent('data:imported');
+            })
+            .catch((err) => {
+              console.error('Failed to reconcile plugins after data import:', err);
+            });
+        };
 
     this.seedService = new SeedService(resolveAdapter);
     this.catService = new CategoryService(this.catRepo, this.txRepo);

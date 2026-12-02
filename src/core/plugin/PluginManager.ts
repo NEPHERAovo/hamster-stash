@@ -36,35 +36,47 @@ export class PluginManager {
     return this.registry.getPlugins();
   }
 
+  async syncPluginsFromSettings(): Promise<void> {
+    if (this.ensureReady) {
+      await this.ensureReady();
+    } else {
+      const adapter = this.registry.getAdapter();
+      if (adapter && typeof adapter.initialize === 'function') {
+        await adapter.initialize();
+      }
+    }
+
+    const storage = this.registry.getStorageManager();
+    const plugins = this.registry.getPlugins();
+
+    for (const plugin of plugins) {
+      const id = plugin.manifest.id;
+      const settings = storage.createSettingsAccessor(id);
+      const enabled = await settings.get<boolean>('enabled', plugin.manifest.defaultEnabled);
+      const isCurrentlyActive = this.registry.isActivated(id);
+
+      if (enabled && !isCurrentlyActive) {
+        try {
+          await this.registry.activate(id);
+        } catch (err) {
+          console.error(`Failed to activate plugin "${id}":`, err);
+        }
+      } else if (!enabled && isCurrentlyActive) {
+        try {
+          await this.registry.deactivate(id);
+        } catch (err) {
+          console.error(`Failed to deactivate plugin "${id}":`, err);
+        }
+      }
+    }
+  }
+
   async init(): Promise<void> {
     if (this.initialized) return;
     if (!this.initPromise) {
       this.initPromise = (async () => {
         try {
-          if (this.ensureReady) {
-            await this.ensureReady();
-          } else {
-            const adapter = this.registry.getAdapter();
-            if (adapter && typeof adapter.initialize === 'function') {
-              await adapter.initialize();
-            }
-          }
-
-          const storage = this.registry.getStorageManager();
-          const plugins = this.registry.getPlugins();
-
-          for (const plugin of plugins) {
-            const id = plugin.manifest.id;
-            const settings = storage.createSettingsAccessor(id);
-            const enabled = await settings.get<boolean>('enabled', plugin.manifest.defaultEnabled);
-            if (enabled) {
-              try {
-                await this.registry.activate(id);
-              } catch (err) {
-                console.error(`Failed to activate plugin "${id}":`, err);
-              }
-            }
-          }
+          await this.syncPluginsFromSettings();
           this.initialized = true;
         } catch (err) {
           console.error('Failed to initialize plugins in PluginManager:', err);

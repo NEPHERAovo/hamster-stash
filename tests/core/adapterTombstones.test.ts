@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { MemoryAdapter } from '../../src/core/adapters/MemoryAdapter';
+import { IndexedDBAdapter } from '../../src/core/adapters/IndexedDBAdapter';
 import { TransactionRepository } from '../../src/core/repositories/TransactionRepository';
 import { AccountRepository } from '../../src/core/repositories/AccountRepository';
 import { SettingsRepository } from '../../src/core/repositories/SettingsRepository';
@@ -104,5 +105,99 @@ describe('Repository soft-delete tombstones and adapter transactions', () => {
     expect(acctAfter?.balance).toBe(10000);
     const rawTxs = await adapter.getAll<Transaction>(STORES.TRANSACTIONS);
     expect(rawTxs).toHaveLength(0);
+  });
+
+  it('allows concurrent reads on unrelated stores during an active transaction and serializes concurrent transactions', async () => {
+    await settingsRepo.saveSetting('sample_setting', { flag: true });
+
+    let releaseFirstTx!: () => void;
+    const firstTxGate = new Promise<void>((resolve) => {
+      releaseFirstTx = resolve;
+    });
+    const events: string[] = [];
+
+    const tx1 = adapter.runInTransaction([STORES.ACCOUNTS, STORES.TRANSACTIONS], async () => {
+      events.push('tx1:start');
+      await firstTxGate;
+      events.push('tx1:end');
+    });
+
+    const tx2 = adapter.runInTransaction([STORES.ACCOUNTS], async () => {
+      events.push('tx2:start');
+    });
+
+    const concurrentSetting = await adapter.get(STORES.SETTINGS, 'sample_setting');
+    expect(concurrentSetting).not.toBeNull();
+
+    releaseFirstTx();
+    await Promise.all([tx1, tx2]);
+    expect(events).toEqual(['tx1:start', 'tx1:end', 'tx2:start']);
+
+    const idbAdapter = new IndexedDBAdapter('test_concurrency_db');
+    const storeRecords: Record<string, Map<string, Record<string, unknown>>> = {
+      [STORES.ACCOUNTS]: new Map(),
+      [STORES.PLUGIN_SETTINGS]: new Map([
+        ['owned-items', { id: 'owned-items', settings: { enabled: true }, createdAt: '', updatedAt: '' }],
+      ]),
+    };
+
+    const fakeDb = {
+      get: async (store: string, id: string) => storeRecords[store]?.get(id),
+      getAll: async (store: string) => Array.from(storeRecords[store]?.values() ?? []),
+      put: async (store: string, entity: { id: string }) => {
+        storeRecords[store]?.set(entity.id, entity);
+      },
+      delete: async (store: string, id: string) => {
+        storeRecords[store]?.delete(id);
+      },
+      clear: async (store: string) => {
+        storeRecords[store]?.clear();
+      },
+      transaction: (stores: string[]) => {
+        const allowed = new Set(stores);
+        return {
+          objectStore: (store: string) => {
+            if (!allowed.has(store)) {
+              throw new Error(`Unexpected store ${store}`);
+            }
+            return {
+              get: async (id: string) => storeRecords[store]?.get(id),
+              getAll: async () => Array.from(storeRecords[store]?.values() ?? []),
+              put: async (entity: { id: string }) => {
+                storeRecords[store]?.set(entity.id, entity);
+              },
+              delete: async (id: string) => {
+                storeRecords[store]?.delete(id);
+              },
+              clear: async () => {
+                storeRecords[store]?.clear();
+              },
+            };
+          },
+          done: Promise.resolve(),
+          abort: () => undefined,
+        };
+      },
+      close: () => undefined,
+    };
+
+    (idbAdapter as unknown as { db: unknown }).db = fakeDb;
+
+    let releaseIdbTx!: () => void;
+    const idbGate = new Promise<void>((resolve) => {
+      releaseIdbTx = resolve;
+    });
+
+    const idbTx1 = idbAdapter.runInTransaction([STORES.ACCOUNTS], async () => {
+      await idbGate;
+    });
+    const idbTx2 = idbAdapter.runInTransaction([STORES.ACCOUNTS], async () => 'second');
+
+    const pluginSetting = await idbAdapter.get(STORES.PLUGIN_SETTINGS, 'owned-items');
+    expect(pluginSetting).toMatchObject({ id: 'owned-items', settings: { enabled: true } });
+
+    releaseIdbTx();
+    const [, secondRes] = await Promise.all([idbTx1, idbTx2]);
+    expect(secondRes).toBe('second');
   });
 });

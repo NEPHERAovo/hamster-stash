@@ -111,7 +111,8 @@ export class OwnedItemsPlugin extends BasePlugin {
     await Promise.all([itemStore.loadItems(), itemStore.loadSortOption()]);
 
     this.unsubscribeDataImported = ctx.events.on('data:imported', () => {
-      void usePluginItemStore.getState().loadItems();
+      const store = usePluginItemStore.getState();
+      void Promise.all([store.loadItems(), store.loadSortOption()]);
     });
 
     ctx.ui.registerNavTab({

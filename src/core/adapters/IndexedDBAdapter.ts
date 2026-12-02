@@ -84,10 +84,7 @@ export class IndexedDBAdapter implements DataAdapter {
   }
 
   private getActiveObjectStore(store: string) {
-    if (!this.activeTx) return null;
-    if (!this.activeTxStores.has(store)) {
-      throw new Error(`Store ${store} is not included in active transaction.`);
-    }
+    if (!this.activeTx || !this.activeTxStores.has(store)) return null;
     return this.activeTx.objectStore(store);
   }
 
@@ -166,10 +163,6 @@ export class IndexedDBAdapter implements DataAdapter {
   }
 
   async runInTransaction<T>(stores: string[], fn: () => Promise<T>): Promise<T> {
-    if (this.activeTx) {
-      throw new Error('Nested runInTransaction is not supported.');
-    }
-
     const execute = async (): Promise<T> => {
       const db = this.getDB();
       const tx = db.transaction(stores, 'readwrite') as unknown as ReadWriteTx;
@@ -177,6 +170,8 @@ export class IndexedDBAdapter implements DataAdapter {
       this.activeTxStores = new Set(stores);
       try {
         const result = await fn();
+        this.activeTx = null;
+        this.activeTxStores.clear();
         await tx.done;
         return result;
       } catch (err) {
