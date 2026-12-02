@@ -12,6 +12,7 @@ export interface ModernBottomNavProps {
   showAddButton?: boolean;
   isAddOpen?: boolean;
   addButtonTitle?: string;
+  hidden?: boolean;
   className?: string;
   tabs?: DockTabItem[];
 }
@@ -23,6 +24,7 @@ export const ModernBottomNav: React.FC<ModernBottomNavProps> = ({
   showAddButton = false,
   isAddOpen = false,
   addButtonTitle,
+  hidden = false,
   className,
   tabs,
 }) => {
@@ -59,7 +61,7 @@ export const ModernBottomNav: React.FC<ModernBottomNavProps> = ({
 
   return (
     <>
-      {showAddButton && onAddClick && (
+      {!hidden && showAddButton && onAddClick && (
         <FloatingActionButton
           onClick={onAddClick}
           title={resolvedAddTitle}
@@ -69,8 +71,10 @@ export const ModernBottomNav: React.FC<ModernBottomNavProps> = ({
       )}
 
       <div
+        aria-hidden={hidden || undefined}
         className={cn(
           'pointer-events-none fixed bottom-0 left-1/2 z-50 w-full max-w-[430px] -translate-x-1/2 px-4 pb-(--dock-bottom) select-none',
+          hidden && 'hidden',
           className
         )}
       >

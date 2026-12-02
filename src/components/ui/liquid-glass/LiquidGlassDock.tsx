@@ -65,6 +65,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
   const pressTargetRef = useRef(0);
   const texturesDirtyRef = useRef(true);
   const scheduleRenderRef = useRef<(() => void) | null>(null);
+  const isRestoringContextRef = useRef(false);
 
   const visualActiveTabRef = useRef(activeTab);
   useEffect(() => {
@@ -106,6 +107,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
   }, []);
 
   useEffect(() => {
+    isRestoringContextRef.current = false;
     const canvas = canvasRef.current;
     const dockShell = dockShellRef.current;
     if (!canvas || !dockShell) return;
@@ -124,6 +126,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
     };
 
     const handleContextRestored = () => {
+      isRestoringContextRef.current = true;
       setIsGlFallback(false);
       setGlEpoch((prev) => prev + 1);
     };
@@ -228,7 +231,6 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
 
       const rect = dockShell.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) {
-        scheduleRender();
         return;
       }
 
@@ -398,7 +400,9 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
         gl.deleteTexture(activeTex);
         gl.deleteBuffer(buf);
         gl.deleteProgram(prog);
-        gl.getExtension('WEBGL_lose_context')?.loseContext();
+        if (!isRestoringContextRef.current) {
+          gl.getExtension('WEBGL_lose_context')?.loseContext();
+        }
       }
     };
   }, [glEpoch]);
@@ -468,6 +472,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
 
   const handlePointerRelease = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!isPointerDownRef.current) return;
+    const wasDragging = isDraggingRef.current;
     isPointerDownRef.current = false;
     isDraggingRef.current = false;
     pressTargetRef.current = 0.0;
@@ -502,7 +507,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
     if (selectedTab) {
       const chosenId = selectedTab.id || selectedTab.path || '';
       visualActiveTabRef.current = chosenId;
-      if (!isTabActive(selectedTab, activeTabRef.current)) {
+      if (!isTabActive(selectedTab, activeTabRef.current) || !wasDragging) {
         activeTabRef.current = chosenId;
         onTabChangeRef.current(chosenId);
       }

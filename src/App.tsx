@@ -780,31 +780,30 @@ export function App() {
         )}
       </SubPageShell>
 
-      {!hasActiveSubPage && (
-        <BottomNav
-          currentTab={currentTab}
-          showAddButton={currentTab === 'ledger' || currentTab === 'items' || currentTab === 'assets'}
-          isAddOpen={isTransactionModalOpen}
-          onTabChange={(tab) => {
-            if (tab === currentTab) {
-              scrollActiveTabToTop('smooth');
-            } else {
-              setCurrentTab(tab);
-              scrollActiveTabToTop('instant');
-            }
-          }}
-          onAddClick={() => {
-            if (currentTab === 'ledger') {
-              setEditingTxId(null);
-              setIsAddOpen((prev) => !prev);
-            } else if (currentTab === 'items') {
-              usePluginUIStore.getState().openModal('item-form');
-            } else if (currentTab === 'assets') {
-              handleCreateNewAccount();
-            }
-          }}
-        />
-      )}
+      <BottomNav
+        hidden={hasActiveSubPage}
+        currentTab={currentTab}
+        showAddButton={currentTab === 'ledger' || currentTab === 'items' || currentTab === 'assets'}
+        isAddOpen={isTransactionModalOpen}
+        onTabChange={(tab) => {
+          if (tab === currentTab) {
+            scrollActiveTabToTop('smooth');
+          } else {
+            setCurrentTab(tab);
+            scrollActiveTabToTop('instant');
+          }
+        }}
+        onAddClick={() => {
+          if (currentTab === 'ledger') {
+            setEditingTxId(null);
+            setIsAddOpen((prev) => !prev);
+          } else if (currentTab === 'items') {
+            usePluginUIStore.getState().openModal('item-form');
+          } else if (currentTab === 'assets') {
+            handleCreateNewAccount();
+          }
+        }}
+      />
 
       <AddTransactionModal
         isOpen={isTransactionModalOpen}

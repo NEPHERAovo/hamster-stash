@@ -12,6 +12,7 @@ export interface PaperBottomNavProps {
   showAddButton?: boolean;
   isAddOpen?: boolean;
   addButtonTitle?: string;
+  hidden?: boolean;
   className?: string;
   tabs?: Array<{ id?: string; label?: string; order?: number }>;
 }
@@ -23,6 +24,7 @@ export const PaperBottomNav: React.FC<PaperBottomNavProps> = ({
   showAddButton = false,
   isAddOpen = false,
   addButtonTitle,
+  hidden = false,
   className,
 }) => {
   const pluginTabs = usePluginUIStore((s) => s.navTabs);
@@ -51,6 +53,8 @@ export const PaperBottomNav: React.FC<PaperBottomNavProps> = ({
 
     return [...builtinTabs, ...mappedPluginTabs].sort((a, b) => a.order - b.order);
   }, [pluginTabs]);
+
+  if (hidden) return null;
 
   return (
     <>

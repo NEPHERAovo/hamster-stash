@@ -230,23 +230,26 @@ export function createLiquidProgram(
   fsSource: string
 ): WebGLProgram {
   const vs = compileShader(gl, gl.VERTEX_SHADER, vsSource);
-  const fs = compileShader(gl, gl.FRAGMENT_SHADER, fsSource);
-  const prog = gl.createProgram();
-  if (!prog) {
-    throw new Error('Failed to create WebGL program');
+  let fs: WebGLShader | null = null;
+  try {
+    fs = compileShader(gl, gl.FRAGMENT_SHADER, fsSource);
+    const prog = gl.createProgram();
+    if (!prog) {
+      throw new Error('Failed to create WebGL program');
+    }
+    gl.attachShader(prog, vs);
+    gl.attachShader(prog, fs);
+    gl.linkProgram(prog);
+
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+      const info = gl.getProgramInfoLog(prog) || 'Unknown link error';
+      gl.deleteProgram(prog);
+      throw new Error(`Program link error: ${info}`);
+    }
+
+    return prog;
+  } finally {
+    gl.deleteShader(vs);
+    if (fs) gl.deleteShader(fs);
   }
-  gl.attachShader(prog, vs);
-  gl.attachShader(prog, fs);
-  gl.linkProgram(prog);
-
-  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
-    const info = gl.getProgramInfoLog(prog) || 'Unknown link error';
-    gl.deleteProgram(prog);
-    throw new Error(`Program link error: ${info}`);
-  }
-
-  gl.deleteShader(vs);
-  gl.deleteShader(fs);
-
-  return prog;
 }

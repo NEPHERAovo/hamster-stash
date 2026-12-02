@@ -13,6 +13,7 @@ export interface BottomNavProps {
   showAddButton?: boolean;
   isAddOpen?: boolean;
   addButtonTitle?: string;
+  hidden?: boolean;
   className?: string;
   tabs?: DockTabItem[];
 }

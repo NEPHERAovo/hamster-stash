@@ -86,26 +86,29 @@ export default defineConfig({
         return deps.filter((dep) => !dep.includes('plugin-'));
       },
     },
-    rollupOptions: {
+    rolldownOptions: {
       output: {
-        manualChunks(id) {
-          if (id.includes('/src/plugins/')) {
-            const match = id.match(/\/src\/plugins\/([^/]+)/);
-            if (match && match[1]) {
-              return `plugin-${match[1]}`;
-            }
-          }
-          if (id.includes('node_modules')) {
-            if (id.includes('@phosphor-icons/react')) {
-              return 'vendor-icons';
-            }
-            if (id.includes('react') || id.includes('react-dom')) {
-              return 'vendor-framework';
-            }
-            if (id.includes('idb') || id.includes('zustand') || id.includes('dayjs') || id.includes('clsx')) {
-              return 'vendor-core';
-            }
-          }
+        codeSplitting: {
+          groups: [
+            {
+              name: 'vendor-icons',
+              test: /[\\/]node_modules[\\/]@phosphor-icons[\\/]react/,
+              priority: 30,
+              includeDependenciesRecursively: false,
+            },
+            {
+              name: 'vendor-framework',
+              test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/,
+              priority: 25,
+              includeDependenciesRecursively: false,
+            },
+            {
+              name: 'vendor-core',
+              test: /[\\/]node_modules[\\/](idb|zustand|dayjs|clsx|tailwind-merge)[\\/]/,
+              priority: 20,
+              includeDependenciesRecursively: false,
+            },
+          ],
         },
       },
     },
