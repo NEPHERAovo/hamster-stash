@@ -32,7 +32,8 @@ export const ModernBottomNav: React.FC<ModernBottomNavProps> = ({
 
   const getDefaultTitle = () => {
     if (isAddOpen) return '收起便签';
-    if (currentTab === 'items') return '新建物品';
+    const activePluginTab = pluginTabs.find((pt) => pt.id === currentTab);
+    if (activePluginTab?.addAction?.title) return activePluginTab.addAction.title;
     if (currentTab === 'assets') return '新建账户';
     return '记账';
   };

@@ -19,6 +19,8 @@ interface PluginUIState {
   overrides: Record<string, OverrideDescriptor>;
   registeredSubPages: Record<string, ComponentType<Record<string, unknown>>>;
   registeredModals: Record<string, ComponentType<Record<string, unknown>>>;
+  subPageOwners: Record<string, string>;
+  modalOwners: Record<string, string>;
 
   subPageStack: ActiveSubPage[];
   activeSubPage: ActiveSubPage | null;
@@ -37,11 +39,21 @@ interface PluginUIState {
   registerNavTab: (tab: NavTabDescriptor) => void;
   unregisterNavTabsByPlugin: (pluginId: string) => void;
 
-  registerSubPage: (id: string, comp: ComponentType<Record<string, unknown>>) => void;
+  registerSubPage: (
+    id: string,
+    comp: ComponentType<Record<string, unknown>>,
+    pluginId?: string
+  ) => void;
+  unregisterSubPagesByPlugin: (pluginId: string) => void;
   openSubPage: (id: string, params?: Record<string, unknown>) => void;
   closeSubPage: () => void;
 
-  registerModal: (id: string, comp: ComponentType<Record<string, unknown>>) => void;
+  registerModal: (
+    id: string,
+    comp: ComponentType<Record<string, unknown>>,
+    pluginId?: string
+  ) => void;
+  unregisterModalsByPlugin: (pluginId: string) => void;
   openModal: (id: string, params?: Record<string, unknown>) => void;
   closeModal: () => void;
 
@@ -53,6 +65,8 @@ export const usePluginUIStore = create<PluginUIState>((set, get) => ({
   overrides: {},
   registeredSubPages: {},
   registeredModals: {},
+  subPageOwners: {},
+  modalOwners: {},
   subPageStack: [],
   activeSubPage: null,
   activeModal: null,
@@ -122,13 +136,43 @@ export const usePluginUIStore = create<PluginUIState>((set, get) => ({
     }));
   },
 
-  registerSubPage: (id, comp) => {
+  registerSubPage: (id, comp, pluginId) => {
     set((state) => ({
       registeredSubPages: {
         ...state.registeredSubPages,
         [id]: comp,
       },
+      subPageOwners: pluginId
+        ? { ...state.subPageOwners, [id]: pluginId }
+        : state.subPageOwners,
     }));
+  },
+
+  unregisterSubPagesByPlugin: (pluginId) => {
+    set((state) => {
+      const removedIds = new Set<string>();
+      const nextSubPages: Record<string, ComponentType<Record<string, unknown>>> = {};
+      const nextOwners: Record<string, string> = {};
+      for (const [id, comp] of Object.entries(state.registeredSubPages)) {
+        if (state.subPageOwners[id] === pluginId) {
+          removedIds.add(id);
+        } else {
+          nextSubPages[id] = comp;
+          if (state.subPageOwners[id]) {
+            nextOwners[id] = state.subPageOwners[id];
+          }
+        }
+      }
+      if (removedIds.size === 0) return state;
+      const nextStack = state.subPageStack.filter((p) => !removedIds.has(p.id));
+      const nextActive = nextStack.length > 0 ? nextStack[nextStack.length - 1] : null;
+      return {
+        registeredSubPages: nextSubPages,
+        subPageOwners: nextOwners,
+        subPageStack: nextStack,
+        activeSubPage: nextActive,
+      };
+    });
   },
 
   openSubPage: (id, params) => {
@@ -153,13 +197,44 @@ export const usePluginUIStore = create<PluginUIState>((set, get) => ({
     });
   },
 
-  registerModal: (id, comp) => {
+  registerModal: (id, comp, pluginId) => {
     set((state) => ({
       registeredModals: {
         ...state.registeredModals,
         [id]: comp,
       },
+      modalOwners: pluginId
+        ? { ...state.modalOwners, [id]: pluginId }
+        : state.modalOwners,
     }));
+  },
+
+  unregisterModalsByPlugin: (pluginId) => {
+    set((state) => {
+      const removedIds = new Set<string>();
+      const nextModals: Record<string, ComponentType<Record<string, unknown>>> = {};
+      const nextOwners: Record<string, string> = {};
+      for (const [id, comp] of Object.entries(state.registeredModals)) {
+        if (state.modalOwners[id] === pluginId) {
+          removedIds.add(id);
+        } else {
+          nextModals[id] = comp;
+          if (state.modalOwners[id]) {
+            nextOwners[id] = state.modalOwners[id];
+          }
+        }
+      }
+      if (removedIds.size === 0) return state;
+      const nextActiveModal =
+        state.activeModal && removedIds.has(state.activeModal.id)
+          ? null
+          : state.activeModal;
+      return {
+        registeredModals: nextModals,
+        modalOwners: nextOwners,
+        activeModal: nextActiveModal,
+      };
+    });
   },
 
   openModal: (id, params) => {

@@ -15,16 +15,27 @@ interface AccountState {
   setActiveAccount: (id: string | null) => void;
 }
 
+let accountLoadSeq = 0;
+
 export const useAccountStore = create<AccountState>((set) => ({
   accounts: [],
   activeAccountId: null,
   loading: false,
 
   loadAccounts: async () => {
+    const seq = ++accountLoadSeq;
     set({ loading: true });
-    await core.init();
-    const accounts = await core.acctService.listAccounts();
-    set({ accounts, loading: false });
+    try {
+      await core.init();
+      const accounts = await core.acctService.listAccounts();
+      if (seq !== accountLoadSeq) return;
+      set({ accounts, loading: false });
+    } catch (err) {
+      if (seq === accountLoadSeq) {
+        set({ loading: false });
+      }
+      throw err;
+    }
   },
 
   createAccount: async (input) => {

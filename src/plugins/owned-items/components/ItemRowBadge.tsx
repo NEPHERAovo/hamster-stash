@@ -11,17 +11,16 @@ export interface ItemRowBadgeProps {
 }
 
 export const ItemRowBadge: React.FC<ItemRowBadgeProps> = ({ context }) => {
-  const items = usePluginItemStore((s) => s.items);
-
   const tx = context.transaction;
   const extItem = getOwnedItemExt(tx.ext);
   const itemId = extItem?.itemId;
   const itemRole = extItem?.itemRole;
 
-  if (!itemId) return null;
+  const item = usePluginItemStore((s) =>
+    itemId ? s.items.find((i) => i.id === itemId) : undefined
+  );
 
-  const item = items.find((i) => i.id === itemId);
-  if (!item) return null;
+  if (!itemId || !item) return null;
 
   const getRoleLabel = () => {
     const isSub = item.kind === 'subscription';

@@ -118,6 +118,12 @@ export class OwnedItemsPlugin extends BasePlugin {
     ctx.ui.registerNavTab({
       id: 'items',
       label: '物品',
+      headerTitle: 'Owned Items',
+      modernHeaderTitle: '物品',
+      addAction: {
+        title: '新建物品',
+        modalId: 'item-form',
+      },
       icon: 'package',
       order: 25,
       component: ItemListSubPage,
@@ -137,20 +143,31 @@ export class OwnedItemsPlugin extends BasePlugin {
       const itemExt = getOwnedItemExt(input?.ext);
       validateOwnedItemRoleForType(input?.type, itemExt);
 
+      let createdItemId: string | null = null;
       if (itemExt?.createNewItem && input) {
         if (!input.ext) input.ext = {};
-        input.ext['owned-items'] = await createLinkedItemFromTx({
+        const linked = await createLinkedItemFromTx({
           categoryId: input.categoryId,
           note: input.note,
           date: input.date,
           itemExt,
         });
+        createdItemId = linked.itemId ?? null;
+        input.ext['owned-items'] = linked;
       }
       if (input && 'ext' in input) {
         input.ext = sanitizeOwnedItemExt(input.ext);
       }
 
-      const result = await next();
+      let result: Transaction;
+      try {
+        result = await next();
+      } catch (err) {
+        if (createdItemId) {
+          await usePluginItemStore.getState().deleteItem(createdItemId).catch(() => undefined);
+        }
+        throw err;
+      }
 
       const finalItemExt = getOwnedItemExt(input?.ext);
       if (input?.type === 'income' && finalItemExt?.itemId && finalItemExt.itemRole === 'sell') {
@@ -172,20 +189,31 @@ export class OwnedItemsPlugin extends BasePlugin {
 
       validateOwnedItemRoleForType(nextType, nextItemExt);
 
+      let createdItemId: string | null = null;
       if (nextType === 'expense' && nextItemExt?.createNewItem) {
         if (!patch.ext) patch.ext = { ...(nextExt || {}) };
-        patch.ext['owned-items'] = await createLinkedItemFromTx({
+        const linked = await createLinkedItemFromTx({
           categoryId: patch.categoryId || previousTx?.categoryId,
           note: 'note' in patch ? patch.note : previousTx?.note,
           date: patch.date || previousTx?.date,
           itemExt: nextItemExt,
         });
+        createdItemId = linked.itemId ?? null;
+        patch.ext['owned-items'] = linked;
       }
       if ('ext' in patch) {
         patch.ext = sanitizeOwnedItemExt(patch.ext);
       }
 
-      const result = await next();
+      let result: Transaction;
+      try {
+        result = await next();
+      } catch (err) {
+        if (createdItemId) {
+          await usePluginItemStore.getState().deleteItem(createdItemId).catch(() => undefined);
+        }
+        throw err;
+      }
 
       const resolvedNewExt = getOwnedItemExt(result?.ext || nextExt);
       if (
@@ -216,6 +244,7 @@ export class OwnedItemsPlugin extends BasePlugin {
   async onDeactivate(): Promise<void> {
     this.unsubscribeDataImported?.();
     this.unsubscribeDataImported = null;
+    usePluginItemStore.getState().reset();
   }
 }
 

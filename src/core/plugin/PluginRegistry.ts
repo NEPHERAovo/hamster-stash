@@ -81,7 +81,7 @@ export class PluginRegistry {
         },
 
         registerSubPage: (subPageId, component) => {
-          usePluginUIStore.getState().registerSubPage(subPageId, component);
+          usePluginUIStore.getState().registerSubPage(subPageId, component, pluginId);
         },
 
         openSubPage: (subPageId, params) => {
@@ -93,7 +93,7 @@ export class PluginRegistry {
         },
 
         registerModal: (modalId, component) => {
-          usePluginUIStore.getState().registerModal(modalId, component);
+          usePluginUIStore.getState().registerModal(modalId, component, pluginId);
         },
 
         openModal: (modalId, params) => {
@@ -167,6 +167,19 @@ export class PluginRegistry {
     });
   }
 
+  private cleanupPluginResources(pluginId: string): void {
+    const uiStore = usePluginUIStore.getState();
+    uiStore.unregisterSlotsByPlugin(pluginId);
+    uiStore.unregisterOverridesByPlugin(pluginId);
+    uiStore.unregisterNavTabsByPlugin(pluginId);
+    uiStore.unregisterSubPagesByPlugin(pluginId);
+    uiStore.unregisterModalsByPlugin(pluginId);
+    this.pipeline.unregisterByPlugin(pluginId);
+    this.eventListeners.forEach((perEvent) => {
+      perEvent.delete(pluginId);
+    });
+  }
+
   async activate(pluginId: string): Promise<void> {
     const plugin = this.plugins.get(pluginId);
     if (!plugin) throw new Error(`Plugin "${pluginId}" not found`);
@@ -182,7 +195,9 @@ export class PluginRegistry {
       await plugin.onActivate(ctx);
       usePluginUIStore.getState().setPluginEnabled(pluginId, true);
     } catch (err) {
+      this.cleanupPluginResources(pluginId);
       this.activeContexts.delete(pluginId);
+      usePluginUIStore.getState().setPluginEnabled(pluginId, false);
       throw err;
     }
   }
@@ -200,14 +215,7 @@ export class PluginRegistry {
       }
     }
 
-    usePluginUIStore.getState().unregisterSlotsByPlugin(pluginId);
-    usePluginUIStore.getState().unregisterOverridesByPlugin(pluginId);
-    usePluginUIStore.getState().unregisterNavTabsByPlugin(pluginId);
-    this.pipeline.unregisterByPlugin(pluginId);
-    this.eventListeners.forEach((perEvent) => {
-      perEvent.delete(pluginId);
-    });
-
+    this.cleanupPluginResources(pluginId);
     this.activeContexts.delete(pluginId);
     usePluginUIStore.getState().setPluginEnabled(pluginId, false);
   }

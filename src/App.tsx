@@ -126,7 +126,6 @@ export function App() {
   const {
     currentMonth,
     setCurrentMonth,
-    loadMonth,
     transactions,
     settlementSummary,
     loadTransactions,
@@ -146,13 +145,11 @@ export function App() {
     setFreshTxId(null);
     const nextMonth = stepYearMonth(currentMonth, offset);
     setCurrentMonth(nextMonth);
-    loadMonth(nextMonth);
   };
 
   const jumpToCurrentMonth = () => {
     setFreshTxId(null);
     setCurrentMonth(todayMonth);
-    loadMonth(todayMonth);
   };
 
   const MONTH_NAMES = [
@@ -471,8 +468,8 @@ export function App() {
     if (activeNavTab) {
       return (
         <PageHeader
-          title={activeNavTab.id === 'items' ? 'Owned Items' : activeNavTab.label}
-          modernTitle={activeNavTab.id === 'items' ? '物品' : activeNavTab.label}
+          title={activeNavTab.headerTitle || activeNavTab.label}
+          modernTitle={activeNavTab.modernHeaderTitle || activeNavTab.label}
           onDoubleClick={handleScrollToTop}
         />
       );
@@ -783,7 +780,12 @@ export function App() {
       <BottomNav
         hidden={hasActiveSubPage}
         currentTab={currentTab}
-        showAddButton={currentTab === 'ledger' || currentTab === 'items' || currentTab === 'assets'}
+        showAddButton={
+          currentTab === 'ledger' ||
+          currentTab === 'assets' ||
+          Boolean(activeNavTab?.addAction)
+        }
+        addButtonTitle={activeNavTab?.addAction?.title}
         isAddOpen={isTransactionModalOpen}
         onTabChange={(tab) => {
           if (tab === currentTab) {
@@ -797,8 +799,8 @@ export function App() {
           if (currentTab === 'ledger') {
             setEditingTxId(null);
             setIsAddOpen((prev) => !prev);
-          } else if (currentTab === 'items') {
-            usePluginUIStore.getState().openModal('item-form');
+          } else if (activeNavTab?.addAction) {
+            usePluginUIStore.getState().openModal(activeNavTab.addAction.modalId);
           } else if (currentTab === 'assets') {
             handleCreateNewAccount();
           }

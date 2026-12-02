@@ -48,6 +48,12 @@ export interface PluginContext {
     registerNavTab(tab: {
       id: string;
       label: string;
+      headerTitle?: string;
+      modernHeaderTitle?: string;
+      addAction?: {
+        title: string;
+        modalId: string;
+      };
       icon: string;
       order?: number;
       component: ComponentType<Record<string, unknown>>;
@@ -109,6 +115,12 @@ export interface NavTabDescriptor {
   readonly pluginId: string;
   readonly id: string;
   readonly label: string;
+  readonly headerTitle?: string;
+  readonly modernHeaderTitle?: string;
+  readonly addAction?: {
+    readonly title: string;
+    readonly modalId: string;
+  };
   readonly icon: string;
   readonly order?: number;
   readonly component: ComponentType<Record<string, unknown>>;

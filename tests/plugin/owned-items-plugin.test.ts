@@ -231,6 +231,40 @@ describe('OwnedItemsPlugin (标准参考插件：持有物品管理)', () => {
 
     expect(usePluginUIStore.getState().navTabs.some((t) => t.id === 'items')).toBe(false);
     expect(usePluginUIStore.getState().slots['tx.modal.metaBar']?.length || 0).toBe(0);
+    expect(usePluginUIStore.getState().registeredSubPages['item-detail']).toBeUndefined();
+    expect(usePluginUIStore.getState().registeredModals['item-form']).toBeUndefined();
+    expect(usePluginItemStore.getState().items).toHaveLength(0);
+  });
+
+  it('rolls back newly created item if transaction:record next() throws', async () => {
+    await manager.init();
+    await manager.enablePlugin('owned-items');
+
+    const inputPayload: CreateTransactionInput = {
+      type: 'expense',
+      amount: 19900,
+      date: '2026-06-15',
+      accountId: 'acct_1',
+      categoryId: 'cat_digital',
+      note: 'Transient Gadget',
+      ext: {
+        'owned-items': {
+          createNewItem: true,
+        },
+      },
+    };
+
+    await expect(
+      manager.runMiddleware(
+        'transaction:record',
+        { input: inputPayload },
+        async () => {
+          throw new Error('tx failed');
+        }
+      )
+    ).rejects.toThrow('tx failed');
+
+    expect(usePluginItemStore.getState().items.some((i) => i.name === 'Transient Gadget')).toBe(false);
   });
 
   it('ItemRowBadge does not render when linked item does not exist or has been deleted', () => {

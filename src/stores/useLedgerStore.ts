@@ -1,24 +1,18 @@
 import { create } from 'zustand';
 import type { Transaction } from '../types/transaction';
 import { core } from '../core';
-import {
-  computeMonthSummary,
-  getIncludedNetWorthAccountIds,
-  type MonthSummary,
-} from '../domain/finance/balanceCalculator';
+import { getIncludedNetWorthAccountIds } from '../domain/finance/balanceCalculator';
 import type {
   CreateTransactionInput,
   ReconcileInput,
   PendingSettlementSummary,
 } from '../domain/transaction/transactionService';
 import { useAccountStore } from './useAccountStore';
-import { usePreferenceStore } from './usePreferenceStore';
 import { currentYearMonth } from '../utils/date';
 
 interface LedgerState {
-  currentMonth: string; // YYYY-MM
+  currentMonth: string;
   transactions: Transaction[];
-  summary: MonthSummary;
   settlementSummary: PendingSettlementSummary;
   loading: boolean;
   isInitialLoaded: boolean;
@@ -60,147 +54,119 @@ const initialSettlementSummary: PendingSettlementSummary = {
   pendingInstallments: [],
 };
 
-export const useLedgerStore = create<LedgerState>((set, get) => ({
-  currentMonth: currentYearMonth(),
-  transactions: [],
-  summary: { totalIncome: 0, totalExpense: 0, netBalance: 0, retentionRate: 0 },
-  settlementSummary: initialSettlementSummary,
-  loading: false,
-  isInitialLoaded: false,
+let ledgerLoadSeq = 0;
+let settlementLoadSeq = 0;
 
-  setCurrentMonth: (month: string) => {
-    set({ currentMonth: month });
-    get().loadMonth(month);
-  },
-
-  loadSettlementSummary: async () => {
-    await core.init();
-    const accounts = useAccountStore.getState().accounts;
-    const includedAccountIds =
-      accounts.length > 0 ? getIncludedNetWorthAccountIds(accounts) : undefined;
-    const settlementSummary = await core.txService.getPendingSettlementSummary(undefined, {
-      includedAccountIds,
-    });
-    set({ settlementSummary });
-  },
-
-  loadTransactions: async () => {
-    set({ loading: true });
-    await core.init();
-
-    const all = await core.txService.listTransactions();
-    const currentMonth = get().currentMonth || currentYearMonth();
-    const monthTxs = all.filter((t) => typeof t.date === 'string' && t.date.startsWith(currentMonth));
-    const accounts = useAccountStore.getState().accounts;
-    const includedAccountIds =
-      accounts.length > 0 ? getIncludedNetWorthAccountIds(accounts) : undefined;
-    const isAmortizationEnabled = usePreferenceStore.getState().isAmortizationEnabled;
-    const summary = computeMonthSummary(monthTxs, all, {
-      includedAccountIds,
-      currentMonth,
-      isAmortizationEnabled,
-    });
-    const settlementSummary = await core.txService.getPendingSettlementSummary(all, {
-      currentMonth,
-      includedAccountIds,
-    });
-
-    set({
-      transactions: all,
-      summary,
-      settlementSummary,
-      loading: false,
-      isInitialLoaded: true,
-    });
-  },
-
-  loadMonth: async (targetMonth?: string) => {
-    const month = targetMonth || get().currentMonth;
-    set({ loading: true });
-    await core.init();
-
-    const all = await core.txService.listTransactions();
-    const monthTxs = all.filter((tx) => typeof tx.date === 'string' && tx.date.startsWith(month));
-    const accounts = useAccountStore.getState().accounts;
-    const includedAccountIds =
-      accounts.length > 0 ? getIncludedNetWorthAccountIds(accounts) : undefined;
-    const isAmortizationEnabled = usePreferenceStore.getState().isAmortizationEnabled;
-    const summary = computeMonthSummary(monthTxs, all, {
-      includedAccountIds,
-      currentMonth: month,
-      isAmortizationEnabled,
-    });
-    const settlementSummary = await core.txService.getPendingSettlementSummary(all, {
-      includedAccountIds,
-    });
-
-    set({
-      currentMonth: month,
-      transactions: all,
-      summary,
-      settlementSummary,
-      loading: false,
-      isInitialLoaded: true,
-    });
-  },
-
-  recordTransaction: async (input) => {
-    await core.init();
-    const tx = await core.txService.recordTransaction(input);
-
-    await get().loadTransactions();
+export const useLedgerStore = create<LedgerState>((set, get) => {
+  const refreshAccountsAndLedger = async () => {
     await useAccountStore.getState().loadAccounts();
-
-    return tx;
-  },
-
-  deleteTransaction: async (id) => {
-    await core.init();
-    await core.txService.deleteTransaction(id);
-
     await get().loadTransactions();
-    await useAccountStore.getState().loadAccounts();
-  },
+  };
 
-  updateTransaction: async (id, patch) => {
-    await core.init();
-    const updated = await core.txService.updateTransaction(id, patch);
+  return {
+    currentMonth: currentYearMonth(),
+    transactions: [],
+    settlementSummary: initialSettlementSummary,
+    loading: false,
+    isInitialLoaded: false,
 
-    await get().loadTransactions();
-    await useAccountStore.getState().loadAccounts();
+    setCurrentMonth: (month: string) => {
+      set({ currentMonth: month });
+    },
 
-    return updated;
-  },
+    loadSettlementSummary: async () => {
+      const seq = ++settlementLoadSeq;
+      await core.init();
+      const accounts = useAccountStore.getState().accounts;
+      const includedAccountIds =
+        accounts.length > 0 ? getIncludedNetWorthAccountIds(accounts) : undefined;
+      const settlementSummary = await core.txService.getPendingSettlementSummary(undefined, {
+        includedAccountIds,
+      });
+      if (seq !== settlementLoadSeq) return;
+      set({ settlementSummary });
+    },
 
-  reconcileAccount: async (input) => {
-    await core.init();
-    await core.txService.reconcileAccount(input);
+    loadTransactions: async () => {
+      const seq = ++ledgerLoadSeq;
+      set({ loading: true });
+      try {
+        await core.init();
 
-    await get().loadTransactions();
-    await useAccountStore.getState().loadAccounts();
-  },
+        const all = await core.txService.listTransactions();
+        const currentMonth = get().currentMonth || currentYearMonth();
+        const accounts = useAccountStore.getState().accounts;
+        const includedAccountIds =
+          accounts.length > 0 ? getIncludedNetWorthAccountIds(accounts) : undefined;
+        const settlementSummary = await core.txService.getPendingSettlementSummary(all, {
+          currentMonth,
+          includedAccountIds,
+        });
 
-  settleReimbursement: async (txId, toAccountId) => {
-    await core.init();
-    await core.txService.settleReimbursement(txId, toAccountId);
+        if (seq !== ledgerLoadSeq) return;
+        set({
+          transactions: all,
+          settlementSummary,
+          loading: false,
+          isInitialLoaded: true,
+        });
+      } catch (err) {
+        if (seq === ledgerLoadSeq) {
+          set({ loading: false });
+        }
+        throw err;
+      }
+    },
 
-    await get().loadTransactions();
-    await useAccountStore.getState().loadAccounts();
-  },
+    loadMonth: async (targetMonth?: string) => {
+      const month = targetMonth || get().currentMonth;
+      set({ currentMonth: month });
+      await get().loadTransactions();
+    },
 
-  settleLoanOrigin: async (originLoanId, settleAccountId) => {
-    await core.init();
-    await core.txService.settleLoanOrigin(originLoanId, settleAccountId);
+    recordTransaction: async (input) => {
+      await core.init();
+      const tx = await core.txService.recordTransaction(input);
+      await refreshAccountsAndLedger();
+      return tx;
+    },
 
-    await get().loadTransactions();
-    await useAccountStore.getState().loadAccounts();
-  },
+    deleteTransaction: async (id) => {
+      await core.init();
+      await core.txService.deleteTransaction(id);
+      await refreshAccountsAndLedger();
+    },
 
-  importTransactions: async (records, syncAccountBalance = true) => {
-    await core.init();
-    const res = await core.txService.importTransactions(records, syncAccountBalance);
-    await get().loadTransactions();
-    await useAccountStore.getState().loadAccounts();
-    return res;
-  },
-}));
+    updateTransaction: async (id, patch) => {
+      await core.init();
+      const updated = await core.txService.updateTransaction(id, patch);
+      await refreshAccountsAndLedger();
+      return updated;
+    },
+
+    reconcileAccount: async (input) => {
+      await core.init();
+      await core.txService.reconcileAccount(input);
+      await refreshAccountsAndLedger();
+    },
+
+    settleReimbursement: async (txId, toAccountId) => {
+      await core.init();
+      await core.txService.settleReimbursement(txId, toAccountId);
+      await refreshAccountsAndLedger();
+    },
+
+    settleLoanOrigin: async (originLoanId, settleAccountId) => {
+      await core.init();
+      await core.txService.settleLoanOrigin(originLoanId, settleAccountId);
+      await refreshAccountsAndLedger();
+    },
+
+    importTransactions: async (records, syncAccountBalance = true) => {
+      await core.init();
+      const res = await core.txService.importTransactions(records, syncAccountBalance);
+      await refreshAccountsAndLedger();
+      return res;
+    },
+  };
+});

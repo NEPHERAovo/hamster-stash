@@ -138,26 +138,35 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({ onClose, params })
       .slice(0, 30);
   }, [transactions, categories, accounts, billSearchQuery]);
 
+  const editingItemId = editingItem?.id ?? null;
+  const prefillKind = params?.prefillKind;
+  const prefillName = params?.prefillName;
+  const prefillCostYuan = params?.prefillCostYuan;
+  const prefillBuyDate = params?.prefillBuyDate;
+  const editingItemRef = React.useRef(editingItem);
+  editingItemRef.current = editingItem;
+
   useEffect(() => {
-    if (editingItem) {
-      setKind(editingItem.kind || 'physical');
-      setName(editingItem.name);
-      setIcon(editingItem.icon || (editingItem.kind === 'subscription' ? 'credit-card' : 'box'));
-      setBuyDate(editingItem.buyDate);
-      setNote(editingItem.note || '');
-      setStatus(editingItem.status);
-      setBillingCycle(editingItem.billingCycle || 'monthly');
-      setRenewalAmountYuan(editingItem.renewalAmountCents ? centsToYuan(editingItem.renewalAmountCents) : '');
-      setNextRenewalDate(editingItem.nextRenewalDate || '');
+    const targetItem = editingItemRef.current;
+    if (targetItem) {
+      setKind(targetItem.kind || 'physical');
+      setName(targetItem.name);
+      setIcon(targetItem.icon || (targetItem.kind === 'subscription' ? 'credit-card' : 'box'));
+      setBuyDate(targetItem.buyDate);
+      setNote(targetItem.note || '');
+      setStatus(targetItem.status);
+      setBillingCycle(targetItem.billingCycle || 'monthly');
+      setRenewalAmountYuan(targetItem.renewalAmountCents ? centsToYuan(targetItem.renewalAmountCents) : '');
+      setNextRenewalDate(targetItem.nextRenewalDate || '');
       setCostYuan('');
       setSelectedAcctId('');
     } else {
       const today = todayDate();
-      const initialKind = params?.prefillKind || 'physical';
-      const initialCost = params?.prefillCostYuan || '';
-      const initialDate = params?.prefillBuyDate || today;
+      const initialKind = prefillKind || 'physical';
+      const initialCost = prefillCostYuan || '';
+      const initialDate = prefillBuyDate || today;
       setKind(initialKind);
-      setName(params?.prefillName || '');
+      setName(prefillName || '');
       setIcon(initialKind === 'subscription' ? 'credit-card' : 'box');
       setBuyDate(initialDate);
       setNote('');
@@ -166,12 +175,18 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({ onClose, params })
       setCostYuan(initialCost);
       setRenewalAmountYuan(initialCost);
       setNextRenewalDate(calculateNextRenewalDate(initialDate, 'monthly'));
-      setSelectedAcctId(accounts[0]?.id || '');
+      setSelectedAcctId('');
       setExpenseSource('new');
       setBillSearchQuery('');
       setSelectedExpenseId('');
     }
-  }, [editingItem, accounts, params]);
+  }, [editingItemId, prefillKind, prefillName, prefillCostYuan, prefillBuyDate]);
+
+  useEffect(() => {
+    if (!editingItemId && !selectedAcctId && accounts.length > 0) {
+      setSelectedAcctId(accounts[0].id);
+    }
+  }, [editingItemId, selectedAcctId, accounts]);
 
   const handleSubmit = async (e: React.SyntheticEvent) => {
     e.preventDefault();

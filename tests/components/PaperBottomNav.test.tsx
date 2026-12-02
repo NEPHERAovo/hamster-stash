@@ -1,9 +1,13 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import React from 'react';
 import { PaperBottomNav } from '../../src/components/layout/PaperBottomNav';
+import { usePluginUIStore } from '../../src/core/plugin/SlotStore';
 
 describe('PaperBottomNav component', () => {
+  afterEach(() => {
+    usePluginUIStore.setState({ navTabs: [] });
+  });
   it('renders all builtin navigation tabs', () => {
     const handleTabChange = vi.fn();
     render(<PaperBottomNav currentTab="ledger" onTabChange={handleTabChange} />);
@@ -40,6 +44,19 @@ describe('PaperBottomNav component', () => {
     );
     expect(screen.getByTitle('记账')).toBeInTheDocument();
 
+    usePluginUIStore.setState({
+      navTabs: [
+        {
+          pluginId: 'owned-items',
+          id: 'items',
+          label: '物品',
+          icon: 'package',
+          order: 25,
+          addAction: { title: '新建物品', modalId: 'item-form' },
+          component: () => null,
+        },
+      ],
+    });
     rerender(
       <PaperBottomNav
         currentTab="items"

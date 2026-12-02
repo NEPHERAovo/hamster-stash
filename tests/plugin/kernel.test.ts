@@ -173,9 +173,47 @@ describe('Plugin Kernel (插件微内核核心能力)', () => {
 
       const updatedUI = usePluginUIStore.getState();
       expect(updatedUI.slots['test.slot']?.length || 0).toBe(0);
+      expect(updatedUI.registeredSubPages['test-subpage']).toBeUndefined();
 
       const bypassResult = await manager.runMiddleware('test:hook', { val: 2 }, async (p) => p);
       expect(bypassResult).toEqual({ val: 2 });
+    });
+
+    it('rolls back partial registrations when onActivate throws and closes active plugin overlays on disable', async () => {
+      class FailingPlugin extends BasePlugin {
+        readonly manifest: PluginManifest = {
+          id: 'failing-plugin',
+          name: 'Failing Plugin',
+          version: '1.0.0',
+          description: 'Fails halfway',
+          icon: 'box',
+          defaultEnabled: false,
+        };
+        async onActivate(ctx: PluginContext): Promise<void> {
+          ctx.ui.registerSlot('fail.slot', () => 'X', 1);
+          ctx.ui.registerSubPage('fail-subpage', () => null);
+          ctx.ui.registerModal('fail-modal', () => null);
+          throw new Error('activation boom');
+        }
+      }
+
+      manager.registerPlugin(new FailingPlugin());
+      await expect(manager.enablePlugin('failing-plugin')).rejects.toThrow('activation boom');
+
+      const uiAfterFail = usePluginUIStore.getState();
+      expect(uiAfterFail.slots['fail.slot']?.length || 0).toBe(0);
+      expect(uiAfterFail.registeredSubPages['fail-subpage']).toBeUndefined();
+      expect(uiAfterFail.registeredModals['fail-modal']).toBeUndefined();
+
+      const okPlugin = new TestPlugin();
+      manager.registerPlugin(okPlugin);
+      await manager.enablePlugin('test-plugin');
+      usePluginUIStore.getState().openSubPage('test-subpage');
+      expect(usePluginUIStore.getState().activeSubPage?.id).toBe('test-subpage');
+
+      await manager.disablePlugin('test-plugin');
+      expect(usePluginUIStore.getState().activeSubPage).toBeNull();
+      expect(usePluginUIStore.getState().registeredSubPages['test-subpage']).toBeUndefined();
     });
 
     it('支持按需懒加载插件 (LazyPluginWrapper)，未启用时不执行载入逻辑', async () => {

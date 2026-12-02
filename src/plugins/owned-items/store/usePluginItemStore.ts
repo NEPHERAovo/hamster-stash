@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { PluginCollection, PluginContext } from '../../../plugin-sdk';
+import { todayDate, type PluginCollection, type PluginContext } from '../../../plugin-sdk';
 import type { Item, ItemStatus, ItemKind, ItemSortOption, SubscriptionCycle } from '../types';
 
 const VALID_SORT_OPTIONS: readonly ItemSortOption[] = [
@@ -13,6 +13,7 @@ const VALID_SORT_OPTIONS: readonly ItemSortOption[] = [
 
 let itemCollection: PluginCollection<Item> | null = null;
 let pluginSettings: PluginContext['settings'] | null = null;
+let itemsLoadSeq = 0;
 
 interface PluginItemState {
   items: Item[];
@@ -20,6 +21,7 @@ interface PluginItemState {
   sortOption: ItemSortOption;
   setCollection: (col: PluginCollection<Item>) => void;
   setSettings: (settings: PluginContext['settings']) => void;
+  reset: () => void;
   loadSortOption: () => Promise<void>;
   setSortOption: (sortOption: ItemSortOption) => void;
   loadItems: () => Promise<void>;
@@ -52,6 +54,13 @@ export const usePluginItemStore = create<PluginItemState>((set, get) => ({
     pluginSettings = settings;
   },
 
+  reset: () => {
+    itemsLoadSeq++;
+    itemCollection = null;
+    pluginSettings = null;
+    set({ items: [], loading: false, sortOption: 'date-desc' });
+  },
+
   loadSortOption: async () => {
     if (!pluginSettings) return;
     try {
@@ -71,13 +80,17 @@ export const usePluginItemStore = create<PluginItemState>((set, get) => ({
 
   loadItems: async () => {
     if (!itemCollection) return;
+    const seq = ++itemsLoadSeq;
     set({ loading: true });
     try {
       const items = await itemCollection.findAll();
       items.sort((a, b) => b.buyDate.localeCompare(a.buyDate));
+      if (seq !== itemsLoadSeq) return;
       set({ items, loading: false });
     } catch {
-      set({ loading: false });
+      if (seq === itemsLoadSeq) {
+        set({ loading: false });
+      }
     }
   },
 
@@ -123,7 +136,7 @@ export const usePluginItemStore = create<PluginItemState>((set, get) => ({
   changeStatus: async (id, status, endDate) => {
     const patch: Partial<Item> = { status };
     if (status === 'sold' || status === 'scrapped' || status === 'gifted' || status === 'idle') {
-      patch.endDate = endDate || new Date().toISOString().split('T')[0];
+      patch.endDate = endDate || todayDate();
     } else {
       patch.endDate = undefined;
     }

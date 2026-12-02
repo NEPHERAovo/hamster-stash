@@ -225,7 +225,10 @@ export const ItemDetailSubPage: React.FC<ItemDetailSubPageProps> = ({ onClose, p
             },
           },
         });
-        await changeStatus(item.id, 'sold', targetTx.date);
+        const latestAfterLink = usePluginItemStore.getState().items.find((i) => i.id === item.id);
+        if (latestAfterLink?.status !== 'sold' || latestAfterLink?.endDate !== targetTx.date) {
+          await changeStatus(item.id, 'sold', targetTx.date);
+        }
         setIsDisposePanelOpen(false);
         setSelectedIncomeTxId('');
       } catch (err) {
@@ -270,7 +273,10 @@ export const ItemDetailSubPage: React.FC<ItemDetailSubPageProps> = ({ onClose, p
             },
           },
         });
-        await changeStatus(item.id, 'sold', disposeDate);
+        const latestAfterRecord = usePluginItemStore.getState().items.find((i) => i.id === item.id);
+        if (latestAfterRecord?.status !== 'sold' || latestAfterRecord?.endDate !== disposeDate) {
+          await changeStatus(item.id, 'sold', disposeDate);
+        }
         setIsDisposePanelOpen(false);
         setSellPriceYuan('');
         setDisposeNote('');

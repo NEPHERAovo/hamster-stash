@@ -16,15 +16,26 @@ interface CategoryState {
   reorderCategories: (orderedIds: string[]) => Promise<void>;
 }
 
+let categoryLoadSeq = 0;
+
 export const useCategoryStore = create<CategoryState>((set, get) => ({
   categories: [],
   loading: false,
 
   loadCategories: async () => {
+    const seq = ++categoryLoadSeq;
     set({ loading: true });
-    await core.init();
-    const categories = await core.catService.listCategories();
-    set({ categories, loading: false });
+    try {
+      await core.init();
+      const categories = await core.catService.listCategories();
+      if (seq !== categoryLoadSeq) return;
+      set({ categories, loading: false });
+    } catch (err) {
+      if (seq === categoryLoadSeq) {
+        set({ loading: false });
+      }
+      throw err;
+    }
   },
 
   getByType: (type: CategoryType) => {

@@ -425,10 +425,6 @@ export const ImportSubPage: React.FC<ImportSubPageProps> = ({
         importTransactions,
       });
 
-      if (res.createdAccountCount > 0) {
-        await loadAccounts();
-      }
-
       const detailParts: string[] = [];
       if (res.wealthRollupCount > 0) {
         detailParts.push(`含理财月结 ${res.wealthRollupCount} 笔`);
@@ -448,8 +444,14 @@ export const ImportSubPage: React.FC<ImportSubPageProps> = ({
         );
       }
 
-      await loadCategories();
-      onImportSuccess?.();
+      if (onImportSuccess) {
+        onImportSuccess();
+      } else {
+        if (res.createdAccountCount > 0) {
+          await loadAccounts();
+        }
+        await loadCategories();
+      }
       handleClose();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : '导入失败');
