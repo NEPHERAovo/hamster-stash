@@ -21,6 +21,7 @@ import { cn } from '../../utils/cn';
 import { TimeWheelPanel } from './date-picker/TimeWheelPanel';
 import { normalizeTimeString } from './date-picker/datePickerUtils';
 import { DatePickerSubViews, type CalendarDayCell } from './date-picker/CalendarGridPanel';
+import { RangeSummaryBar, type RangeSelectionStage } from './date-picker/RangeSummaryBar';
 
 export type DatePickerMode = 'date' | 'datetime' | 'range' | 'month' | 'year';
 
@@ -102,7 +103,7 @@ export const PaperDatePickerModal: React.FC<PaperDatePickerModalProps> = ({
     rangeValue ?? { start: todayDate(), end: todayDate() }
   );
 
-  const [isSelectingEnd, setIsSelectingEnd] = useState(false);
+  const [rangeStage, setRangeStage] = useState<RangeSelectionStage>('auto-start');
 
   useEffect(() => {
     setMounted(true);
@@ -110,14 +111,15 @@ export const PaperDatePickerModal: React.FC<PaperDatePickerModalProps> = ({
 
   useEffect(() => {
     if (!isOpen) return;
-    if (mode === 'range' && rangeValue) {
-      setRange(rangeValue);
-      const p = parseLocalDate(rangeValue.start);
+    if (mode === 'range') {
+      const nextRange = rangeValue ?? { start: todayDate(), end: todayDate() };
+      setRange(nextRange);
+      const p = parseLocalDate(nextRange.start);
       if (p.isValid()) {
         setViewMonth(p);
         setYearPageStart(Math.floor(p.year() / 12) * 12);
       }
-      setIsSelectingEnd(false);
+      setRangeStage('auto-start');
       setSubView('calendar');
     } else if (mode === 'month') {
       const val = value || dayjs().format('YYYY-MM');
@@ -185,18 +187,53 @@ export const PaperDatePickerModal: React.FC<PaperDatePickerModalProps> = ({
   const handleSelectDay = useCallback(
     (dateStr: string) => {
       if (mode === 'range') {
-        if (!isSelectingEnd) {
+        if (rangeStage === 'pin-start') {
+          setRange((prev) =>
+            dateStr > prev.end ? { start: dateStr, end: dateStr } : { start: dateStr, end: prev.end }
+          );
+          return;
+        }
+        if (rangeStage === 'pin-end') {
+          setRange((prev) =>
+            dateStr < prev.start ? { start: dateStr, end: dateStr } : { start: prev.start, end: dateStr }
+          );
+          return;
+        }
+        if (rangeStage === 'auto-start') {
           setRange({ start: dateStr, end: dateStr });
-          setIsSelectingEnd(true);
+          setRangeStage('auto-end');
         } else {
-          setRange(dateStr < range.start ? { start: dateStr, end: range.start } : { start: range.start, end: dateStr });
-          setIsSelectingEnd(false);
+          setRange((prev) =>
+            dateStr < prev.start
+              ? { start: dateStr, end: prev.start }
+              : { start: prev.start, end: dateStr }
+          );
+          setRangeStage('auto-start');
         }
       } else {
         setSelectedDate(dateStr);
       }
     },
-    [mode, isSelectingEnd, range.start]
+    [mode, rangeStage]
+  );
+
+  const handleToggleRangeEndpoint = useCallback(
+    (endpoint: 'start' | 'end') => {
+      const targetStage: RangeSelectionStage = endpoint === 'start' ? 'pin-start' : 'pin-end';
+      if (rangeStage === targetStage) {
+        setRangeStage('auto-start');
+        return;
+      }
+      setRangeStage(targetStage);
+      const targetDateStr = endpoint === 'start' ? range.start : range.end;
+      const parsed = targetDateStr ? parseLocalDate(targetDateStr) : null;
+      if (parsed?.isValid()) {
+        setViewMonth(parsed);
+        setYearPageStart(Math.floor(parsed.year() / 12) * 12);
+      }
+      setSubView('calendar');
+    },
+    [range.end, range.start, rangeStage]
   );
 
   const handleSelectMonth = (monthIndex: number) => {
@@ -256,6 +293,20 @@ export const PaperDatePickerModal: React.FC<PaperDatePickerModalProps> = ({
           end: lastM.endOf('month').format('YYYY-MM-DD'),
         };
       },
+    },
+    {
+      label: '近3月',
+      getRange: () => ({
+        start: dayjs().subtract(2, 'month').startOf('month').format('YYYY-MM-DD'),
+        end: todayDate(),
+      }),
+    },
+    {
+      label: '今年',
+      getRange: () => ({
+        start: dayjs().startOf('year').format('YYYY-MM-DD'),
+        end: todayDate(),
+      }),
     },
   ];
 
@@ -349,14 +400,21 @@ export const PaperDatePickerModal: React.FC<PaperDatePickerModalProps> = ({
 
     if (mode === 'range') {
       return (
-        <div className="no-scrollbar flex items-center gap-1 overflow-x-auto">
+        <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
           {rangeQuickPresets.map((preset) => (
             <button
               key={preset.label}
               type="button"
               onClick={() => {
-                setRange(preset.getRange());
-                setIsSelectingEnd(false);
+                const nextRange = preset.getRange();
+                setRange(nextRange);
+                setRangeStage('auto-start');
+                const targetMonth = parseLocalDate(nextRange.end);
+                if (targetMonth.isValid()) {
+                  setViewMonth(targetMonth);
+                  setYearPageStart(Math.floor(targetMonth.year() / 12) * 12);
+                }
+                setSubView('calendar');
               }}
               className="shrink-0 cursor-pointer rounded-(--badge-radius) bg-(--paper-sunken)/70 px-2 py-0.5 font-mono text-[11px] text-(--ink-secondary) hover:bg-(--paper-sunken) hover:text-(--ink-primary)"
             >
@@ -460,6 +518,14 @@ export const PaperDatePickerModal: React.FC<PaperDatePickerModalProps> = ({
 
         {subView === 'calendar' && mode === 'datetime' && (
           <TimeWheelPanel selectedTime={selectedTime} onChangeTime={setSelectedTime} />
+        )}
+
+        {mode === 'range' && (
+          <RangeSummaryBar
+            range={range}
+            stage={rangeStage}
+            onToggleEndpoint={handleToggleRangeEndpoint}
+          />
         )}
 
         <div className="mt-3.5 flex items-center gap-2 border-t border-dashed border-(--rule-hairline)/60 pt-3">

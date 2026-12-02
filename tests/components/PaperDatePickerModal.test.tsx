@@ -214,6 +214,140 @@ describe('PaperDatePickerModal', () => {
     });
   });
 
+  it('displays start/end summary bar with day count and supports pinned single-endpoint editing', () => {
+    const handleRangeChange = vi.fn();
+
+    render(
+      <PaperDatePickerModal
+        isOpen={true}
+        onClose={vi.fn()}
+        mode="range"
+        rangeValue={{ start: '2026-11-05', end: '2026-11-20' }}
+        onRangeChange={handleRangeChange}
+      />
+    );
+
+    expect(screen.getByText('共 16 天')).toBeInTheDocument();
+
+    const startSlot = screen.getByRole('button', { name: /开始/ });
+    const endSlot = screen.getByRole('button', { name: /结束/ });
+    expect(startSlot).toHaveAttribute('aria-pressed', 'false');
+    expect(endSlot).toHaveAttribute('aria-pressed', 'false');
+
+    // Pin start and adjust multiple times without overwriting end
+    fireEvent.click(startSlot);
+    expect(startSlot).toHaveAttribute('aria-pressed', 'true');
+
+    fireEvent.click(screen.getByRole('button', { name: '7' }));
+    expect(startSlot).toHaveTextContent('2026-11-07');
+    expect(endSlot).toHaveTextContent('2026-11-20');
+    expect(screen.getByText('共 14 天')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '10' }));
+    expect(startSlot).toHaveTextContent('2026-11-10');
+    expect(endSlot).toHaveTextContent('2026-11-20');
+    expect(startSlot).toHaveAttribute('aria-pressed', 'true');
+
+    // Clicking the already pinned slot toggles pinning off back to auto-range
+    fireEvent.click(startSlot);
+    expect(startSlot).toHaveAttribute('aria-pressed', 'false');
+
+    // Switch to pinning end
+    fireEvent.click(endSlot);
+    expect(endSlot).toHaveAttribute('aria-pressed', 'true');
+
+    fireEvent.click(screen.getByRole('button', { name: '24' }));
+    expect(startSlot).toHaveTextContent('2026-11-10');
+    expect(endSlot).toHaveTextContent('2026-11-24');
+
+    fireEvent.click(screen.getByRole('button', { name: '确定' }));
+    expect(handleRangeChange).toHaveBeenCalledWith({
+      start: '2026-11-10',
+      end: '2026-11-24',
+    });
+  });
+
+  it('collapses range when pinned endpoint crosses the opposite boundary and jumps month on slot click', () => {
+    const handleRangeChange = vi.fn();
+
+    render(
+      <PaperDatePickerModal
+        isOpen={true}
+        onClose={vi.fn()}
+        mode="range"
+        rangeValue={{ start: '2026-09-10', end: '2026-11-20' }}
+        onRangeChange={handleRangeChange}
+      />
+    );
+
+    // Initially opens on start month (2026-09)
+    expect(screen.getByText('2026年')).toBeInTheDocument();
+    expect(screen.getByText('9月')).toBeInTheDocument();
+
+    // Clicking end slot jumps calendar view directly to 2026-11
+    const endSlot = screen.getByRole('button', { name: /结束/ });
+    fireEvent.click(endSlot);
+    expect(screen.getByText('11月')).toBeInTheDocument();
+
+    // Navigate back to 2026-09 via month subview and select a date earlier than start while end is pinned -> collapses
+    fireEvent.click(screen.getByTitle('点击选择月份'));
+    fireEvent.click(screen.getByRole('button', { name: '9月' }));
+    fireEvent.click(screen.getByRole('button', { name: '7' }));
+    expect(screen.getByRole('button', { name: /开始/ })).toHaveTextContent('2026-09-07');
+    expect(endSlot).toHaveTextContent('2026-09-07');
+    expect(screen.getByText('共 1 天')).toBeInTheDocument();
+
+    // Pin start, navigate to 10月, select day 10 (> 2026-09-07) -> collapses both to 2026-10-10
+    const startSlot = screen.getByRole('button', { name: /开始/ });
+    fireEvent.click(startSlot);
+    fireEvent.click(screen.getByTitle('点击选择月份'));
+    fireEvent.click(screen.getByRole('button', { name: '10月' }));
+    fireEvent.click(screen.getByRole('button', { name: '10' }));
+    expect(startSlot).toHaveTextContent('2026-10-10');
+    expect(endSlot).toHaveTextContent('2026-10-10');
+
+    fireEvent.click(screen.getByRole('button', { name: '确定' }));
+    expect(handleRangeChange).toHaveBeenCalledWith({
+      start: '2026-10-10',
+      end: '2026-10-10',
+    });
+  });
+
+  it('shows pending-end state during two-step selection and supports 近3月 / 今年 presets', () => {
+    const handleRangeChange = vi.fn();
+
+    render(
+      <PaperDatePickerModal
+        isOpen={true}
+        onClose={vi.fn()}
+        mode="range"
+        rangeValue={{ start: '2026-11-01', end: '2026-11-05' }}
+        onRangeChange={handleRangeChange}
+      />
+    );
+
+    const endSlot = screen.getByRole('button', { name: /结束/ });
+    fireEvent.click(screen.getByRole('button', { name: '12' }));
+    expect(endSlot).toHaveAttribute('data-pending', 'true');
+
+    fireEvent.click(screen.getByRole('button', { name: '18' }));
+    expect(endSlot).toHaveAttribute('data-pending', 'false');
+
+    fireEvent.click(screen.getByRole('button', { name: '近3月' }));
+    fireEvent.click(screen.getByRole('button', { name: '确定' }));
+    expect(handleRangeChange).toHaveBeenLastCalledWith({
+      start: dayjs().subtract(2, 'month').startOf('month').format('YYYY-MM-DD'),
+      end: todayDate(),
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '今年' }));
+    fireEvent.click(screen.getByRole('button', { name: '确定' }));
+    expect(handleRangeChange).toHaveBeenLastCalledWith({
+      start: dayjs().startOf('year').format('YYYY-MM-DD'),
+      end: todayDate(),
+    });
+  });
+
   it('applies range presets such as 最近7天 and 本月', () => {
     const handleRangeChange = vi.fn();
     const handleClose = vi.fn();
