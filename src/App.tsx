@@ -41,9 +41,17 @@ import { useAccountStore } from './stores/useAccountStore';
 import { useCategoryStore } from './stores/useCategoryStore';
 import { useThemeStore } from './stores/useThemeStore';
 import { resolveMonthlyBudget, usePreferenceStore } from './stores/usePreferenceStore';
-import { computeMonthSummary, getIncludedNetWorthAccountIds } from './domain/finance/balanceCalculator';
+import {
+  computeMonthSummary,
+  filterTransactionsByIncludedAccounts,
+  getIncludedNetWorthAccountIds,
+} from './domain/finance/balanceCalculator';
 import { projectTransactionsForMonth } from './domain/finance/amortization';
-import type { PeriodMode } from './domain/finance/periodStats';
+import {
+  computeCategoryDonutStats,
+  filterTransactionsByPeriod,
+  type PeriodMode,
+} from './domain/finance/periodStats';
 import { isCreditAccount, type Account } from './types/account';
 import type { Transaction } from './types/transaction';
 import { usePluginUIStore } from './core/plugin/SlotStore';
@@ -93,9 +101,8 @@ export function App() {
 
   const handleSelectTransaction = (tx: Transaction) => {
     const originalTxId = (tx.ext?.amortize as Record<string, unknown> | undefined)?.originalTxId as string | undefined;
-    const targetTx = originalTxId
-      ? transactions.find((t) => t.id === originalTxId) || tx
-      : tx;
+    const lookupId = originalTxId ?? tx.id;
+    const targetTx = transactions.find((t) => t.id === lookupId) || tx;
 
     if (targetTx.type === 'transfer') {
       setEditingTransferTx(targetTx);
@@ -339,6 +346,68 @@ export function App() {
       isAmortizationEnabled,
     });
   }, [currentMonthTransactions, displayTransactions, includedAccountIds, currentMonth, isAmortizationEnabled]);
+
+  const liveCategoryDrilldown = useMemo<CategoryDrilldownData | null>(() => {
+    if (!activeCategoryDrilldown) return null;
+    if (!activeCategoryDrilldown.periodStart || !activeCategoryDrilldown.periodEnd) {
+      return activeCategoryDrilldown;
+    }
+
+    const activeTxType: 'expense' | 'income' =
+      activeCategoryDrilldown.txType ??
+      (activeCategoryDrilldown.category.type === 'income' ? 'income' : 'expense');
+    const drillMode = activeCategoryDrilldown.mode ?? statsMode;
+    const drillPeriodKey = activeCategoryDrilldown.periodKey ?? activeCategoryDrilldown.periodStart.slice(0, 7);
+    const scopedIncludedIds = accounts.length > 0 ? includedAccountIds : undefined;
+    const scopedAll = filterTransactionsByIncludedAccounts(displayTransactions, scopedIncludedIds);
+    const periodTxs =
+      drillMode === 'month' && isAmortizationEnabled
+        ? projectTransactionsForMonth(scopedAll, drillPeriodKey)
+        : filterTransactionsByPeriod(
+            scopedAll,
+            activeCategoryDrilldown.periodStart,
+            activeCategoryDrilldown.periodEnd
+          );
+
+    const categoryId = activeCategoryDrilldown.category.id;
+    const latestCat = categories.find((c) => c.id === categoryId) ?? activeCategoryDrilldown.category;
+    const statsRes = computeCategoryDonutStats(
+      periodTxs,
+      categories,
+      displayTransactions,
+      isAmortizationEnabled,
+      drillPeriodKey,
+      drillMode,
+      activeTxType,
+      scopedIncludedIds
+    );
+    const statItem = statsRes.items.find((d) => d.categoryId === categoryId);
+    const catTxs = periodTxs.filter(
+      (tx) =>
+        tx.categoryId === categoryId &&
+        tx.type === activeTxType &&
+        (activeTxType === 'expense' || !tx.offsetTransactionId)
+    );
+
+    return {
+      ...activeCategoryDrilldown,
+      category: latestCat,
+      transactions: catTxs,
+      totalExpense: statItem ? statItem.amount : 0,
+      categoryPercentage: statItem ? statItem.percentage : 0,
+      previousAmount: statItem?.previousAmount,
+      momRate: statItem?.momRate,
+      isNew: statItem?.isNew,
+    };
+  }, [
+    activeCategoryDrilldown,
+    accounts.length,
+    includedAccountIds,
+    displayTransactions,
+    categories,
+    isAmortizationEnabled,
+    statsMode,
+  ]);
 
   const scrollActiveTabToTop = (behavior: ScrollBehavior = 'smooth') => {
     const scrollTarget =
@@ -686,19 +755,19 @@ export function App() {
       </SubPageShell>
 
       <SubPageShell
-        isOpen={Boolean(activeCategoryDrilldown)}
+        isOpen={Boolean(liveCategoryDrilldown)}
         onClose={() => setActiveCategoryDrilldown(null)}
         header={
           <PageHeader
-            title={activeCategoryDrilldown?.category.name || '分类明细'}
+            title={liveCategoryDrilldown?.category.name || '分类明细'}
             centerTitle={true}
             leftAction={<SubPageBackButton label="统计" />}
           />
         }
       >
-        {activeCategoryDrilldown && (
+        {liveCategoryDrilldown && (
           <CategoryDetailSubPage
-            data={activeCategoryDrilldown}
+            data={liveCategoryDrilldown}
             categories={categories}
             accounts={accounts}
             onSelectTransaction={handleSelectTransaction}

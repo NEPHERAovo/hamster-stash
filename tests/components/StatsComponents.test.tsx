@@ -545,4 +545,43 @@ describe('Modular Stats & UI Components', () => {
     expect(nextTransitionEl).toBeInTheDocument();
     expect(nextTransitionEl).not.toBe(initialTransitionEl);
   });
+
+  it('refreshes open CategoryDetailSubPage live when a transaction changes category', () => {
+    const ym = currentYearMonth();
+    const cats = [
+      { id: 'cat_food', name: '餐饮', type: 'expense' as const, icon: 'utensils', color: 'var(--cat-food)', sortOrder: 1, createdAt: '', updatedAt: '' },
+      { id: 'cat_other', name: '其他', type: 'expense' as const, icon: 'squares-four', color: 'var(--cat-edu)', sortOrder: 2, createdAt: '', updatedAt: '' },
+    ];
+    const accts = [
+      { id: 'acct_1', name: '现金', type: 'savings' as const, balance: 100000, sortOrder: 1, createdAt: '', updatedAt: '' },
+    ];
+    const initialTxs = [
+      {
+        id: 'tx_move_me',
+        type: 'expense' as const,
+        amount: 2500,
+        categoryId: 'cat_food',
+        accountId: 'acct_1',
+        date: `${ym}-10`,
+        note: '可移动消费',
+        createdAt: `${ym}-10T10:00:00.000Z`,
+        updatedAt: `${ym}-10T10:00:00.000Z`,
+      },
+    ];
+
+    const { rerender } = render(
+      <StatsView allTransactions={initialTxs} categories={cats} accounts={accts} />
+    );
+
+    const foodRow = screen.getByTitle('查看「餐饮」明细');
+    fireEvent.click(foodRow);
+    expect(screen.getByText('分类明细')).toBeInTheDocument();
+    expect(screen.getAllByText('可移动消费').length).toBeGreaterThanOrEqual(2);
+
+    const updatedTxs = [{ ...initialTxs[0], categoryId: 'cat_other' }];
+    rerender(<StatsView allTransactions={updatedTxs} categories={cats} accounts={accts} />);
+
+    expect(screen.getByText('分类明细')).toBeInTheDocument();
+    expect(screen.getAllByText('可移动消费').length).toBe(1);
+  });
 });

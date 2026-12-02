@@ -712,5 +712,43 @@ describe('AddTransactionModal - Amortization (分期支出)', () => {
         resolveSubmit({ id: 'tx_single' });
       });
     });
+
+    it('keeps an archived category visible and selected when editing a historical transaction', () => {
+      const archivedCat: Category = {
+        id: 'cat_archived_legacy',
+        name: '已停用分类',
+        type: 'expense',
+        icon: 'squares-four',
+        color: '#ccc',
+        sortOrder: 9,
+        isArchived: true,
+        createdAt: '',
+        updatedAt: '',
+      };
+      useCategoryStore.setState({ categories: [mockCategory, archivedCat] });
+
+      const historicalTx: Transaction = {
+        id: 'tx_archived_cat',
+        type: 'expense',
+        amount: 3200,
+        accountId: 'acct_1',
+        categoryId: 'cat_archived_legacy',
+        date: todayDate(),
+        createdAt: `${todayDate()}T10:00:00.000Z`,
+        updatedAt: `${todayDate()}T10:00:00.000Z`,
+      };
+
+      render(
+        <AddTransactionModal
+          isOpen={true}
+          onClose={vi.fn()}
+          editingTransaction={historicalTx}
+        />
+      );
+
+      const archivedBtn = screen.getByRole('button', { name: '已停用分类' });
+      expect(archivedBtn).toBeInTheDocument();
+      expect(archivedBtn.className).toContain('font-semibold');
+    });
   });
 });

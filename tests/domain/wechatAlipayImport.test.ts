@@ -23,6 +23,7 @@ import {
 import {
   extractCategoriesFromCsv,
   extractTransactionTypesFromCsv,
+  mapConfiguredCsvRows,
   mapElephantCsvRows,
 } from '../../src/domain/import-export/csvMapper';
 import { IMPORT_PRESETS } from '../../src/domain/import-export/importPresets';
@@ -528,5 +529,42 @@ describe('WeChat & Alipay ImportService Integration', () => {
     });
     expect(res3.importedCount).toBe(0);
     expect(res3.duplicateCount).toBe(1);
+  });
+
+  it('maps mixed expense and income rows sharing raw category 其他 to type-matching categories without cross-type contamination', () => {
+    const headers = ['日期', '分类', '收支', '金额', '账户'];
+    const rows = [
+      ['2026-11-10', '其他', '支出', '50.00', '默认账户'],
+      ['2026-11-11', '其他', '收入', '80.00', '默认账户'],
+    ];
+
+    const mappedWithExpenseChoice = mapConfiguredCsvRows(headers, rows, {
+      mapping: { dateCol: '日期', categoryCol: '分类', typeCol: '收支', amountCol: '金额', accountCol: '账户' },
+      categoryMapping: { 其他: 'cat_other' },
+      defaultAccountId: defaultAccount.id,
+      defaultExpenseCategoryId: 'cat_other',
+      defaultIncomeCategoryId: 'cat_other_in',
+      existingCategories: categories,
+      existingAccounts: [defaultAccount],
+    });
+
+    expect(mappedWithExpenseChoice.records).toHaveLength(2);
+    expect(mappedWithExpenseChoice.records[0].type).toBe('expense');
+    expect(mappedWithExpenseChoice.records[0].categoryId).toBe('cat_other');
+    expect(mappedWithExpenseChoice.records[1].type).toBe('income');
+    expect(mappedWithExpenseChoice.records[1].categoryId).toBe('cat_other_in');
+
+    const mappedUnconfigured = mapConfiguredCsvRows(headers, rows, {
+      mapping: { dateCol: '日期', categoryCol: '分类', typeCol: '收支', amountCol: '金额', accountCol: '账户' },
+      categoryMapping: {},
+      defaultAccountId: defaultAccount.id,
+      defaultExpenseCategoryId: 'cat_other',
+      defaultIncomeCategoryId: 'cat_other_in',
+      existingCategories: categories,
+      existingAccounts: [defaultAccount],
+    });
+
+    expect(mappedUnconfigured.records[0].categoryId).toBe('cat_other');
+    expect(mappedUnconfigured.records[1].categoryId).toBe('cat_other_in');
   });
 });

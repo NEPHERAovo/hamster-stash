@@ -350,6 +350,30 @@ describe('TransactionService & Core Bookkeeping Logic', () => {
       expect((await acctRepo.findById('acct_wechat'))?.balance).toBe(100000);
       expect(await txRepo.findAll()).toHaveLength(0);
     });
+
+    it('rejects recording or updating a transaction with a mismatched category type', async () => {
+      await expect(
+        txService.recordTransaction({
+          type: 'expense',
+          amount: 1000,
+          accountId: 'acct_wechat',
+          categoryId: 'cat_salary',
+          date: '2026-10-12',
+        })
+      ).rejects.toThrow('分类类型与交易收支类型不匹配');
+
+      const valid = await txService.recordTransaction({
+        type: 'expense',
+        amount: 1000,
+        accountId: 'acct_wechat',
+        categoryId: 'cat_food',
+        date: '2026-10-12',
+      });
+
+      await expect(
+        txService.updateTransaction(valid.id, { categoryId: 'cat_salary' })
+      ).rejects.toThrow('分类类型与交易收支类型不匹配');
+    });
   });
 
   describe('财务结余与汇算规则 (Financial Calculations)', () => {

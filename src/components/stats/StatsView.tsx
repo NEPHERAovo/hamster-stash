@@ -66,6 +66,11 @@ export interface CategoryDrilldownData {
   previousAmount?: number;
   momRate?: number | null;
   isNew?: boolean;
+  txType?: 'expense' | 'income';
+  periodKey?: string;
+  periodStart?: string;
+  periodEnd?: string;
+  mode?: PeriodMode;
 }
 
 export interface StatsViewProps {
@@ -430,10 +435,26 @@ export const StatsView: React.FC<StatsViewProps> = ({
   }, [mode, currentDate]);
 
   const handleSelectCategory = (categoryId: string) => {
-    const targetCategory = categories.find((c) => c.id === categoryId);
-    if (!targetCategory) return;
+    const activeTxType: 'expense' | 'income' =
+      compositionDimension === 'income' ? 'income' : 'expense';
     const statItem = donutItems.find((d) => d.categoryId === categoryId);
-    const catTxs = periodTransactions.filter((tx) => tx.categoryId === categoryId);
+    const targetCategory: Category =
+      categories.find((c) => c.id === categoryId) ?? {
+        id: categoryId,
+        name: statItem?.name || '其他',
+        type: activeTxType,
+        icon: statItem?.icon || 'squares-four',
+        color: statItem?.color || 'var(--cat-edu)',
+        sortOrder: 999,
+        createdAt: '',
+        updatedAt: '',
+      };
+    const catTxs = periodTransactions.filter(
+      (tx) =>
+        tx.categoryId === categoryId &&
+        tx.type === activeTxType &&
+        (activeTxType === 'expense' || !tx.offsetTransactionId)
+    );
     const drilldownData: CategoryDrilldownData = {
       category: targetCategory,
       periodLabel: formattedPeriodTitle,
@@ -443,6 +464,11 @@ export const StatsView: React.FC<StatsViewProps> = ({
       previousAmount: statItem?.previousAmount,
       momRate: statItem?.momRate,
       isNew: statItem?.isNew,
+      txType: activeTxType,
+      periodKey: periodInfo.key,
+      periodStart: periodInfo.start,
+      periodEnd: periodInfo.end,
+      mode,
     };
     if (onOpenCategoryDrilldown) {
       onOpenCategoryDrilldown(drilldownData);
@@ -450,6 +476,32 @@ export const StatsView: React.FC<StatsViewProps> = ({
       setInternalDrilldown(drilldownData);
     }
   };
+
+  const liveInternalDrilldown = useMemo<CategoryDrilldownData | null>(() => {
+    if (!internalDrilldown) return null;
+    const activeTxType: 'expense' | 'income' =
+      internalDrilldown.txType ??
+      (internalDrilldown.category.type === 'income' ? 'income' : 'expense');
+    const categoryId = internalDrilldown.category.id;
+    const latestCat = categories.find((c) => c.id === categoryId) ?? internalDrilldown.category;
+    const statItem = donutItems.find((d) => d.categoryId === categoryId);
+    const catTxs = periodTransactions.filter(
+      (tx) =>
+        tx.categoryId === categoryId &&
+        tx.type === activeTxType &&
+        (activeTxType === 'expense' || !tx.offsetTransactionId)
+    );
+    return {
+      ...internalDrilldown,
+      category: latestCat,
+      transactions: catTxs,
+      totalExpense: statItem ? statItem.amount : 0,
+      categoryPercentage: statItem ? statItem.percentage : 0,
+      previousAmount: statItem?.previousAmount,
+      momRate: statItem?.momRate,
+      isNew: statItem?.isNew,
+    };
+  }, [internalDrilldown, categories, donutItems, periodTransactions]);
 
   return (
     <div className="flex size-full min-h-0 flex-col">
@@ -738,19 +790,19 @@ export const StatsView: React.FC<StatsViewProps> = ({
       </div>
 
       <SubPageShell
-        isOpen={Boolean(internalDrilldown)}
+        isOpen={Boolean(liveInternalDrilldown)}
         onClose={() => setInternalDrilldown(null)}
         header={
           <PageHeader
-            title={internalDrilldown?.category.name || '分类明细'}
+            title={liveInternalDrilldown?.category.name || '分类明细'}
             centerTitle={true}
             leftAction={<SubPageBackButton label="统计" />}
           />
         }
       >
-        {internalDrilldown && (
+        {liveInternalDrilldown && (
           <CategoryDetailSubPage
-            data={internalDrilldown}
+            data={liveInternalDrilldown}
             categories={categories}
             accounts={accounts}
             onSelectTransaction={onSelectTransaction}

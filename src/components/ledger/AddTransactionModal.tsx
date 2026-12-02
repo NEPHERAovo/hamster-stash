@@ -253,10 +253,22 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
 
   const currentCategories = useMemo(() => {
     if (txType === 'loan') return [];
-    return categories
+    const active = categories
       .filter((c) => c.type === txType && !c.isArchived)
       .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
-  }, [categories, txType]);
+    if (editingTransaction && editingTransaction.type === txType) {
+      const archivedCurrent = categories.find(
+        (c) =>
+          c.id === editingTransaction.categoryId &&
+          c.type === txType &&
+          Boolean(c.isArchived)
+      );
+      if (archivedCurrent && !active.some((c) => c.id === archivedCurrent.id)) {
+        return [...active, archivedCurrent];
+      }
+    }
+    return active;
+  }, [categories, txType, editingTransaction]);
 
   const selectedLoanFlow = useMemo(() => {
     return LOAN_FLOW_OPTIONS.find((item) => item.id === selectedCatId) || LOAN_FLOW_OPTIONS[0];

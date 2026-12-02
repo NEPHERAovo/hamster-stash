@@ -60,6 +60,87 @@ function normalizeSimpleCollection<T extends { id?: string }>(
   return { items: nextItems, idMap, changed };
 }
 
+function pickCanonicalCategory(candidates: Category[]): Category {
+  return [...candidates].sort((a, b) => {
+    const aSys = a.isSystem ? 0 : 1;
+    const bSys = b.isSystem ? 0 : 1;
+    if (aSys !== bSys) return aSys - bSys;
+    const aArch = a.isArchived ? 1 : 0;
+    const bArch = b.isArchived ? 1 : 0;
+    if (aArch !== bArch) return aArch - bArch;
+    const aOrder = a.sortOrder ?? Number.MAX_SAFE_INTEGER;
+    const bOrder = b.sortOrder ?? Number.MAX_SAFE_INTEGER;
+    if (aOrder !== bOrder) return aOrder - bOrder;
+    return a.id.localeCompare(b.id);
+  })[0];
+}
+
+function deduplicateCategories(
+  categories: Category[]
+): { categories: Category[]; dedupIdMap: Map<string, string>; changed: boolean } {
+  const activeByKey = new Map<string, Category[]>();
+  for (const cat of categories) {
+    if ((cat as Category & Partial<StoredEntity>).deletedAt) continue;
+    const key = `${cat.type}:${cat.name.trim().toLowerCase()}`;
+    const list = activeByKey.get(key);
+    if (list) list.push(cat);
+    else activeByKey.set(key, [cat]);
+  }
+
+  const dedupIdMap = new Map<string, string>();
+  const dropIds = new Set<string>();
+  for (const group of activeByKey.values()) {
+    if (group.length <= 1) continue;
+    const winner = pickCanonicalCategory(group);
+    for (const item of group) {
+      if (item.id !== winner.id) {
+        dedupIdMap.set(item.id, winner.id);
+        dropIds.add(item.id);
+      }
+    }
+  }
+
+  if (dropIds.size === 0) {
+    return { categories, dedupIdMap, changed: false };
+  }
+
+  const nextCategories = categories
+    .filter((c) => !dropIds.has(c.id))
+    .map((c) => (c.parentId && dedupIdMap.has(c.parentId) ? { ...c, parentId: dedupIdMap.get(c.parentId) } : c));
+
+  return { categories: nextCategories, dedupIdMap, changed: true };
+}
+
+function resolveFallbackCategoryIdForType(
+  txType: 'expense' | 'income',
+  sourceCategory: Category | undefined,
+  activeCategories: Category[]
+): string | undefined {
+  const sameType = activeCategories.filter((c) => c.type === txType);
+  if (sameType.length === 0) return undefined;
+
+  if (sourceCategory?.name) {
+    const lowerName = sourceCategory.name.trim().toLowerCase();
+    const sameNameActive = sameType.find(
+      (c) => !c.isArchived && c.name.trim().toLowerCase() === lowerName
+    );
+    if (sameNameActive) return sameNameActive.id;
+    const sameNameAny = sameType.find((c) => c.name.trim().toLowerCase() === lowerName);
+    if (sameNameAny) return sameNameAny.id;
+  }
+
+  const defaultOtherId = txType === 'income' ? 'cat_other_in' : 'cat_other';
+  const defaultOther = sameType.find((c) => c.id === defaultOtherId);
+  if (defaultOther) return defaultOther.id;
+
+  const namedOther =
+    sameType.find((c) => !c.isArchived && c.name.trim() === '其他') ??
+    sameType.find((c) => c.name.trim() === '其他');
+  if (namedOther) return namedOther.id;
+
+  return (sameType.find((c) => !c.isArchived) ?? sameType[0]).id;
+}
+
 export function normalizeDataIds(data: ExportData): { data: ExportData; changed: boolean } {
   const acctRes = normalizeSimpleCollection<Account>(
     data.accounts || [],
@@ -86,30 +167,79 @@ export function normalizeDataIds(data: ExportData): { data: ExportData; changed:
     (entry) => JSON.stringify(entry)
   );
 
-  if (!acctRes.changed && !catRes.changed && !txRes.changed && !pluginRes.changed) {
-    return { data, changed: false };
-  }
-
   const mapId = (map: Map<string, string>, id?: string) => (id ? map.get(id) ?? id : id);
   const mappedAccounts = acctRes.idMap.size
     ? acctRes.items.map((a) =>
         a.repaymentAccountId ? { ...a, repaymentAccountId: mapId(acctRes.idMap, a.repaymentAccountId) } : a
       )
     : acctRes.items;
-  const mappedCategories = catRes.idMap.size
+  const idMappedCategories = catRes.idMap.size
     ? catRes.items.map((c) => (c.parentId ? { ...c, parentId: mapId(catRes.idMap, c.parentId) } : c))
     : catRes.items;
-  const mappedTxs =
-    acctRes.idMap.size || catRes.idMap.size || txRes.idMap.size
-      ? txRes.items.map((tx) => ({
-          ...tx,
-          accountId: mapId(acctRes.idMap, tx.accountId)!,
-          categoryId: mapId(catRes.idMap, tx.categoryId)!,
-          ...(tx.toAccountId ? { toAccountId: mapId(acctRes.idMap, tx.toAccountId) } : {}),
-          ...(tx.offsetTransactionId ? { offsetTransactionId: mapId(txRes.idMap, tx.offsetTransactionId) } : {}),
-          ...(tx.relatedLoanId ? { relatedLoanId: mapId(txRes.idMap, tx.relatedLoanId) } : {}),
-        }))
-      : txRes.items;
+  const dedupRes = deduplicateCategories(idMappedCategories);
+  const mappedCategories = dedupRes.categories;
+
+  const activeCategories = mappedCategories.filter(
+    (c) => !(c as Category & Partial<StoredEntity>).deletedAt
+  );
+  const activeCatById = new Map(activeCategories.map((c) => [c.id, c]));
+
+  let txCategoryRepaired = false;
+  const mappedTxs = txRes.items.map((tx) => {
+    const nextAcctId = mapId(acctRes.idMap, tx.accountId)!;
+    const rawCatId = mapId(dedupRes.dedupIdMap, mapId(catRes.idMap, tx.categoryId))!;
+    let nextCatId = rawCatId;
+
+    if (
+      !(tx as Transaction & Partial<StoredEntity>).deletedAt &&
+      (tx.type === 'expense' || tx.type === 'income') &&
+      activeCategories.length > 0
+    ) {
+      const cat = activeCatById.get(nextCatId);
+      if (!cat || cat.type !== tx.type) {
+        const repairedId = resolveFallbackCategoryIdForType(tx.type, cat, activeCategories);
+        if (repairedId && repairedId !== nextCatId) {
+          nextCatId = repairedId;
+          txCategoryRepaired = true;
+        }
+      }
+    }
+
+    const nextToAcctId = tx.toAccountId ? mapId(acctRes.idMap, tx.toAccountId) : undefined;
+    const nextOffsetId = tx.offsetTransactionId ? mapId(txRes.idMap, tx.offsetTransactionId) : undefined;
+    const nextRelatedLoanId = tx.relatedLoanId ? mapId(txRes.idMap, tx.relatedLoanId) : undefined;
+
+    if (
+      nextAcctId === tx.accountId &&
+      nextCatId === tx.categoryId &&
+      nextToAcctId === tx.toAccountId &&
+      nextOffsetId === tx.offsetTransactionId &&
+      nextRelatedLoanId === tx.relatedLoanId
+    ) {
+      return tx;
+    }
+
+    return {
+      ...tx,
+      accountId: nextAcctId,
+      categoryId: nextCatId,
+      ...(tx.toAccountId ? { toAccountId: nextToAcctId } : {}),
+      ...(tx.offsetTransactionId ? { offsetTransactionId: nextOffsetId } : {}),
+      ...(tx.relatedLoanId ? { relatedLoanId: nextRelatedLoanId } : {}),
+    };
+  });
+
+  const changed =
+    acctRes.changed ||
+    catRes.changed ||
+    txRes.changed ||
+    pluginRes.changed ||
+    dedupRes.changed ||
+    txCategoryRepaired;
+
+  if (!changed) {
+    return { data, changed: false };
+  }
 
   return {
     changed: true,

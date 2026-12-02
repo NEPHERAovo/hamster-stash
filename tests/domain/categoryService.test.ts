@@ -78,4 +78,19 @@ describe('CategoryService & DataLifecycleService', () => {
     const afterCats = await catService.listCategories();
     expect(afterCats.length).toBeGreaterThan(10);
   });
+
+  it('rejects duplicate category names within the same type while allowing same names across expense and income', async () => {
+    const expOther = await catService.createCategory({ name: '其他', type: 'expense' });
+    const incOther = await catService.createCategory({ name: '其他', type: 'income' });
+    expect(expOther.id).not.toBe(incOther.id);
+
+    await expect(
+      catService.createCategory({ name: ' 其他 ', type: 'expense' })
+    ).rejects.toThrow('已存在同名分类');
+
+    const expFood = await catService.createCategory({ name: '餐饮', type: 'expense' });
+    await expect(
+      catService.updateCategory(expFood.id, { name: '其他' })
+    ).rejects.toThrow('已存在同名分类');
+  });
 });

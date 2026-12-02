@@ -190,6 +190,9 @@ export class TransactionService {
       if (!cat) {
         throw new Error(`分类不存在: ${input.categoryId}`);
       }
+      if ((input.type === 'expense' || input.type === 'income') && cat.type !== input.type) {
+        throw new Error('分类类型与交易收支类型不匹配');
+      }
     }
 
     if (input.type === 'transfer') {

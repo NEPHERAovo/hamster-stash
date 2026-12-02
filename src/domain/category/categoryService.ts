@@ -27,11 +27,19 @@ export class CategoryService {
     }
 
     const currentCats = await this.catRepo.findAll();
+    const catType = data.type || 'expense';
+    const normalizedName = trimmed.toLowerCase();
+    const duplicate = currentCats.find(
+      (c) => c.type === catType && c.name.trim().toLowerCase() === normalizedName
+    );
+    if (duplicate) {
+      throw new Error('已存在同名分类');
+    }
+
     const maxSort = currentCats.reduce(
       (max, c) => Math.max(max, c.sortOrder || 0),
       0
     );
-    const catType = data.type || 'expense';
     const defaultColor =
       catType === 'income' ? 'var(--color-income)' : 'var(--cat-food)';
     const defaultIcon = catType === 'income' ? 'wallet' : 'shopping-cart';
@@ -57,6 +65,21 @@ export class CategoryService {
       const trimmed = patch.name.trim();
       if (!trimmed) {
         throw new Error('分类名称不能为空');
+      }
+      const existing = await this.catRepo.findById(id);
+      if (!existing) {
+        throw new Error('分类不存在');
+      }
+      const allCats = await this.catRepo.findAll();
+      const normalizedName = trimmed.toLowerCase();
+      const duplicate = allCats.find(
+        (c) =>
+          c.id !== id &&
+          c.type === existing.type &&
+          c.name.trim().toLowerCase() === normalizedName
+      );
+      if (duplicate) {
+        throw new Error('已存在同名分类');
       }
       updates.name = trimmed;
     }

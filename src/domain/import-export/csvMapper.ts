@@ -222,15 +222,13 @@ function findBestCategoryMatch(
 ): Category | undefined {
   const lower = targetName.trim().toLowerCase();
   const candidates = categories.filter(
-    (c) => c.name.trim().toLowerCase() === lower && (!activeOnly || !c.isArchived)
+    (c) =>
+      c.type === dominantType &&
+      c.name.trim().toLowerCase() === lower &&
+      (!activeOnly || !c.isArchived)
   );
   if (candidates.length === 0) return undefined;
-  return (
-    candidates.find((c) => !c.isArchived && c.type === dominantType) ??
-    candidates.find((c) => !c.isArchived) ??
-    candidates.find((c) => c.type === dominantType) ??
-    candidates[0]
-  );
+  return candidates.find((c) => !c.isArchived) ?? candidates[0];
 }
 
 function resolveSuggestedCategoryId(
@@ -487,7 +485,14 @@ export function mapConfiguredCsvRows(
   const { catIdx, noteIdx } = preCtx;
 
   const catMapById = new Map(options.existingCategories.map((c) => [c.id, c]));
-  const catMapByName = new Map(options.existingCategories.map((c) => [c.name.trim().toLowerCase(), c]));
+  const catMapByTypeAndName = new Map<string, Category>();
+  for (const cat of options.existingCategories) {
+    const key = `${cat.type}:${cat.name.trim().toLowerCase()}`;
+    const prev = catMapByTypeAndName.get(key);
+    if (!prev || (prev.isArchived && !cat.isArchived)) {
+      catMapByTypeAndName.set(key, cat);
+    }
+  }
   const acctMapByName = new Map(options.existingAccounts.map((a) => [a.name.trim().toLowerCase(), a]));
   const existingById = options.existingTransactions ? extractExistingTransactionMap(options.existingTransactions) : undefined;
   const seenBatchIds = new Set<string>();
@@ -611,10 +616,24 @@ export function mapConfiguredCsvRows(
     seenBatchIds.add(deterministicId);
 
     const fallbackCat = type === 'income' ? options.defaultIncomeCategoryId : options.defaultExpenseCategoryId;
+    const mappedCatId = rawCat
+      ? options.categoryMapping[`${type}::${rawCat}`] ?? options.categoryMapping[rawCat]
+      : undefined;
     let categoryId = fallbackCat;
-    if (rawCat && options.categoryMapping[rawCat]) categoryId = options.categoryMapping[rawCat];
-    else if (rawCat) categoryId = catMapByName.get(rawCat.toLowerCase())?.id ?? fallbackCat;
-    if (!catMapById.has(categoryId)) categoryId = fallbackCat;
+    if (mappedCatId) {
+      categoryId = mappedCatId;
+    } else if (rawCat) {
+      categoryId = catMapByTypeAndName.get(`${type}:${rawCat.toLowerCase()}`)?.id ?? fallbackCat;
+    }
+    const resolvedCat = catMapById.get(categoryId);
+    if (!resolvedCat) {
+      categoryId = fallbackCat;
+    } else if ((type === 'expense' || type === 'income') && resolvedCat.type !== type) {
+      const sameNameTarget =
+        catMapByTypeAndName.get(`${type}:${resolvedCat.name.trim().toLowerCase()}`) ??
+        (rawCat ? catMapByTypeAndName.get(`${type}:${rawCat.toLowerCase()}`) : undefined);
+      categoryId = sameNameTarget?.id ?? fallbackCat;
+    }
 
     const accountId = (rawAccountName && acctMapByName.get(rawAccountName.toLowerCase())?.id) || options.defaultAccountId;
     const reimbVal = reimbIdx >= 0 ? row[reimbIdx]?.trim() : '';

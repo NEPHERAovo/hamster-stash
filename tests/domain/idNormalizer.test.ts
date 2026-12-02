@@ -193,4 +193,117 @@ describe('Canonical ID Normalizer', () => {
     const staleBase = await ctx.settingsRepo.getSetting('webdav_sync_base');
     expect(staleBase).toBeNull();
   });
+
+  it('deduplicates same-type categories and repairs cross-type or orphaned transaction categoryIds deterministically', () => {
+    const polluted: ExportData = {
+      version: '4.0.0',
+      exportedAt: '2026-11-26T00:00:00.000Z',
+      accounts: [
+        {
+          id: 'acct_default',
+          name: '默认账户',
+          type: 'savings',
+          balance: 10000,
+          currency: 'CNY',
+          icon: 'wallet',
+          sortOrder: 1,
+          createdAt: '',
+          updatedAt: '',
+        },
+      ],
+      categories: [
+        {
+          id: 'cat_other',
+          name: '其他',
+          type: 'expense',
+          icon: 'squares-four',
+          color: 'var(--cat-edu)',
+          sortOrder: 8,
+          isSystem: true,
+          isArchived: false,
+          createdAt: '',
+          updatedAt: '',
+        },
+        {
+          id: 'cat_dup_other',
+          name: '其他',
+          type: 'expense',
+          icon: 'squares-four',
+          color: 'var(--cat-edu)',
+          sortOrder: 99,
+          isSystem: false,
+          isArchived: false,
+          createdAt: '',
+          updatedAt: '',
+        },
+        {
+          id: 'cat_other_in',
+          name: '其他',
+          type: 'income',
+          icon: 'squares-four',
+          color: 'var(--ink-secondary)',
+          sortOrder: 8,
+          isSystem: true,
+          isArchived: false,
+          createdAt: '',
+          updatedAt: '',
+        },
+      ],
+      transactions: [
+        {
+          id: 'tx_exp_wrong_type',
+          type: 'expense',
+          amount: 1200,
+          accountId: 'acct_default',
+          categoryId: 'cat_other_in',
+          date: '2026-11-20',
+          createdAt: '2026-11-20T10:00:00.000Z',
+          updatedAt: '2026-11-20T10:00:00.000Z',
+        },
+        {
+          id: 'tx_exp_dup_cat',
+          type: 'expense',
+          amount: 800,
+          accountId: 'acct_default',
+          categoryId: 'cat_dup_other',
+          date: '2026-11-21',
+          createdAt: '2026-11-21T10:00:00.000Z',
+          updatedAt: '2026-11-21T10:00:00.000Z',
+        },
+        {
+          id: 'tx_inc_wrong_type',
+          type: 'income',
+          amount: 5000,
+          accountId: 'acct_default',
+          categoryId: 'cat_other',
+          date: '2026-11-22',
+          createdAt: '2026-11-22T10:00:00.000Z',
+          updatedAt: '2026-11-22T10:00:00.000Z',
+        },
+        {
+          id: 'tx_exp_orphan',
+          type: 'expense',
+          amount: 300,
+          accountId: 'acct_default',
+          categoryId: 'cat_nonexistent',
+          date: '2026-11-23',
+          createdAt: '2026-11-23T10:00:00.000Z',
+          updatedAt: '2026-11-23T10:00:00.000Z',
+        },
+      ],
+      settings: {},
+    };
+
+    const first = normalizeDataIds(polluted);
+    expect(first.changed).toBe(true);
+    expect(first.data.categories.map((c) => c.id)).toEqual(['cat_other', 'cat_other_in']);
+    expect(first.data.transactions.find((t) => t.id === 'tx_exp_wrong_type')?.categoryId).toBe('cat_other');
+    expect(first.data.transactions.find((t) => t.id === 'tx_exp_dup_cat')?.categoryId).toBe('cat_other');
+    expect(first.data.transactions.find((t) => t.id === 'tx_inc_wrong_type')?.categoryId).toBe('cat_other_in');
+    expect(first.data.transactions.find((t) => t.id === 'tx_exp_orphan')?.categoryId).toBe('cat_other');
+
+    const second = normalizeDataIds(first.data);
+    expect(second.changed).toBe(false);
+    expect(second.data).toBe(first.data);
+  });
 });

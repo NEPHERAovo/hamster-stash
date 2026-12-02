@@ -84,8 +84,11 @@ export const ImportStep3CategoryMatch: React.FC<ImportStep3CategoryMatchProps> =
               categoryMapping[stat.rawName] ||
               stat.suggestedCategoryId ||
               (stat.dominantType === 'income' ? defaultIncomeCat : defaultExpenseCat);
+            const targetType = stat.dominantType === 'income' ? 'income' : 'expense';
             const isExactExistInSystem = categories.some(
-              (c) => c.name.trim().toLowerCase() === stat.rawName.trim().toLowerCase()
+              (c) =>
+                c.type === targetType &&
+                c.name.trim().toLowerCase() === stat.rawName.trim().toLowerCase()
             );
 
             return (

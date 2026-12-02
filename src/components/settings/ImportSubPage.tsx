@@ -258,6 +258,18 @@ export const ImportSubPage: React.FC<ImportSubPageProps> = ({
     try {
       setIsCreatingCategory(true);
       const catType = dominantType === 'income' ? 'income' : 'expense';
+      const existingSameType = categories.find(
+        (c) => c.type === catType && c.name.trim().toLowerCase() === rawName.trim().toLowerCase()
+      );
+      if (existingSameType) {
+        setCategoryMapping((prev) => ({
+          ...prev,
+          [rawName]: existingSameType.id,
+        }));
+        toast.info(`已绑定已有分类「${existingSameType.name}」`);
+        return;
+      }
+
       const newCat = await createCategory({
         name: rawName,
         type: catType,
@@ -279,19 +291,22 @@ export const ImportSubPage: React.FC<ImportSubPageProps> = ({
   const handleBatchCreateMissingCategories = async () => {
     try {
       setIsCreatingCategory(true);
-      const existingNames = new Set(categories.map((c) => c.name.trim().toLowerCase()));
+      const existingKeys = new Set(
+        categories.map((c) => `${c.type}:${c.name.trim().toLowerCase()}`)
+      );
       let createdCount = 0;
       const newMappingUpdates: Record<string, string> = {};
 
       for (const stat of extractedCategoryStats) {
-        if (!existingNames.has(stat.rawName.toLowerCase())) {
-          const catType = stat.dominantType === 'income' ? 'income' : 'expense';
+        const catType = stat.dominantType === 'income' ? 'income' : 'expense';
+        const key = `${catType}:${stat.rawName.trim().toLowerCase()}`;
+        if (!existingKeys.has(key)) {
           const newCat = await createCategory({
             name: stat.rawName,
             type: catType,
           });
           newMappingUpdates[stat.rawName] = newCat.id;
-          existingNames.add(stat.rawName.toLowerCase());
+          existingKeys.add(key);
           createdCount++;
         }
       }
