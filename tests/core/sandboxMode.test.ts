@@ -2,9 +2,14 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   isSandboxModeActive,
   getActiveDbName,
+  getActiveVaultDbName,
+  getScopedStorageKey,
   setSandboxMode,
   DB_NAME_PRODUCTION,
   DB_NAME_SANDBOX,
+  VAULT_DB_NAME_PRODUCTION,
+  VAULT_DB_NAME_SANDBOX,
+  SANDBOX_STORAGE_PREFIX,
 } from '../../src/core/db/schema';
 import { getSandboxSeedData } from '../../src/core/db/defaultData';
 
@@ -40,12 +45,18 @@ describe('Sandbox Mode and Database Isolation', () => {
   it('defaults to production database when sandbox mode is off', () => {
     expect(isSandboxModeActive()).toBe(false);
     expect(getActiveDbName()).toBe(DB_NAME_PRODUCTION);
+    expect(getActiveVaultDbName()).toBe(VAULT_DB_NAME_PRODUCTION);
+    expect(getScopedStorageKey('hamsterstash_prefs_v1')).toBe('hamsterstash_prefs_v1');
   });
 
   it('activates sandbox mode and targets sandbox database when localStorage flag is set', () => {
     localStorage.setItem('hamsterstash_sandbox_mode', 'true');
     expect(isSandboxModeActive()).toBe(true);
     expect(getActiveDbName()).toBe(DB_NAME_SANDBOX);
+    expect(getActiveVaultDbName()).toBe(VAULT_DB_NAME_SANDBOX);
+    expect(getScopedStorageKey('hamsterstash_prefs_v1')).toBe(
+      `${SANDBOX_STORAGE_PREFIX}hamsterstash_prefs_v1`
+    );
   });
 
   it('sets and removes sandbox mode flags correctly', () => {

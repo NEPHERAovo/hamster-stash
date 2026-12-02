@@ -21,9 +21,12 @@
     <script>
       (function () {
         try {
-          var mode = localStorage.getItem('hamsterstash_color_mode_v1');
-          var cachedLightBg = localStorage.getItem('hamsterstash_splash_bg_light_v1');
-          var cachedDarkBg = localStorage.getItem('hamsterstash_splash_bg_dark_v1');
+          var searchParams = new URLSearchParams(window.location.search);
+          var isSandbox = searchParams.get('sandbox') === 'true' || searchParams.get('debug') === 'true' || localStorage.getItem('hamsterstash_sandbox_mode') === 'true';
+          var storagePrefix = isSandbox ? 'sandbox:' : '';
+          var mode = localStorage.getItem(storagePrefix + 'hamsterstash_color_mode_v1');
+          var cachedLightBg = localStorage.getItem(storagePrefix + 'hamsterstash_splash_bg_light_v1');
+          var cachedDarkBg = localStorage.getItem(storagePrefix + 'hamsterstash_splash_bg_dark_v1');
           var sysDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
           var effectiveMode = (mode === 'light' || mode === 'dark' || mode === 'auto') ? mode : 'light';
           var isDark = effectiveMode === 'dark' || (effectiveMode === 'auto' && sysDark);
@@ -118,6 +121,8 @@
             if ('indexedDB' in window) {
               try { indexedDB.deleteDatabase('hamsterStash_db'); } catch (e) {}
               try { indexedDB.deleteDatabase('hamsterStash_sandbox_db'); } catch (e) {}
+              try { indexedDB.deleteDatabase('hamsterstash_vault'); } catch (e) {}
+              try { indexedDB.deleteDatabase('hamsterstash_vault_sandbox'); } catch (e) {}
             }
           }
         } catch (err) {

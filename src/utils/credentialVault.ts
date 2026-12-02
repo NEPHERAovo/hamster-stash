@@ -1,11 +1,11 @@
 import { openDB, type IDBPDatabase } from 'idb';
+import { getActiveVaultDbName } from '../core/db/schema';
 import {
   decryptEnvelopeWithKey,
   encryptTextWithKey,
   isEncryptedEnvelope,
 } from '../domain/sync/syncCrypto';
 
-const VAULT_DB_NAME = 'hamsterstash_vault';
 const VAULT_STORE = 'keys';
 const MASTER_KEY_ID = 'local_wrap_key';
 const WEBAUTHN_CRED_ID = 'webauthn_cred_id';
@@ -17,7 +17,9 @@ interface VaultRecord {
   rawId?: ArrayBuffer;
 }
 
+let vaultDbName: string | null = null;
 let vaultDbPromise: Promise<IDBPDatabase> | null = null;
+let pendingWrapKeyPromise: Promise<CryptoKey> | null = null;
 
 function canUseVault(): boolean {
   return (
@@ -28,30 +30,56 @@ function canUseVault(): boolean {
 }
 
 async function getVaultDb(): Promise<IDBPDatabase> {
+  const activeDbName = getActiveVaultDbName();
+  if (vaultDbName !== activeDbName) {
+    vaultDbName = activeDbName;
+    vaultDbPromise = null;
+    pendingWrapKeyPromise = null;
+  }
   if (!vaultDbPromise) {
-    vaultDbPromise = openDB(VAULT_DB_NAME, 1, {
+    const opening = openDB(activeDbName, 1, {
       upgrade(db) {
         if (!db.objectStoreNames.contains(VAULT_STORE)) {
           db.createObjectStore(VAULT_STORE, { keyPath: 'id' });
         }
       },
+    }).catch((err: unknown) => {
+      if (vaultDbPromise === opening) {
+        vaultDbPromise = null;
+      }
+      throw err;
     });
+    vaultDbPromise = opening;
   }
   return vaultDbPromise;
 }
 
 async function getOrCreateWrapKey(): Promise<CryptoKey> {
-  const db = await getVaultDb();
-  const existing = (await db.get(VAULT_STORE, MASTER_KEY_ID)) as VaultRecord | undefined;
-  if (existing?.key) return existing.key;
+  const activeDbName = getActiveVaultDbName();
+  if (vaultDbName !== activeDbName) {
+    pendingWrapKeyPromise = null;
+  }
+  if (!pendingWrapKeyPromise) {
+    const task = (async () => {
+      const db = await getVaultDb();
+      const existing = (await db.get(VAULT_STORE, MASTER_KEY_ID)) as VaultRecord | undefined;
+      if (existing?.key) return existing.key;
 
-  const key = await globalThis.crypto.subtle.generateKey(
-    { name: 'AES-GCM', length: 256 },
-    false,
-    ['encrypt', 'decrypt']
-  );
-  await db.put(VAULT_STORE, { id: MASTER_KEY_ID, key });
-  return key;
+      const key = await globalThis.crypto.subtle.generateKey(
+        { name: 'AES-GCM', length: 256 },
+        false,
+        ['encrypt', 'decrypt']
+      );
+      await db.put(VAULT_STORE, { id: MASTER_KEY_ID, key });
+      return key;
+    })().finally(() => {
+      if (pendingWrapKeyPromise === task) {
+        pendingWrapKeyPromise = null;
+      }
+    });
+    pendingWrapKeyPromise = task;
+  }
+  return pendingWrapKeyPromise;
 }
 
 export async function wrapLocalSecret(plaintext: string): Promise<string> {
@@ -165,7 +193,7 @@ export async function resetSystemKeyGate(): Promise<void> {
 export async function verifySystemKeyGate(): Promise<boolean> {
   const supported = await isPlatformAuthenticatorSupported();
   if (!supported || typeof navigator === 'undefined' || !navigator.credentials) {
-    return true;
+    return false;
   }
 
   try {

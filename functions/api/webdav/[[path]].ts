@@ -47,6 +47,8 @@ const ALLOWED_RESPONSE_HEADERS = new Set([
 
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const MAX_REDIRECTS = 3;
+const MAX_BODY_BYTES = 20 * 1024 * 1024;
+const UPSTREAM_TIMEOUT_MS = 30_000;
 
 const ALLOW_METHODS_HEADER = Array.from(ALLOWED_METHODS).join(', ');
 const ALLOW_HEADERS_HEADER =
@@ -74,6 +76,65 @@ function isPrivateOrReservedIpv4(ip: string): boolean {
   return false;
 }
 
+function expandIpv6ToHextets(rawIpv6: string): number[] | null {
+  const zoneIndex = rawIpv6.indexOf('%');
+  const ipv6 = zoneIndex >= 0 ? rawIpv6.slice(0, zoneIndex) : rawIpv6;
+  if (!ipv6) return null;
+
+  let normalized = ipv6;
+  const lastColon = ipv6.lastIndexOf(':');
+  const tail = lastColon >= 0 ? ipv6.slice(lastColon + 1) : '';
+  if (tail.includes('.')) {
+    const parts = tail.split('.');
+    if (parts.length !== 4) return null;
+    const octets = parts.map((p) => Number(p));
+    if (octets.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return null;
+    const hi = ((octets[0] << 8) | octets[1]).toString(16);
+    const lo = ((octets[2] << 8) | octets[3]).toString(16);
+    normalized = `${ipv6.slice(0, lastColon + 1)}${hi}:${lo}`;
+  }
+
+  const halves = normalized.split('::');
+  if (halves.length > 2) return null;
+
+  const parseGroups = (part: string): number[] | null => {
+    if (!part) return [];
+    const groups = part.split(':');
+    const out: number[] = [];
+    for (const g of groups) {
+      if (!/^[0-9a-f]{1,4}$/i.test(g)) return null;
+      out.push(parseInt(g, 16));
+    }
+    return out;
+  };
+
+  if (halves.length === 1) {
+    const full = parseGroups(halves[0]);
+    return full && full.length === 8 ? full : null;
+  }
+
+  const left = parseGroups(halves[0]);
+  const right = parseGroups(halves[1]);
+  if (!left || !right) return null;
+  const missing = 8 - (left.length + right.length);
+  if (missing < 1) return null;
+  return [...left, ...new Array<number>(missing).fill(0), ...right];
+}
+
+function isBlockedIpv6(ipv6: string): boolean {
+  const hextets = expandIpv6ToHextets(ipv6);
+  if (!hextets) return true;
+
+  const [h0, h1, h2, h3] = hextets;
+  if (h0 === 0) return true;
+  if (h0 === 0x0064 && h1 === 0xff9b) return true;
+  if (h0 === 0x0100 && h1 === 0 && h2 === 0 && h3 === 0) return true;
+  if ((h0 & 0xfe00) === 0xfc00) return true;
+  if ((h0 & 0xffc0) === 0xfe80) return true;
+  if ((h0 & 0xff00) === 0xff00) return true;
+  return false;
+}
+
 function isBlockedHostname(rawHost: string): boolean {
   const host = rawHost.toLowerCase().replace(/\.+$/, '');
   if (!host) return true;
@@ -91,25 +152,7 @@ function isBlockedHostname(rawHost: string): boolean {
   }
 
   if (host.startsWith('[') && host.endsWith(']')) {
-    const ipv6 = host.slice(1, -1);
-    if (
-      ipv6 === '::' ||
-      ipv6 === '::1' ||
-      ipv6 === '0:0:0:0:0:0:0:0' ||
-      ipv6 === '0:0:0:0:0:0:0:1' ||
-      ipv6.startsWith('fc') ||
-      ipv6.startsWith('fd') ||
-      ipv6.startsWith('fe8') ||
-      ipv6.startsWith('fe9') ||
-      ipv6.startsWith('fea') ||
-      ipv6.startsWith('feb') ||
-      ipv6.startsWith('ff') ||
-      ipv6.startsWith('::ffff:') ||
-      ipv6.startsWith('0:0:0:0:0:ffff:')
-    ) {
-      return true;
-    }
-    return false;
+    return isBlockedIpv6(host.slice(1, -1));
   }
 
   if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) {
@@ -179,7 +222,7 @@ export function isSameOriginProxyRequest(request: Request): boolean {
     }
   }
 
-  return true;
+  return secFetchSite === 'same-origin';
 }
 
 function buildCorsHeaders(requestOrigin: string): Record<string, string> {
@@ -245,11 +288,23 @@ export async function onRequest(context: EventContext): Promise<Response> {
     }
   }
 
+  const declaredLength = request.headers.get('content-length');
+  if (declaredLength !== null) {
+    const parsedLength = Number(declaredLength);
+    if (Number.isFinite(parsedLength) && parsedLength > MAX_BODY_BYTES) {
+      return jsonError(413, 'Request body exceeds WebDAV proxy limit', requestOrigin);
+    }
+  }
+
   try {
     let currentUrl = targetCheck.url;
+    let hopMethod = request.method;
     let bodyBuffer: ArrayBuffer | undefined;
     if (request.method !== 'GET' && request.method !== 'HEAD' && request.body) {
       bodyBuffer = await request.arrayBuffer();
+      if (bodyBuffer.byteLength > MAX_BODY_BYTES) {
+        return jsonError(413, 'Request body exceeds WebDAV proxy limit', requestOrigin);
+      }
     }
 
     let response: Response | null = null;
@@ -257,17 +312,25 @@ export async function onRequest(context: EventContext): Promise<Response> {
       const hopHeaders = new Headers(forwardHeaders);
       hopHeaders.set('Host', currentUrl.host);
 
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
+
       const fetchOptions: RequestInit = {
-        method: request.method,
+        method: hopMethod,
         headers: hopHeaders,
         redirect: 'manual',
+        signal: controller.signal,
       };
 
       if (bodyBuffer !== undefined && bodyBuffer.byteLength > 0) {
         fetchOptions.body = bodyBuffer;
       }
 
-      response = await fetch(currentUrl.toString(), fetchOptions);
+      try {
+        response = await fetch(currentUrl.toString(), fetchOptions);
+      } finally {
+        clearTimeout(timeoutId);
+      }
 
       if (!REDIRECT_STATUSES.has(response.status)) {
         break;
@@ -294,6 +357,13 @@ export async function onRequest(context: EventContext): Promise<Response> {
         forwardHeaders.delete('authorization');
       }
 
+      if (response.status === 303 && hopMethod !== 'GET' && hopMethod !== 'HEAD') {
+        hopMethod = 'GET';
+        bodyBuffer = undefined;
+        forwardHeaders.delete('content-type');
+        forwardHeaders.delete('content-length');
+      }
+
       currentUrl = nextCheck.url;
     }
 
@@ -317,6 +387,9 @@ export async function onRequest(context: EventContext): Promise<Response> {
       headers: responseHeaders,
     });
   } catch (err: unknown) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      return jsonError(504, 'WebDAV upstream request timed out', requestOrigin);
+    }
     return new Response(
       JSON.stringify({
         error: 'WebDAV proxy forward failed',

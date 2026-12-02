@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { core } from '../core';
+import { getScopedStorageKey } from '../core/db/schema';
 import type { StoredEntity } from '../types/adapter';
 
 export interface AppPreferencesSetting extends StoredEntity {
@@ -81,7 +82,7 @@ const getInitialPreferences = (): PreferencesPayload => {
   let monthlyBudgetCents: number | null = DEFAULT_PREFERENCES.monthlyBudgetCents;
   let monthlyBudgetOverrides: Record<string, number> = {};
   try {
-    const raw = localStorage.getItem(PREFS_STORAGE_KEY);
+    const raw = localStorage.getItem(getScopedStorageKey(PREFS_STORAGE_KEY));
     if (raw) {
       const parsed = JSON.parse(raw) as {
         majorThresholdYuan?: unknown;
@@ -134,7 +135,7 @@ const persistPreferencesToDB = async (prefs: PreferencesPayload) => {
 
 const writeLocalPreferences = (prefs: PreferencesPayload) => {
   try {
-    localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));
+    localStorage.setItem(getScopedStorageKey(PREFS_STORAGE_KEY), JSON.stringify(prefs));
   } catch {
     void 0;
   }

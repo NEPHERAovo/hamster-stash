@@ -30,6 +30,11 @@ describe('Cloudflare WebDAV proxy security boundaries', () => {
       'https://[fc00::1]/dav/',
       'https://[fe80::1]/dav/',
       'https://[::ffff:127.0.0.1]/dav/',
+      'https://[::7f00:1]/dav/',
+      'https://[::127.0.0.1]/dav/',
+      'https://[64:ff9b::127.0.0.1]/dav/',
+      'https://[64:ff9b::7f00:1]/dav/',
+      'https://[100::1]/dav/',
       'https://metadata.google.internal/',
       'https://dav.jianguoyun.com:22/dav/',
       'https://dav.jianguoyun.com:80/dav/',
@@ -176,5 +181,84 @@ describe('Cloudflare WebDAV proxy security boundaries', () => {
     expect(crossOriginRedirectFetch).toHaveBeenCalledTimes(2);
     const secondHeaders = (crossOriginRedirectFetch.mock.calls[1][1] as RequestInit).headers as Headers;
     expect(secondHeaders.get('authorization')).toBeNull();
+  });
+
+  it('rejects non-browser requests missing Origin, Referer, and same-origin Sec-Fetch-Site', async () => {
+    const bareReq = new Request('https://stash.example.com/api/webdav', {
+      method: 'GET',
+      headers: {
+        'X-Requested-With': 'XMLHttpRequest',
+        'X-Target-URL': 'https://dav.jianguoyun.com/dav/manifest.json',
+      },
+    });
+    expect(isSameOriginProxyRequest(bareReq)).toBe(false);
+    const bareResp = await onRequest({ request: bareReq });
+    expect(bareResp.status).toBe(403);
+
+    const sameOriginSecFetchReq = new Request('https://stash.example.com/api/webdav', {
+      method: 'GET',
+      headers: {
+        'Sec-Fetch-Site': 'same-origin',
+        'X-Requested-With': 'XMLHttpRequest',
+        'X-Target-URL': 'https://dav.jianguoyun.com/dav/manifest.json',
+      },
+    });
+    expect(isSameOriginProxyRequest(sameOriginSecFetchReq)).toBe(true);
+  });
+
+  it('rejects oversized bodies, converts 303 redirects to GET, and returns 504 on timeout', async () => {
+    const oversizedReq = new Request('https://stash.example.com/api/webdav', {
+      method: 'PUT',
+      headers: {
+        Origin: 'https://stash.example.com',
+        'X-Requested-With': 'XMLHttpRequest',
+        'X-Target-URL': 'https://dav.example.com/dav/big.bin',
+        'Content-Length': String(25 * 1024 * 1024),
+      },
+      body: 'small',
+    });
+    const oversizedResp = await onRequest({ request: oversizedReq });
+    expect(oversizedResp.status).toBe(413);
+
+    const redirect303Fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(null, {
+          status: 303,
+          headers: { Location: 'https://dav.example.com/dav/result.json' },
+        })
+      )
+      .mockResolvedValueOnce(new Response('{"done":true}', { status: 200 }));
+    vi.stubGlobal('fetch', redirect303Fetch);
+
+    const putReq = new Request('https://stash.example.com/api/webdav', {
+      method: 'PUT',
+      headers: {
+        Origin: 'https://stash.example.com',
+        'X-Requested-With': 'XMLHttpRequest',
+        'X-Target-URL': 'https://dav.example.com/dav/upload.json',
+        'Content-Type': 'application/json',
+      },
+      body: '{"a":1}',
+    });
+    const putResp = await onRequest({ request: putReq });
+    expect(putResp.status).toBe(200);
+    const secondInit = redirect303Fetch.mock.calls[1][1] as RequestInit;
+    expect(secondInit.method).toBe('GET');
+    expect(secondInit.body).toBeUndefined();
+
+    const abortErr = new Error('The operation was aborted');
+    abortErr.name = 'AbortError';
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(abortErr));
+    const timeoutReq = new Request('https://stash.example.com/api/webdav', {
+      method: 'GET',
+      headers: {
+        Origin: 'https://stash.example.com',
+        'X-Requested-With': 'XMLHttpRequest',
+        'X-Target-URL': 'https://dav.example.com/dav/slow.json',
+      },
+    });
+    const timeoutResp = await onRequest({ request: timeoutReq });
+    expect(timeoutResp.status).toBe(504);
   });
 });

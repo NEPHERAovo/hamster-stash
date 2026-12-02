@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { core } from '../core';
+import { getScopedStorageKey } from '../core/db/schema';
 import type { StoredEntity } from '../types/adapter';
 
 export type UiStyle = 'paper' | 'modern';
@@ -193,7 +194,7 @@ const applyThemeToDOM = (themeId: string) => {
 
 const safeGetStorage = (key: string): string | null => {
   try {
-    return localStorage.getItem(key);
+    return localStorage.getItem(getScopedStorageKey(key));
   } catch {
     return null;
   }
@@ -201,7 +202,7 @@ const safeGetStorage = (key: string): string | null => {
 
 const safeSetStorage = (key: string, value: string) => {
   try {
-    localStorage.setItem(key, value);
+    localStorage.setItem(getScopedStorageKey(key), value);
   } catch {
     void 0;
   }

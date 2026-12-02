@@ -284,4 +284,174 @@ describe('AccountService', () => {
     expect(updatedCredit?.autoRepay).toBe(false);
     expect(updatedCredit?.autoRepayEnabledAt).toBeUndefined();
   });
+
+  it('clears repaymentAccountId and autoRepay on other credit cards when a repayment account converts to credit', async () => {
+    const debit = await acctService.createAccount({
+      name: '原储蓄卡',
+      type: 'savings',
+      initialBalance: 100000,
+    });
+    const credit = await acctService.createAccount({
+      name: '信用卡A',
+      type: 'credit',
+      initialBalance: -15000,
+      billingDay: 5,
+      repaymentDay: 20,
+      repaymentAccountId: debit.id,
+      autoRepay: true,
+    });
+
+    await acctService.updateAccount(debit.id, { type: 'credit' });
+
+    const updatedCredit = await acctRepo.findById(credit.id);
+    expect(updatedCredit?.repaymentAccountId).toBeUndefined();
+    expect(updatedCredit?.autoRepay).toBe(false);
+    expect(updatedCredit?.autoRepayEnabledAt).toBeUndefined();
+  });
+
+  it('reverses counterparty transfer balances, loan states, offsets, and notifies middleware on force delete', async () => {
+    const deletedEvents: string[] = [];
+    const wiredService = new AccountService(acctRepo, txRepo, async (hookName, payload, next) => {
+      if (hookName === 'transaction:delete') {
+        deletedEvents.push((payload as { id: string }).id);
+      }
+      return next(payload);
+    });
+
+    const acctA = await wiredService.createAccount({
+      name: '待删账户',
+      type: 'savings',
+      initialBalance: 100000,
+    });
+    const acctB = await wiredService.createAccount({
+      name: '保留账户',
+      type: 'savings',
+      initialBalance: 50000,
+    });
+
+    await acctRepo.adjustBalance(acctA.id, -20000);
+    await acctRepo.adjustBalance(acctB.id, 20000);
+    const transferOut = await txRepo.create({
+      type: 'transfer',
+      amount: 20000,
+      accountId: acctA.id,
+      toAccountId: acctB.id,
+      categoryId: 'cat_transfer',
+      date: '2026-10-10',
+    });
+
+    await acctRepo.adjustBalance(acctB.id, -5000);
+    await acctRepo.adjustBalance(acctA.id, 5000);
+    const transferIn = await txRepo.create({
+      type: 'transfer',
+      amount: 5000,
+      accountId: acctB.id,
+      toAccountId: acctA.id,
+      categoryId: 'cat_transfer',
+      date: '2026-10-11',
+    });
+
+    const survivingLoanOrigin = await txRepo.create({
+      type: 'loan',
+      amount: 30000,
+      accountId: acctB.id,
+      categoryId: 'cat_lend_out',
+      loanDirection: 'lend',
+      loanRole: 'origin',
+      loanStatus: 'settled',
+      repaidAmount: 30000,
+      date: '2026-10-01',
+    });
+    const repaymentOnA = await txRepo.create({
+      type: 'loan',
+      amount: 30000,
+      accountId: acctA.id,
+      categoryId: 'cat_loan_repay',
+      loanDirection: 'lend',
+      loanRole: 'repayment',
+      relatedLoanId: survivingLoanOrigin.id,
+      date: '2026-10-12',
+    });
+
+    const loanOriginOnA = await txRepo.create({
+      type: 'loan',
+      amount: 10000,
+      accountId: acctA.id,
+      categoryId: 'cat_lend_out',
+      loanDirection: 'lend',
+      loanRole: 'origin',
+      loanStatus: 'partially_repaid',
+      repaidAmount: 4000,
+      date: '2026-10-02',
+    });
+    const survivingRepayment = await txRepo.create({
+      type: 'loan',
+      amount: 4000,
+      accountId: acctB.id,
+      categoryId: 'cat_loan_repay',
+      loanDirection: 'lend',
+      loanRole: 'repayment',
+      relatedLoanId: loanOriginOnA.id,
+      date: '2026-10-13',
+    });
+
+    const survivingReimbExpense = await txRepo.create({
+      type: 'expense',
+      amount: 8000,
+      accountId: acctB.id,
+      categoryId: 'cat_food',
+      isReimbursable: true,
+      reimburseStatus: 'settled',
+      date: '2026-10-03',
+    });
+    const offsetIncomeOnA = await txRepo.create({
+      type: 'income',
+      amount: 8000,
+      accountId: acctA.id,
+      categoryId: 'cat_other_in',
+      offsetTransactionId: survivingReimbExpense.id,
+      date: '2026-10-14',
+    });
+
+    const expenseOnA = await txRepo.create({
+      type: 'expense',
+      amount: 6000,
+      accountId: acctA.id,
+      categoryId: 'cat_food',
+      date: '2026-10-04',
+    });
+    const survivingOffsetIncome = await txRepo.create({
+      type: 'income',
+      amount: 6000,
+      accountId: acctB.id,
+      categoryId: 'cat_other_in',
+      offsetTransactionId: expenseOnA.id,
+      date: '2026-10-15',
+    });
+
+    await wiredService.deleteAccount(acctA.id, true);
+
+    const acctBAfter = await acctRepo.findById(acctB.id);
+    expect(acctBAfter?.balance).toBe(50000);
+
+    const originAfter = await txRepo.findById(survivingLoanOrigin.id);
+    expect(originAfter?.repaidAmount).toBe(0);
+    expect(originAfter?.loanStatus).toBe('pending');
+
+    const childAfter = await txRepo.findById(survivingRepayment.id);
+    expect(childAfter?.relatedLoanId).toBeUndefined();
+
+    const reimbAfter = await txRepo.findById(survivingReimbExpense.id);
+    expect(reimbAfter?.reimburseStatus).toBe('pending');
+
+    const offsetAfter = await txRepo.findById(survivingOffsetIncome.id);
+    expect(offsetAfter?.offsetTransactionId).toBeUndefined();
+
+    expect(deletedEvents).toContain(transferOut.id);
+    expect(deletedEvents).toContain(transferIn.id);
+    expect(deletedEvents).toContain(repaymentOnA.id);
+    expect(deletedEvents).toContain(loanOriginOnA.id);
+    expect(deletedEvents).toContain(offsetIncomeOnA.id);
+    expect(deletedEvents).toContain(expenseOnA.id);
+  });
 });

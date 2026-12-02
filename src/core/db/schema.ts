@@ -1,5 +1,8 @@
 export const DB_NAME_PRODUCTION = 'hamsterStash_db';
 export const DB_NAME_SANDBOX = 'hamsterStash_sandbox_db';
+export const VAULT_DB_NAME_PRODUCTION = 'hamsterstash_vault';
+export const VAULT_DB_NAME_SANDBOX = 'hamsterstash_vault_sandbox';
+export const SANDBOX_STORAGE_PREFIX = 'sandbox:';
 
 export const isSandboxModeActive = (): boolean => {
   if (typeof window === 'undefined') return false;
@@ -16,6 +19,14 @@ export const isSandboxModeActive = (): boolean => {
 
 export const getActiveDbName = (): string => {
   return isSandboxModeActive() ? DB_NAME_SANDBOX : DB_NAME_PRODUCTION;
+};
+
+export const getActiveVaultDbName = (): string => {
+  return isSandboxModeActive() ? VAULT_DB_NAME_SANDBOX : VAULT_DB_NAME_PRODUCTION;
+};
+
+export const getScopedStorageKey = (key: string): string => {
+  return isSandboxModeActive() ? `${SANDBOX_STORAGE_PREFIX}${key}` : key;
 };
 
 export const setSandboxMode = (active: boolean): void => {
@@ -38,8 +49,22 @@ export const setSandboxMode = (active: boolean): void => {
 
 export const resetSandboxData = async (): Promise<void> => {
   if (typeof window === 'undefined') return;
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key && key.startsWith(SANDBOX_STORAGE_PREFIX)) {
+        keysToRemove.push(key);
+      }
+    }
+    for (const key of keysToRemove) {
+      localStorage.removeItem(key);
+    }
+  } catch {
+    void 0;
+  }
   const { deleteDB } = await import('idb');
-  await deleteDB(DB_NAME_SANDBOX);
+  await Promise.all([deleteDB(DB_NAME_SANDBOX), deleteDB(VAULT_DB_NAME_SANDBOX)]);
   window.location.reload();
 };
 
