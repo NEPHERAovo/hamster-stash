@@ -41,17 +41,8 @@ vi.mock('../../src/domain/sync/syncService', () => ({
   },
 }));
 
-vi.mock('../../src/stores/useAccountStore', () => ({
-  useAccountStore: () => ({ loadAccounts: vi.fn() }),
-}));
-vi.mock('../../src/stores/useCategoryStore', () => ({
-  useCategoryStore: () => ({ loadCategories: vi.fn() }),
-}));
-vi.mock('../../src/stores/useLedgerStore', () => ({
-  useLedgerStore: () => ({ loadMonth: vi.fn(), loadTransactions: vi.fn() }),
-}));
-vi.mock('../../src/stores/useThemeStore', () => ({
-  useThemeStore: () => ({ loadThemeFromDB: vi.fn() }),
+vi.mock('../../src/stores/appCoordinator', () => ({
+  reloadAllDomainStores: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock('../../src/stores/useToastStore', () => ({
   toast: {

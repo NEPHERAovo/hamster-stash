@@ -2,11 +2,7 @@ import React, { useRef, useState } from 'react';
 import { FileCsvIcon as FileSpreadsheet, UploadSimpleIcon as UploadSimple, DownloadSimpleIcon as DownloadSimple } from '@phosphor-icons/react';
 import { dataLifecycleService } from '../../domain/data/dataLifecycleService';
 import type { ExportData } from '../../types/adapter';
-import { useAccountStore } from '../../stores/useAccountStore';
-import { useLedgerStore } from '../../stores/useLedgerStore';
-import { useCategoryStore } from '../../stores/useCategoryStore';
-import { useThemeStore } from '../../stores/useThemeStore';
-import { usePreferenceStore } from '../../stores/usePreferenceStore';
+import { reloadAllDomainStores } from '../../stores/appCoordinator';
 import { toast } from '../../stores/useToastStore';
 import { confirmAction } from '../../stores/useConfirmStore';
 import { PaperModal } from '../ui/PaperModal';
@@ -24,10 +20,6 @@ export const DataManageSubPage: React.FC<DataManageSubPageProps> = ({
   onOpenImport,
 }) => {
   const jsonFileInputRef = useRef<HTMLInputElement>(null);
-
-  const { loadAccounts } = useAccountStore();
-  const { loadMonth, loadTransactions, loadSettlementSummary } = useLedgerStore();
-  const { loadCategories } = useCategoryStore();
 
   const [isExportCsvOpen, setIsExportCsvOpen] = useState(false);
   const [isBackupConfirmOpen, setIsBackupConfirmOpen] = useState(false);
@@ -76,14 +68,7 @@ export const DataManageSubPage: React.FC<DataManageSubPageProps> = ({
       if (!confirmed) return;
 
       await dataLifecycleService.restoreBackup(data);
-
-      await loadAccounts();
-      await loadCategories();
-      await loadMonth();
-      await loadTransactions();
-      await loadSettlementSummary();
-      await useThemeStore.getState().loadThemeFromDB();
-      await usePreferenceStore.getState().loadPreferencesFromDB();
+      await reloadAllDomainStores({ includeSettings: true, syncPlugins: true });
 
       toast.success('JSON 数据恢复成功');
     } catch (err) {

@@ -39,8 +39,12 @@ import { toast } from './stores/useToastStore';
 import { useLedgerStore } from './stores/useLedgerStore';
 import { useAccountStore } from './stores/useAccountStore';
 import { useCategoryStore } from './stores/useCategoryStore';
-import { useThemeStore } from './stores/useThemeStore';
 import { resolveMonthlyBudget, usePreferenceStore } from './stores/usePreferenceStore';
+import {
+  bootstrapApp,
+  reloadAllDomainStores,
+  runAutoRepayAndRefresh,
+} from './stores/appCoordinator';
 import {
   computeMonthSummary,
   filterTransactionsByIncludedAccounts,
@@ -57,7 +61,6 @@ import type { Transaction } from './types/transaction';
 import { usePluginUIStore } from './core/plugin/SlotStore';
 import { PluginSubPageOutlet } from './plugin-sdk/components/PluginSubPageOutlet';
 import { PluginModalOutlet } from './plugin-sdk/components/PluginModalOutlet';
-import { pluginManager } from './core/plugin/PluginManager';
 import { syncService } from './domain/sync/syncService';
 import { currentYearMonth, stepYearMonth } from './utils/date';
 import { isSandboxModeActive, setSandboxMode, resetSandboxData } from './core/db/schema';
@@ -67,20 +70,20 @@ export function App() {
   const [currentTab, setCurrentTab] = useState<NavTab>('ledger');
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [isCreateAccountOpen, setIsCreateAccountOpen] = useState(false);
-  const [editingAccount, setEditingAccount] = useState<Account | null>(null);
+  const [editingAccountId, setEditingAccountId] = useState<string | null>(null);
   const [isLoanHubOpen, setIsLoanHubOpen] = useState(false);
-  const [activeDetailAccount, setActiveDetailAccount] = useState<Account | null>(null);
+  const [activeDetailAccountId, setActiveDetailAccountId] = useState<string | null>(null);
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [isCategoryManageOpen, setIsCategoryManageOpen] = useState(false);
   const [isDataManageOpen, setIsDataManageOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [reconcileAccount, setReconcileAccount] = useState<Account | null>(null);
+  const [reconcileAccountId, setReconcileAccountId] = useState<string | null>(null);
   const [isTransferOpen, setIsTransferOpen] = useState(false);
-  const [editingTransferTx, setEditingTransferTx] = useState<Transaction | null>(null);
+  const [editingTransferTxId, setEditingTransferTxId] = useState<string | null>(null);
   const [transferDefaultFromId, setTransferDefaultFromId] = useState<string | undefined>(undefined);
   const [transferDefaultToId, setTransferDefaultToId] = useState<string | undefined>(undefined);
   const [freshTxId, setFreshTxId] = useState<string | null>(null);
-  const [editingTx, setEditingTx] = useState<Transaction | null>(null);
+  const [editingTxId, setEditingTxId] = useState<string | null>(null);
   const [statsMode, setStatsMode] = useState<PeriodMode>('month');
   const [activeCategoryDrilldown, setActiveCategoryDrilldown] = useState<CategoryDrilldownData | null>(null);
   const [isLedgerBudgetOpen, setIsLedgerBudgetOpen] = useState(false);
@@ -105,15 +108,15 @@ export function App() {
     const targetTx = transactions.find((t) => t.id === lookupId) || tx;
 
     if (targetTx.type === 'transfer') {
-      setEditingTransferTx(targetTx);
+      setEditingTransferTxId(targetTx.id);
       setTransferDefaultFromId(undefined);
       setTransferDefaultToId(undefined);
       setIsTransferOpen(true);
     } else if (targetTx.type === 'reconcile') {
       const acct = accounts.find((a) => a.id === targetTx.accountId) || null;
-      if (acct) setReconcileAccount(acct);
+      if (acct) setReconcileAccountId(acct.id);
     } else {
-      setEditingTx(targetTx);
+      setEditingTxId(targetTx.id);
       setIsAddOpen(true);
     }
   };
@@ -130,9 +133,9 @@ export function App() {
     loadSettlementSummary,
   } = useLedgerStore();
 
-  const { accounts, loadAccounts, createAccount, updateAccount, deleteAccount, runAutoRepay } =
+  const { accounts, createAccount, updateAccount, deleteAccount, runAutoRepay } =
     useAccountStore();
-  const { categories, loadCategories } = useCategoryStore();
+  const { categories } = useCategoryStore();
 
   const todayMonth = currentYearMonth();
 
@@ -167,22 +170,6 @@ export function App() {
   const modernMonthTitle = `${shortMonthName}, ${currentYearNum}`;
 
   useEffect(() => {
-    const syncAutoRepay = async () => {
-      const created = await runAutoRepay();
-      if (created > 0) {
-        await Promise.all([loadTransactions(), loadSettlementSummary()]);
-      }
-    };
-
-    loadAccounts();
-    loadCategories();
-    loadTransactions();
-    loadSettlementSummary();
-    void syncAutoRepay();
-    pluginManager.init();
-    void useThemeStore.getState().loadThemeFromDB();
-    void usePreferenceStore.getState().loadPreferencesFromDB();
-
     const triggerDailySync = () => {
       void syncService
         .runAutoSyncIfNeeded({
@@ -198,14 +185,11 @@ export function App() {
               return;
             }
             if (result.changedLocal) {
-              void Promise.all([
-                loadAccounts(),
-                loadCategories(),
-                loadTransactions(),
-                loadSettlementSummary(),
-                useThemeStore.getState().loadThemeFromDB(),
-                usePreferenceStore.getState().loadPreferencesFromDB(),
-              ]).then(() => syncAutoRepay());
+              void reloadAllDomainStores({
+                includeSettings: true,
+                syncPlugins: true,
+                runAutoRepay: true,
+              });
             }
             const attHint =
               result.uploadedAttachments && result.uploadedAttachments > 0
@@ -218,16 +202,19 @@ export function App() {
         });
     };
 
-    triggerDailySync();
+    void bootstrapApp().then(() => {
+      triggerDailySync();
+    });
+
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
-        void syncAutoRepay();
+        void runAutoRepayAndRefresh();
         triggerDailySync();
       }
     };
     document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
-  }, [loadAccounts, loadCategories, loadTransactions, loadSettlementSummary, runAutoRepay]);
+  }, []);
 
   const handleCreateNewAccount = () => {
     setIsCreateAccountOpen(true);
@@ -238,15 +225,36 @@ export function App() {
       await deleteAccount(acct.id, true);
       await loadTransactions();
       await loadSettlementSummary();
-      setActiveDetailAccount(null);
+      setActiveDetailAccountId(null);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '删除账户失败');
     }
   };
 
-  const currentDetailAccount = activeDetailAccount
-    ? accounts.find((a) => a.id === activeDetailAccount.id) || activeDetailAccount
-    : null;
+  const currentDetailAccount = useMemo(
+    () => (activeDetailAccountId ? accounts.find((a) => a.id === activeDetailAccountId) ?? null : null),
+    [activeDetailAccountId, accounts]
+  );
+
+  const editingAccount = useMemo(
+    () => (editingAccountId ? accounts.find((a) => a.id === editingAccountId) ?? null : null),
+    [editingAccountId, accounts]
+  );
+
+  const reconcileAccount = useMemo(
+    () => (reconcileAccountId ? accounts.find((a) => a.id === reconcileAccountId) ?? null : null),
+    [reconcileAccountId, accounts]
+  );
+
+  const editingTx = useMemo(
+    () => (editingTxId ? transactions.find((t) => t.id === editingTxId) ?? null : null),
+    [editingTxId, transactions]
+  );
+
+  const editingTransferTx = useMemo(
+    () => (editingTransferTxId ? transactions.find((t) => t.id === editingTransferTxId) ?? null : null),
+    [editingTransferTxId, transactions]
+  );
 
   const includedAccountIds = useMemo(
     () => getIncludedNetWorthAccountIds(accounts),
@@ -288,7 +296,7 @@ export function App() {
   const isTransactionModalOpen = isAddOpen || Boolean(editingTx);
 
   const hasActiveSubPage = [
-    activeDetailAccount,
+    currentDetailAccount,
     isSettingsOpen,
     isCategoryManageOpen,
     isDataManageOpen,
@@ -606,7 +614,7 @@ export function App() {
                 <div className="tab-stagger-3 w-full">
                   <AccountList
                     accounts={accounts}
-                    onSelectAccount={(acct) => setActiveDetailAccount(acct)}
+                    onSelectAccount={(acct) => setActiveDetailAccountId(acct.id)}
                     onDeleteAccount={handleDeleteAccount}
                   />
                 </div>
@@ -618,7 +626,7 @@ export function App() {
 
       <SubPageShell
         isOpen={Boolean(currentDetailAccount)}
-        onClose={() => setActiveDetailAccount(null)}
+        onClose={() => setActiveDetailAccountId(null)}
         header={
           <PageHeader
             title={currentDetailAccount?.name || ''}
@@ -630,7 +638,7 @@ export function App() {
                   variant="secondary"
                   size="compact"
                   leftIcon={<Pencil className="size-3.5" />}
-                  onClick={() => setEditingAccount(currentDetailAccount)}
+                  onClick={() => setEditingAccountId(currentDetailAccount.id)}
                   title="编辑账户"
                 >
                   编辑
@@ -646,9 +654,9 @@ export function App() {
             transactions={displayTransactions}
             categories={categories}
             accounts={accounts}
-            onOpenReconcile={() => setReconcileAccount(currentDetailAccount)}
+            onOpenReconcile={() => setReconcileAccountId(currentDetailAccount.id)}
             onOpenTransfer={(acct) => {
-              setEditingTransferTx(null);
+              setEditingTransferTxId(null);
               if (isCreditAccount(acct)) {
                 setTransferDefaultFromId(
                   acct.repaymentAccountId ||
@@ -746,10 +754,7 @@ export function App() {
         <ImportSubPage
           onClose={() => setIsImportOpen(false)}
           onImportSuccess={() => {
-            loadAccounts();
-            loadCategories();
-            loadTransactions();
-            loadSettlementSummary();
+            void reloadAllDomainStores({ includeSettings: false });
           }}
         />
       </SubPageShell>
@@ -790,7 +795,7 @@ export function App() {
           }}
           onAddClick={() => {
             if (currentTab === 'ledger') {
-              setEditingTx(null);
+              setEditingTxId(null);
               setIsAddOpen((prev) => !prev);
             } else if (currentTab === 'items') {
               usePluginUIStore.getState().openModal('item-form');
@@ -806,7 +811,7 @@ export function App() {
         editingTransaction={editingTx}
         onClose={() => {
           setIsAddOpen(false);
-          setEditingTx(null);
+          setEditingTxId(null);
         }}
         onSuccess={(newId) => {
           setFreshTxId(newId);
@@ -834,7 +839,7 @@ export function App() {
       <ReconcileModal
         account={reconcileAccount}
         isOpen={Boolean(reconcileAccount)}
-        onClose={() => setReconcileAccount(null)}
+        onClose={() => setReconcileAccountId(null)}
       />
 
       <TransferModal
@@ -845,7 +850,7 @@ export function App() {
         accounts={accounts}
         onClose={() => {
           setIsTransferOpen(false);
-          setEditingTransferTx(null);
+          setEditingTransferTxId(null);
           setTransferDefaultFromId(undefined);
           setTransferDefaultToId(undefined);
         }}
@@ -883,7 +888,7 @@ export function App() {
         accounts={accounts}
         onClose={() => {
           setIsCreateAccountOpen(false);
-          setEditingAccount(null);
+          setEditingAccountId(null);
         }}
         onSubmit={async (input) => {
           await createAccount(input);

@@ -25,11 +25,7 @@ import {
   resetSystemKeyGate,
   verifySystemKeyGate,
 } from '../../utils/credentialVault';
-import { useAccountStore } from '../../stores/useAccountStore';
-import { useLedgerStore } from '../../stores/useLedgerStore';
-import { useCategoryStore } from '../../stores/useCategoryStore';
-import { useThemeStore } from '../../stores/useThemeStore';
-import { usePreferenceStore } from '../../stores/usePreferenceStore';
+import { reloadAllDomainStores } from '../../stores/appCoordinator';
 import { toast } from '../../stores/useToastStore';
 import { confirmAction } from '../../stores/useConfirmStore';
 import { SyncReviewModal } from './SyncReviewModal';
@@ -145,11 +141,6 @@ export const WebDavSyncSection: React.FC = () => {
   const [rollbackSnapshots, setRollbackSnapshots] = useState<SyncRollbackSnapshotSummary[]>([]);
   const [isRollbackOpen, setIsRollbackOpen] = useState(false);
   const [restoringSnapshotId, setRestoringSnapshotId] = useState<string | null>(null);
-
-  const { loadAccounts } = useAccountStore();
-  const { loadCategories } = useCategoryStore();
-  const { loadMonth, loadTransactions } = useLedgerStore();
-  const { loadThemeFromDB } = useThemeStore();
 
   useEffect(() => {
     let mounted = true;
@@ -429,14 +420,7 @@ export const WebDavSyncSection: React.FC = () => {
   };
 
   const reloadAllStoresAfterSync = async () => {
-    await Promise.all([
-      loadAccounts(),
-      loadCategories(),
-      loadMonth(),
-      loadTransactions(),
-      loadThemeFromDB(),
-      usePreferenceStore.getState().loadPreferencesFromDB(),
-    ]);
+    await reloadAllDomainStores({ includeSettings: true, syncPlugins: true });
   };
 
   const refreshRollbackSnapshots = async () => {

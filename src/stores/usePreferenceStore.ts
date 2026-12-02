@@ -64,12 +64,21 @@ interface PreferencesPayload {
   monthlyBudgetOverrides: Record<string, number>;
 }
 
+const DEFAULT_PREFERENCES: PreferencesPayload = {
+  majorThresholdYuan: DEFAULT_MAJOR_THRESHOLD_YUAN,
+  isReimbursementEnabled: true,
+  isAmortizationEnabled: true,
+  isBudgetEnabled: false,
+  monthlyBudgetCents: null,
+  monthlyBudgetOverrides: {},
+};
+
 const getInitialPreferences = (): PreferencesPayload => {
-  let majorThresholdYuan = DEFAULT_MAJOR_THRESHOLD_YUAN;
-  let isReimbursementEnabled = true;
-  let isAmortizationEnabled = true;
-  let isBudgetEnabled = false;
-  let monthlyBudgetCents: number | null = null;
+  let majorThresholdYuan = DEFAULT_PREFERENCES.majorThresholdYuan;
+  let isReimbursementEnabled = DEFAULT_PREFERENCES.isReimbursementEnabled;
+  let isAmortizationEnabled = DEFAULT_PREFERENCES.isAmortizationEnabled;
+  let isBudgetEnabled = DEFAULT_PREFERENCES.isBudgetEnabled;
+  let monthlyBudgetCents: number | null = DEFAULT_PREFERENCES.monthlyBudgetCents;
   let monthlyBudgetOverrides: Record<string, number> = {};
   try {
     const raw = localStorage.getItem(PREFS_STORAGE_KEY);
@@ -149,6 +158,7 @@ interface PreferenceState {
   setAmortizationEnabled: (enabled: boolean) => void;
   setBudgetEnabled: (enabled: boolean) => void;
   saveBudgetConfig: (config: SaveBudgetConfigInput) => void;
+  resetPreferences: () => void;
   loadPreferencesFromDB: () => Promise<void>;
 }
 
@@ -217,6 +227,15 @@ export const usePreferenceStore = create<PreferenceState>((set, get) => {
         delete nextOverrides[month];
       }
       commitPatch({ monthlyBudgetOverrides: nextOverrides });
+    },
+
+    resetPreferences: () => {
+      const defaults: PreferencesPayload = {
+        ...DEFAULT_PREFERENCES,
+        monthlyBudgetOverrides: {},
+      };
+      writeLocalPreferences(defaults);
+      set(defaults);
     },
 
     loadPreferencesFromDB: async () => {

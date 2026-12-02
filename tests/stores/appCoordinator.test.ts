@@ -1,0 +1,99 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { bootstrapApp, reloadAllDomainStores } from '../../src/stores/appCoordinator';
+import { useAccountStore } from '../../src/stores/useAccountStore';
+import { useCategoryStore } from '../../src/stores/useCategoryStore';
+import { useLedgerStore } from '../../src/stores/useLedgerStore';
+import { usePreferenceStore } from '../../src/stores/usePreferenceStore';
+import { useThemeStore } from '../../src/stores/useThemeStore';
+import { pluginManager } from '../../src/core/plugin/PluginManager';
+
+describe('appCoordinator', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('bootstrapApp loads accounts, categories, theme, and preferences before transactions and then initializes plugins', async () => {
+    const order: string[] = [];
+
+    useAccountStore.setState({
+      loadAccounts: vi.fn(async () => {
+        await Promise.resolve();
+        order.push('accounts');
+      }),
+      runAutoRepay: vi.fn(async () => {
+        order.push('autoRepay');
+        return 0;
+      }),
+    });
+    useCategoryStore.setState({
+      loadCategories: vi.fn(async () => {
+        order.push('categories');
+      }),
+    });
+    useThemeStore.setState({
+      loadThemeFromDB: vi.fn(async () => {
+        order.push('theme');
+      }),
+    });
+    usePreferenceStore.setState({
+      loadPreferencesFromDB: vi.fn(async () => {
+        order.push('preferences');
+      }),
+    });
+    useLedgerStore.setState({
+      loadTransactions: vi.fn(async () => {
+        order.push('transactions');
+      }),
+    });
+
+    const pluginInitSpy = vi.spyOn(pluginManager, 'init').mockImplementation(async () => {
+      order.push('plugins');
+    });
+
+    await bootstrapApp();
+
+    const txIdx = order.indexOf('transactions');
+    expect(txIdx).toBeGreaterThan(order.indexOf('accounts'));
+    expect(txIdx).toBeGreaterThan(order.indexOf('categories'));
+    expect(txIdx).toBeGreaterThan(order.indexOf('theme'));
+    expect(txIdx).toBeGreaterThan(order.indexOf('preferences'));
+    expect(order.indexOf('plugins')).toBeGreaterThan(txIdx);
+    expect(order.indexOf('autoRepay')).toBeGreaterThan(txIdx);
+    expect(pluginInitSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('reloadAllDomainStores reconciles plugins and refreshes transactions when autoRepay creates entries', async () => {
+    const loadTxs = vi.fn(async () => undefined);
+    useAccountStore.setState({
+      loadAccounts: vi.fn(async () => undefined),
+      runAutoRepay: vi.fn(async () => 2),
+    });
+    useCategoryStore.setState({
+      loadCategories: vi.fn(async () => undefined),
+    });
+    useThemeStore.setState({
+      loadThemeFromDB: vi.fn(async () => undefined),
+    });
+    usePreferenceStore.setState({
+      loadPreferencesFromDB: vi.fn(async () => undefined),
+    });
+    useLedgerStore.setState({
+      loadTransactions: loadTxs,
+    });
+
+    const syncPluginsSpy = vi
+      .spyOn(pluginManager, 'syncPluginsFromSettings')
+      .mockResolvedValue(undefined);
+    const emitSpy = vi.spyOn(pluginManager, 'emitHostEvent').mockImplementation(() => undefined);
+
+    await reloadAllDomainStores({
+      includeSettings: true,
+      syncPlugins: true,
+      runAutoRepay: true,
+    });
+
+    expect(syncPluginsSpy).toHaveBeenCalledTimes(1);
+    expect(emitSpy).toHaveBeenCalledWith('data:imported');
+    expect(loadTxs).toHaveBeenCalledTimes(2);
+  });
+});

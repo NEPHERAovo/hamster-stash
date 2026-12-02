@@ -4,7 +4,7 @@ import { dataLifecycleService } from '../../domain/data/dataLifecycleService';
 import { isSandboxModeActive, setSandboxMode, resetSandboxData } from '../../core/db/schema';
 import { useAccountStore } from '../../stores/useAccountStore';
 import { useLedgerStore } from '../../stores/useLedgerStore';
-import { useCategoryStore } from '../../stores/useCategoryStore';
+import { reloadAllDomainStores } from '../../stores/appCoordinator';
 import { toast } from '../../stores/useToastStore';
 import { useThemeStore } from '../../stores/useThemeStore';
 import { usePreferenceStore } from '../../stores/usePreferenceStore';
@@ -38,9 +38,8 @@ export const SettingsCard: React.FC<SettingsCardProps> = ({
   onOpenCategories,
   onOpenDataManage,
 }) => {
-  const { accounts, loadAccounts } = useAccountStore();
-  const { transactions, loadTransactions, loadSettlementSummary } = useLedgerStore();
-  const { loadCategories } = useCategoryStore();
+  const { accounts } = useAccountStore();
+  const { transactions } = useLedgerStore();
   const { uiStyle, setUiStyle, colorMode, setColorMode } = useThemeStore();
   const {
     majorThresholdYuan,
@@ -113,11 +112,8 @@ export const SettingsCard: React.FC<SettingsCardProps> = ({
 
   const handleClearAllData = async () => {
     await dataLifecycleService.clearAllData();
-
-    await loadAccounts();
-    await loadCategories();
-    await loadTransactions();
-    await loadSettlementSummary();
+    usePreferenceStore.getState().resetPreferences();
+    await reloadAllDomainStores({ includeSettings: true, syncPlugins: true });
   };
 
   return (
