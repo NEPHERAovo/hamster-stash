@@ -1,4 +1,4 @@
-import React, { useRef, useCallback } from 'react';
+import React, { useRef, useCallback, useMemo } from 'react';
 import { CaretLeftIcon as ChevronLeft } from '@phosphor-icons/react';
 import { cn } from '../../utils/cn';
 import { SubPageContext, useSubPage } from './SubPageContext';
@@ -51,6 +51,11 @@ export const SubPageShell: React.FC<SubPageShellProps> = ({
     contentRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
+  const contextValue = useMemo(
+    () => ({ requestClose, scrollToTop }),
+    [requestClose, scrollToTop]
+  );
+
   if (!shouldRender) return null;
 
   const handleHeaderDoubleClick = (e: React.MouseEvent<HTMLElement>) => {
@@ -72,7 +77,7 @@ export const SubPageShell: React.FC<SubPageShellProps> = ({
   };
 
   return (
-    <SubPageContext.Provider value={{ requestClose, scrollToTop }}>
+    <SubPageContext.Provider value={contextValue}>
       <div
         ref={containerRef}
         onAnimationEnd={(e) => {
@@ -87,7 +92,7 @@ export const SubPageShell: React.FC<SubPageShellProps> = ({
           className
         )}
       >
-        <div className="grid-layer absolute! inset-0 z-0" aria-hidden="true" />
+        <div className="grid-layer grid-layer-contained inset-0 z-0" aria-hidden="true" />
         {header && (
           <div
             className="relative z-1 shrink-0 cursor-pointer select-none"

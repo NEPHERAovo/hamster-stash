@@ -106,15 +106,33 @@ const isIosDevice = (): boolean => {
   return navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
 };
 
+const escapeStack: Array<() => void> = [];
+let escapeListenerAttached = false;
+
+const handleEscapeOnlyKeyDown = (e: KeyboardEvent) => {
+  if (e.key !== 'Escape') return;
+  const top = escapeStack[escapeStack.length - 1];
+  if (!top) return;
+  e.preventDefault();
+  top();
+};
+
 const registerEscapeOnlyFallback = (onClose: () => void): (() => void) => {
-  const handleKeyDown = (e: KeyboardEvent) => {
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      onClose();
+  escapeStack.push(onClose);
+  if (!escapeListenerAttached) {
+    window.addEventListener('keydown', handleEscapeOnlyKeyDown);
+    escapeListenerAttached = true;
+  }
+  return () => {
+    const idx = escapeStack.lastIndexOf(onClose);
+    if (idx !== -1) {
+      escapeStack.splice(idx, 1);
+    }
+    if (escapeStack.length === 0 && escapeListenerAttached) {
+      window.removeEventListener('keydown', handleEscapeOnlyKeyDown);
+      escapeListenerAttached = false;
     }
   };
-  window.addEventListener('keydown', handleKeyDown);
-  return () => window.removeEventListener('keydown', handleKeyDown);
 };
 
 export function useCloseWatcher({

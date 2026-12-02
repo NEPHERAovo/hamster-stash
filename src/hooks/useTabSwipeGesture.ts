@@ -132,17 +132,22 @@ export function useTabSwipeGesture(options: UseTabSwipeGestureOptions): void {
       }
     };
 
+    const onTouchCancel = () => {
+      isTracking = false;
+      isSwiping = false;
+    };
+
     const target = el as EventTarget;
     target.addEventListener('touchstart', onTouchStart as EventListener, { passive: true });
     target.addEventListener('touchmove', onTouchMove as EventListener, { passive: true });
     target.addEventListener('touchend', onTouchEnd as EventListener, { passive: true });
-    target.addEventListener('touchcancel', onTouchEnd as EventListener, { passive: true });
+    target.addEventListener('touchcancel', onTouchCancel as EventListener, { passive: true });
 
     return () => {
       target.removeEventListener('touchstart', onTouchStart as EventListener);
       target.removeEventListener('touchmove', onTouchMove as EventListener);
       target.removeEventListener('touchend', onTouchEnd as EventListener);
-      target.removeEventListener('touchcancel', onTouchEnd as EventListener);
+      target.removeEventListener('touchcancel', onTouchCancel as EventListener);
     };
   }, []);
 }

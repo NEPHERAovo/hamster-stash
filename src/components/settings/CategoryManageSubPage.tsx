@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useRef, useCallback } from 'react';
+import React, { useMemo, useState, useRef, useCallback, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { PlusIcon as Plus, TrashIcon as Trash2, DotsSixVerticalIcon as GripVertical } from '@phosphor-icons/react';
 import { useCategoryStore } from '../../stores/useCategoryStore';
@@ -213,6 +213,18 @@ export const CategoryManageSubPage: React.FC = () => {
   const touchStartPosRef = useRef<{ x: number; y: number } | null>(null);
   const isDraggingRef = useRef(false);
   const activeDragIndexRef = useRef<number | null>(null);
+  const activeDragCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (longPressTimerRef.current !== null) {
+        window.clearTimeout(longPressTimerRef.current);
+        longPressTimerRef.current = null;
+      }
+      activeDragCleanupRef.current?.();
+      activeDragCleanupRef.current = null;
+    };
+  }, []);
 
   const activeCategories = useMemo(
     () =>
@@ -312,10 +324,17 @@ export const CategoryManageSubPage: React.FC = () => {
         }
       };
 
-      const onWindowTouchEnd = () => {
+      const detachWindowListeners = () => {
         window.removeEventListener('touchmove', onWindowTouchMove);
         window.removeEventListener('touchend', onWindowTouchEnd);
         window.removeEventListener('touchcancel', onWindowTouchEnd);
+        if (activeDragCleanupRef.current === detachWindowListeners) {
+          activeDragCleanupRef.current = null;
+        }
+      };
+
+      const onWindowTouchEnd = () => {
+        detachWindowListeners();
 
         isDraggingRef.current = false;
         setDraggingIndex(null);
@@ -323,6 +342,7 @@ export const CategoryManageSubPage: React.FC = () => {
         activeDragIndexRef.current = null;
 
         const finalList = dragListRef.current;
+        dragListRef.current = null;
         setDragList(null);
 
         if (finalList && curIdx !== startIndex) {
@@ -338,6 +358,8 @@ export const CategoryManageSubPage: React.FC = () => {
         }
       };
 
+      activeDragCleanupRef.current?.();
+      activeDragCleanupRef.current = detachWindowListeners;
       window.addEventListener('touchmove', onWindowTouchMove, { passive: false });
       window.addEventListener('touchend', onWindowTouchEnd);
       window.addEventListener('touchcancel', onWindowTouchEnd);
@@ -421,6 +443,7 @@ export const CategoryManageSubPage: React.FC = () => {
 
   const handleDragEndHtml5 = () => {
     const finalList = dragListRef.current;
+    dragListRef.current = null;
     setDraggingIndex(null);
     setDragList(null);
     if (finalList) {
@@ -431,6 +454,7 @@ export const CategoryManageSubPage: React.FC = () => {
   const handleDropHtml5 = (e: React.DragEvent) => {
     e.preventDefault();
     const finalList = dragListRef.current;
+    dragListRef.current = null;
     setDraggingIndex(null);
     setDragList(null);
     if (finalList) {

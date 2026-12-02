@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useConfirmStore } from '../../stores/useConfirmStore';
-import { useThemeStore } from '../../stores/useThemeStore';
 import { PaperButton } from './PaperButton';
 import { cn } from '../../utils/cn';
 import { useCloseWatcher } from '../../hooks/useCloseWatcher';
@@ -11,8 +10,6 @@ export const ConfirmDialog: React.FC = () => {
   const isOpen = useConfirmStore((s) => s.isOpen);
   const options = useConfirmStore((s) => s.options);
   const handleResolve = useConfirmStore((s) => s.handleResolve);
-  const uiStyle = useThemeStore((s) => s.uiStyle);
-  const isPaper = uiStyle === 'paper';
 
   useEffect(() => {
     setMounted(true);
@@ -49,27 +46,22 @@ export const ConfirmDialog: React.FC = () => {
       aria-labelledby="confirm-dialog-title"
       aria-describedby="confirm-dialog-message"
     >
-      {/* Backdrop */}
       <div
         className="fixed inset-0 bg-black/45 backdrop-blur-[2px] transition-opacity duration-200"
         onClick={() => handleResolve(false)}
         aria-hidden="true"
       />
 
-      {/* Dialog box */}
       <div
         className={cn(
           'relative z-10 w-full max-w-85 scale-100 p-5 shadow-2xl transition-all duration-200',
           'paper-card rounded-(--radius-lg) border border-(--rule-hairline) bg-(--paper-sheet)'
         )}
       >
-        {/* Paper mode washi tape decoration */}
-        {isPaper && (
-          <div
-            className="washi-tape pointer-events-none absolute -top-3 left-1/2 h-4.5 w-20 -translate-x-1/2"
-            aria-hidden="true"
-          />
-        )}
+        <div
+          className="washi-tape pointer-events-none absolute -top-3 left-1/2 h-4.5 w-20 -translate-x-1/2"
+          aria-hidden="true"
+        />
 
         <div className="space-y-2 pt-1">
           <h3

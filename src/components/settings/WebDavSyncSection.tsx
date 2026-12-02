@@ -382,6 +382,10 @@ export const WebDavSyncSection: React.FC = () => {
       return;
     }
 
+    if (passphraseSaveTimerRef.current !== null) {
+      window.clearTimeout(passphraseSaveTimerRef.current);
+      passphraseSaveTimerRef.current = null;
+    }
     setIsSaving(true);
     try {
       await syncService.saveWebDavConfig(currentConfig, {
@@ -465,6 +469,10 @@ export const WebDavSyncSection: React.FC = () => {
       return;
     }
 
+    if (passphraseSaveTimerRef.current !== null) {
+      window.clearTimeout(passphraseSaveTimerRef.current);
+      passphraseSaveTimerRef.current = null;
+    }
     setIsSyncing(true);
     try {
       await syncService.saveWebDavConfig(currentConfig, {
@@ -501,16 +509,23 @@ export const WebDavSyncSection: React.FC = () => {
 
   const handleConfirmReview = async (resolutions: Record<string, SyncResolutionChoice>) => {
     if (!reviewPlan) return;
-    const res = await syncService.commitWebDavSync(reviewPlan, resolutions, currentConfig, {
-      syncAttachments,
-    });
-    setReviewPlan(null);
-    if (res.changedLocal) {
-      await reloadAllStoresAfterSync();
-      await refreshRollbackSnapshots();
+    try {
+      const res = await syncService.commitWebDavSync(reviewPlan, resolutions, currentConfig, {
+        syncAttachments,
+      });
+      setReviewPlan(null);
+      if (res.changedLocal) {
+        await reloadAllStoresAfterSync();
+        await refreshRollbackSnapshots();
+      }
+      setLastSyncAt(new Date().toISOString());
+      toast.success(res.message);
+    } catch (err) {
+      if (!syncService.getPendingReview?.()) {
+        setReviewPlan(null);
+      }
+      toast.error(err instanceof Error ? err.message : '确认同步失败');
     }
-    setLastSyncAt(new Date().toISOString());
-    toast.success(res.message);
   };
 
   return (

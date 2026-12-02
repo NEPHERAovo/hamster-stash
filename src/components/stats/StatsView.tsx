@@ -15,10 +15,10 @@ import {
   getYearPeriod,
   getCustomPeriod,
   filterTransactionsByPeriod,
+  computeBalanceDonutStats,
   computeCategoryDonutStats,
   computePeriodTrends,
   computePeriodBalanceSummary,
-  type CategoryStatItem,
 } from '../../domain/finance/periodStats';
 import {
   centsToYuan,
@@ -44,7 +44,6 @@ import {
   type DatePickerMode,
   type DateRangeValue,
 } from '../ui/PaperDatePickerModal';
-import { useThemeStore } from '../../stores/useThemeStore';
 import { resolveMonthlyBudget, usePreferenceStore } from '../../stores/usePreferenceStore';
 import {
   dayjs,
@@ -124,9 +123,6 @@ export const StatsView: React.FC<StatsViewProps> = ({
   const setCompositionDimension = onCompositionDimensionChange || setInternalCompDimension;
   const trendDimension = controlledTrendDim || internalTrendDimension;
   const setTrendDimension = onTrendDimensionChange || setInternalTrendDimension;
-
-  const uiStyle = useThemeStore((s) => s.uiStyle);
-  const isModern = uiStyle === 'modern';
 
   const [currentDate, setCurrentDate] = useState<Dayjs>(() => dayjs());
   const [customRange, setCustomRange] = useState<DateRangeValue>(() => ({
@@ -219,38 +215,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
 
   const { items: donutItems, totalAmount, circumference } = useMemo(() => {
     if (compositionDimension === 'balance') {
-      const CIRCUMFERENCE = 326.73;
-      const total = balanceSummary.income + balanceSummary.expense;
-      if (total === 0) {
-        return { items: [], totalAmount: 0, circumference: CIRCUMFERENCE };
-      }
-      const expDash = parseFloat(((balanceSummary.expense / total) * CIRCUMFERENCE).toFixed(2));
-      const incDash = parseFloat(((balanceSummary.income / total) * CIRCUMFERENCE).toFixed(2));
-      const items: CategoryStatItem[] = [
-        {
-          categoryId: 'balance_inc',
-          name: '总收入',
-          color: 'var(--color-income)',
-          amount: balanceSummary.income,
-          percentage: Math.round((balanceSummary.income / total) * 100),
-          dashLength: incDash,
-          dashOffset: 0,
-          previousAmount: balanceSummary.previousIncome,
-          momRate: balanceSummary.incomeMomRate,
-        },
-        {
-          categoryId: 'balance_exp',
-          name: '净支出',
-          color: 'var(--color-expense)',
-          amount: balanceSummary.expense,
-          percentage: Math.round((balanceSummary.expense / total) * 100),
-          dashLength: expDash,
-          dashOffset: incDash,
-          previousAmount: balanceSummary.previousExpense,
-          momRate: balanceSummary.expenseMomRate,
-        },
-      ];
-      return { items, totalAmount: balanceSummary.netBalance, circumference: CIRCUMFERENCE };
+      return computeBalanceDonutStats(balanceSummary);
     }
 
     const res = computeCategoryDonutStats(
@@ -389,37 +354,38 @@ export const StatsView: React.FC<StatsViewProps> = ({
     return null;
   }, [mode, periodInfo.start]);
 
-  const formattedPeriodTitle = useMemo(() => {
+  const { paperPeriodTitle, modernPeriodTitle } = useMemo(() => {
     if (mode === 'month') {
       const parts = periodInfo.key.split('-');
       const y = parts[0];
       const mIdx = parseInt(parts[1] || '1', 10) - 1;
-      const monthName = isModern
-        ? `${SHORT_MONTH_NAMES[mIdx] || parts[1]}, ${y}`
-        : `${MONTH_NAMES[mIdx] || parts[1]} ${y}`;
-      return monthName;
+      return {
+        paperPeriodTitle: `${MONTH_NAMES[mIdx] || parts[1]} ${y}`,
+        modernPeriodTitle: `${SHORT_MONTH_NAMES[mIdx] || parts[1]}, ${y}`,
+      };
     }
     if (mode === 'year') {
-      return isModern ? `${periodInfo.key} 年` : `Year ${periodInfo.key}`;
+      return {
+        paperPeriodTitle: `Year ${periodInfo.key}`,
+        modernPeriodTitle: `${periodInfo.key} 年`,
+      };
     }
     if (mode === 'week') {
       const [sy, sm, sd] = periodInfo.start.split('-');
       const [ey, em, ed] = periodInfo.end.split('-');
-      if (sy !== ey) {
-        return `${sy}.${sm}.${sd} – ${ey}.${em}.${ed}`;
-      }
-      return `${sy} · ${sm}.${sd} – ${em}.${ed}`;
+      const title =
+        sy !== ey ? `${sy}.${sm}.${sd} – ${ey}.${em}.${ed}` : `${sy} · ${sm}.${sd} – ${em}.${ed}`;
+      return { paperPeriodTitle: title, modernPeriodTitle: title };
     }
     if (mode === 'custom') {
       const [sy, sm, sd] = periodInfo.start.split('-');
       const [ey, em, ed] = periodInfo.end.split('-');
-      if (sy !== ey) {
-        return `${sy}.${sm}.${sd} – ${ey}.${em}.${ed}`;
-      }
-      return `${sm}.${sd} – ${em}.${ed}`;
+      const title =
+        sy !== ey ? `${sy}.${sm}.${sd} – ${ey}.${em}.${ed}` : `${sm}.${sd} – ${em}.${ed}`;
+      return { paperPeriodTitle: title, modernPeriodTitle: title };
     }
-    return periodInfo.label;
-  }, [mode, periodInfo, isModern]);
+    return { paperPeriodTitle: periodInfo.label, modernPeriodTitle: periodInfo.label };
+  }, [mode, periodInfo]);
 
   const datePickerMode: DatePickerMode = useMemo(() => {
     if (mode === 'custom') return 'range';
@@ -457,7 +423,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
     );
     const drilldownData: CategoryDrilldownData = {
       category: targetCategory,
-      periodLabel: formattedPeriodTitle,
+      periodLabel: periodInfo.label,
       transactions: catTxs,
       totalExpense: statItem ? statItem.amount : 0,
       categoryPercentage: statItem ? statItem.percentage : 0,
@@ -538,7 +504,14 @@ export const StatsView: React.FC<StatsViewProps> = ({
           title="点击选择日期"
         >
           <span className="truncate font-serif text-lg tracking-tight text-(--ink-solid) not-italic sm:text-xl">
-            {formattedPeriodTitle}
+            {paperPeriodTitle === modernPeriodTitle ? (
+              paperPeriodTitle
+            ) : (
+              <>
+                <span className="skin-paper-only">{paperPeriodTitle}</span>
+                <span className="skin-modern-only">{modernPeriodTitle}</span>
+              </>
+            )}
           </span>
           {weekBadge && (
             <span className="shrink-0 rounded-(--badge-radius) bg-(--paper-sunken) px-1.5 py-0.5 font-mono text-[10px] text-(--ink-secondary)">

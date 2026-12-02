@@ -289,6 +289,22 @@ body {
   background-size: var(--grid-size) var(--grid-size);
 }
 
+.grid-layer-contained {
+  position: absolute;
+}
+
+.skin-modern-only {
+  display: none;
+}
+
+[data-ui-style="modern"] .skin-paper-only {
+  display: none;
+}
+
+[data-ui-style="modern"] .skin-modern-only {
+  display: inline;
+}
+
 /* 实体拟物印章戳印 (Ink Bleed Stamp Seal with Double Dashed Border) */
 .paper-stamp,
 .real-stamp {

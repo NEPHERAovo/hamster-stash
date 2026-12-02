@@ -365,6 +365,45 @@ export function computeCategoryDonutStats(
   return { items, totalExpense: totalAmount, totalAmount, circumference: CIRCUMFERENCE };
 }
 
+export function computeBalanceDonutStats(balanceSummary: PeriodBalanceSummary): {
+  items: CategoryStatItem[];
+  totalAmount: number;
+  circumference: number;
+} {
+  const CIRCUMFERENCE = 326.73;
+  const total = balanceSummary.income + balanceSummary.expense;
+  if (total === 0) {
+    return { items: [], totalAmount: 0, circumference: CIRCUMFERENCE };
+  }
+  const expDash = parseFloat(((balanceSummary.expense / total) * CIRCUMFERENCE).toFixed(2));
+  const incDash = parseFloat(((balanceSummary.income / total) * CIRCUMFERENCE).toFixed(2));
+  const items: CategoryStatItem[] = [
+    {
+      categoryId: 'balance_inc',
+      name: '总收入',
+      color: 'var(--color-income)',
+      amount: balanceSummary.income,
+      percentage: Math.round((balanceSummary.income / total) * 100),
+      dashLength: incDash,
+      dashOffset: 0,
+      previousAmount: balanceSummary.previousIncome,
+      momRate: balanceSummary.incomeMomRate,
+    },
+    {
+      categoryId: 'balance_exp',
+      name: '净支出',
+      color: 'var(--color-expense)',
+      amount: balanceSummary.expense,
+      percentage: Math.round((balanceSummary.expense / total) * 100),
+      dashLength: expDash,
+      dashOffset: incDash,
+      previousAmount: balanceSummary.previousExpense,
+      momRate: balanceSummary.expenseMomRate,
+    },
+  ];
+  return { items, totalAmount: balanceSummary.netBalance, circumference: CIRCUMFERENCE };
+}
+
 /**
  * 计算近期趋势柱状条数据 (近 6 个周期)
  */

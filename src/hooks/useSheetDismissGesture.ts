@@ -9,6 +9,23 @@ import {
   shouldDismissGesture,
 } from '../utils/gesturePhysics';
 
+let bodyScrollLockCount = 0;
+
+function acquireBodyScrollLock(): void {
+  bodyScrollLockCount++;
+  if (bodyScrollLockCount === 1) {
+    document.body.style.overflow = 'hidden';
+  }
+}
+
+function releaseBodyScrollLock(): void {
+  if (bodyScrollLockCount <= 0) return;
+  bodyScrollLockCount--;
+  if (bodyScrollLockCount === 0) {
+    document.body.style.overflow = '';
+  }
+}
+
 export interface UseSheetDismissGestureOptions {
   isOpen: boolean;
   onClose: () => void;
@@ -35,6 +52,7 @@ export function useSheetDismissGesture({
   const smootherRef = useRef<GestureSmoother | null>(null);
   const velocityRef = useRef(new VelocityTracker(100));
   const closeTimerRef = useRef<number | null>(null);
+  const hasBodyScrollLockRef = useRef(false);
   const onCloseRef = useRef(onClose);
   const onAfterCloseRef = useRef(onAfterClose);
 
@@ -54,6 +72,13 @@ export function useSheetDismissGesture({
     if (closeTimerRef.current !== null) {
       window.clearTimeout(closeTimerRef.current);
       closeTimerRef.current = null;
+    }
+  }, []);
+
+  const unlockScrollIfHeld = useCallback(() => {
+    if (hasBodyScrollLockRef.current) {
+      hasBodyScrollLockRef.current = false;
+      releaseBodyScrollLock();
     }
   }, []);
 
@@ -79,7 +104,7 @@ export function useSheetDismissGesture({
       closeTimerRef.current = window.setTimeout(() => {
         closeTimerRef.current = null;
         if (lockBodyScroll) {
-          document.body.style.overflow = '';
+          unlockScrollIfHeld();
         }
         if (notifyOnClose) {
           onCloseRef.current();
@@ -91,12 +116,15 @@ export function useSheetDismissGesture({
         smootherRef.current?.reset(0);
       }, duration);
     },
-    [clearPendingCloseTimer, lockBodyScroll]
+    [clearPendingCloseTimer, lockBodyScroll, unlockScrollIfHeld]
   );
 
   useEffect(() => {
     if (isOpen && lockBodyScroll) {
-      document.body.style.overflow = 'hidden';
+      if (!hasBodyScrollLockRef.current) {
+        hasBodyScrollLockRef.current = true;
+        acquireBodyScrollLock();
+      }
     } else if (!isOpen && shouldRender && !isClosingRef.current) {
       closeWithAnimation(240, false);
     }
@@ -137,11 +165,9 @@ export function useSheetDismissGesture({
   useEffect(() => {
     return () => {
       clearPendingCloseTimer();
-      if (lockBodyScroll) {
-        document.body.style.overflow = '';
-      }
+      unlockScrollIfHeld();
     };
-  }, [clearPendingCloseTimer, lockBodyScroll]);
+  }, [clearPendingCloseTimer, unlockScrollIfHeld]);
 
   useCloseWatcher({
     isOpen: shouldRender && isOpen && !isClosingRef.current,
@@ -220,7 +246,9 @@ export function useSheetDismissGesture({
       }
 
       if (dragging) {
-        e.preventDefault();
+        if (e.cancelable) {
+          e.preventDefault();
+        }
         const mappedY = deltaY >= 0 ? deltaY : rubberBand(deltaY, 72, 0.25);
         dragYRef.current = mappedY;
         velocityRef.current.push(mappedY, performance.now());
