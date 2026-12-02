@@ -24,10 +24,12 @@ import {
 } from '../../../plugin-sdk';
 import { getOwnedItemExt, type Item, type ItemStatus, type ItemKind, type SubscriptionCycle } from '../types';
 import { usePluginItemStore } from '../store/usePluginItemStore';
+import { resolveItemTransactionCategoryId } from '../domain/itemCategoryResolver';
 
 export interface ItemFormModalProps {
   onClose: () => void;
   params?: {
+    itemId?: string;
     item?: Item | null;
     prefillName?: string;
     prefillCostYuan?: string;
@@ -90,7 +92,10 @@ const POPULAR_SUB_ICONS = [
 ];
 
 export const ItemFormModal: React.FC<ItemFormModalProps> = ({ onClose, params }) => {
-  const editingItem = params?.item;
+  const storeItems = usePluginItemStore((s) => s.items);
+  const editingItem = params?.itemId
+    ? storeItems.find((i) => i.id === params.itemId) ?? params?.item
+    : params?.item;
   const accounts = useHostAccounts();
   const categories = useHostCategories();
   const transactions = useHostTransactions();
@@ -237,11 +242,16 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({ onClose, params })
             },
           });
         } else if (hasCost && selectedAcctId) {
+          const buyCategoryId = resolveItemTransactionCategoryId(
+            categories,
+            'expense',
+            kind === 'subscription' ? ['cat_digital', 'cat_other'] : ['cat_shop', 'cat_other']
+          );
           await recordTransaction({
             type: 'expense',
             amount: yuanToCents(costNum),
             accountId: selectedAcctId,
-            categoryId: kind === 'subscription' ? 'cat_digital' : 'cat_shop',
+            categoryId: buyCategoryId,
             date: buyDate,
             note: kind === 'subscription' ? `订阅支出: ${name.trim()}` : `购入物品: ${name.trim()}`,
             ext: {

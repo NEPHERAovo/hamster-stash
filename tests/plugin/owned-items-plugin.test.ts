@@ -16,6 +16,7 @@ import {
   computeOverallItemMetrics,
   sortItems,
 } from '../../src/plugins/owned-items/domain/itemCalculator';
+import { resolveItemTransactionCategoryId } from '../../src/plugins/owned-items/domain/itemCategoryResolver';
 import type { Item } from '../../src/plugins/owned-items/types';
 import type { Transaction } from '../../src/plugin-sdk';
 import type { CreateTransactionInput } from '../../src/domain/transaction/transactionService';
@@ -750,5 +751,34 @@ describe('OwnedItemsPlugin (标准参考插件：持有物品管理)', () => {
       'item_mid_mid',
       'item_new_expensive',
     ]);
+  });
+
+  it('resolveItemTransactionCategoryId strictly picks type-matching categories and falls back cleanly when preferred IDs are missing', () => {
+    const categories = [
+      { id: 'cat_shop', name: '购物', type: 'expense' as const, icon: 'shopping-cart', color: '', sortOrder: 1, createdAt: '', updatedAt: '' },
+      { id: 'cat_other', name: '其他', type: 'expense' as const, icon: 'squares-four', color: '', sortOrder: 2, createdAt: '', updatedAt: '' },
+      { id: 'cat_resale', name: '变现', type: 'income' as const, icon: 'package', color: '', sortOrder: 1, createdAt: '', updatedAt: '' },
+      { id: 'cat_other_in', name: '其他', type: 'income' as const, icon: 'squares-four', color: '', sortOrder: 2, createdAt: '', updatedAt: '' },
+    ];
+
+    expect(
+      resolveItemTransactionCategoryId(categories, 'income', ['cat_resale', 'cat_other_in'])
+    ).toBe('cat_resale');
+
+    expect(
+      resolveItemTransactionCategoryId(
+        categories.filter((c) => c.id !== 'cat_resale'),
+        'income',
+        ['cat_resale', 'cat_other_in']
+      )
+    ).toBe('cat_other_in');
+
+    expect(
+      resolveItemTransactionCategoryId(
+        categories.filter((c) => c.id !== 'cat_shop'),
+        'expense',
+        ['cat_shop', 'cat_other']
+      )
+    ).toBe('cat_other');
   });
 });

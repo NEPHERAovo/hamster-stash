@@ -26,6 +26,7 @@ import { getOwnedItemExt } from '../types';
 import type { Transaction } from '../../../plugin-sdk';
 import { usePluginItemStore } from '../store/usePluginItemStore';
 import { computeItemMetrics, isItemDisposed } from '../domain/itemCalculator';
+import { resolveItemTransactionCategoryId } from '../domain/itemCategoryResolver';
 import { ItemSummaryStub } from './ItemSummaryStub';
 import { ItemBillPanel } from './ItemBillPanel';
 import { ItemDisposePanel } from './ItemDisposePanel';
@@ -250,11 +251,15 @@ export const ItemDetailSubPage: React.FC<ItemDetailSubPageProps> = ({ onClose, p
       isSubmittingDisposeRef.current = true;
       setIsSubmittingDispose(true);
       try {
+        const sellCategoryId = resolveItemTransactionCategoryId(hostCategories, 'income', [
+          'cat_resale',
+          'cat_other_in',
+        ]);
         await recordTransaction({
           type: 'income',
           amount: yuanToCents(priceNum),
           accountId: sellAccountId,
-          categoryId: 'cat_shop',
+          categoryId: sellCategoryId,
           date: disposeDate,
           note: disposeNote.trim() || `二手售出: ${item.name}`,
           ext: {
@@ -315,11 +320,23 @@ export const ItemDetailSubPage: React.FC<ItemDetailSubPageProps> = ({ onClose, p
     isSubmittingBillRef.current = true;
     setIsSubmittingBill(true);
     try {
+      const txType: 'income' | 'expense' = isProfit ? 'income' : 'expense';
+      let preferredCategoryIds: string[] = ['cat_shop', 'cat_other'];
+      if (isProfit) {
+        preferredCategoryIds = ['cat_other_in', 'cat_resale'];
+      } else if (isSub) {
+        preferredCategoryIds = ['cat_digital', 'cat_other'];
+      }
+      const billCategoryId = resolveItemTransactionCategoryId(
+        hostCategories,
+        txType,
+        preferredCategoryIds
+      );
       await recordTransaction({
-        type: isProfit ? 'income' : 'expense',
+        type: txType,
         amount: yuanToCents(priceNum),
         accountId: billAccountId,
-        categoryId: isSub ? 'cat_digital' : 'cat_shop',
+        categoryId: billCategoryId,
         date: billDate,
         note: billNote.trim() || defaultNote,
         ext: {
@@ -543,7 +560,7 @@ export const ItemDetailSubPage: React.FC<ItemDetailSubPageProps> = ({ onClose, p
               icon={Edit2}
               size="md"
               variant="surface"
-              onClick={() => openModal('item-form', { item })}
+              onClick={() => openModal('item-form', { itemId: item.id })}
               title="编辑信息"
               aria-label="编辑信息"
             />
