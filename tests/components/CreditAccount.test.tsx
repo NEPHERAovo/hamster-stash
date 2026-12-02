@@ -30,6 +30,7 @@ describe('Credit Account Features', () => {
     sortOrder: 2,
     includeInNetWorth: true,
     creditLimit: 5000000,
+    billingDay: 5,
     repaymentDay: 25,
     repaymentAccountId: 'acct-debit',
     autoRepay: true,
@@ -53,6 +54,7 @@ describe('Credit Account Features', () => {
     fireEvent.click(screen.getByText('信用账户'));
 
     expect(screen.getByText('账户类型')).toBeInTheDocument();
+    expect(screen.getByText('每月出账日')).toBeInTheDocument();
     expect(screen.getByText('每月还款日')).toBeInTheDocument();
     expect(screen.getByText('自动还款')).toBeInTheDocument();
 
@@ -62,14 +64,23 @@ describe('Credit Account Features', () => {
     const noteInput = screen.getByPlaceholderText('添加备注');
     fireEvent.change(noteInput, { target: { value: '出差专用卡' } });
 
+    // Cannot turn on autoRepay before billingDay, repaymentDay, and repaymentAccountId are all set
+    const autoRepaySwitch = screen.getByRole('switch', { name: '自动还款' });
+    fireEvent.click(autoRepaySwitch);
+    expect(autoRepaySwitch).not.toBeChecked();
+
+    const billingDayBtn = screen.getByText('每月出账日').closest('div')!.querySelector('button')!;
+    fireEvent.click(billingDayBtn);
+    fireEvent.click(screen.getByRole('button', { name: '1' }));
+
     const repaymentDayBtn = screen.getByText('每月还款日').closest('div')!.querySelector('button')!;
     fireEvent.click(repaymentDayBtn);
     fireEvent.click(screen.getByRole('button', { name: '18' }));
 
     fireEvent.click(screen.getByRole('button', { name: mockDebitAccount.name }));
 
-    const autoRepaySwitch = screen.getByRole('switch', { name: '自动还款' });
     fireEvent.click(autoRepaySwitch);
+    expect(autoRepaySwitch).toBeChecked();
 
     const submitBtn = screen.getByText('确认创建');
     fireEvent.click(submitBtn);
@@ -80,6 +91,7 @@ describe('Credit Account Features', () => {
           name: '广发信用卡',
           note: '出差专用卡',
           type: 'credit',
+          billingDay: 1,
           repaymentDay: 18,
           repaymentAccountId: 'acct-debit',
           autoRepay: true,
@@ -88,7 +100,7 @@ describe('Credit Account Features', () => {
     });
   });
 
-  it('displays repayment day, auto repay status, and repayment account in AccountDetailSubPage', () => {
+  it('displays billing day, repayment day, auto repay status, and repayment account in AccountDetailSubPage', () => {
     const handleTransfer = vi.fn();
     render(
       <AccountDetailSubPage
@@ -104,11 +116,32 @@ describe('Credit Account Features', () => {
     expect(screen.getByText('-¥2800.00')).toBeInTheDocument();
     expect(screen.getByText('信用账户 · 海淘专用')).toBeInTheDocument();
     expect(screen.getByText('额度 ¥50000.00 · 剩余可用 ¥47200.00')).toBeInTheDocument();
+    expect(screen.getByText('每月 5 日')).toBeInTheDocument();
     expect(screen.getByText('每月 25 日')).toBeInTheDocument();
-    expect(screen.queryByText('每月账单日')).not.toBeInTheDocument();
     expect(screen.getByText('招商银行储蓄卡')).toBeInTheDocument();
     expect(screen.getByText('已开启')).toBeInTheDocument();
     expect(screen.getByText('账户还款')).toBeInTheDocument();
+  });
+
+  it('blocks enabling auto repay in AccountDetailSubPage when billingDay is missing', () => {
+    const handleToggleAutoRepay = vi.fn().mockResolvedValue(undefined);
+    const incompleteCredit: Account = {
+      ...mockCreditAccount,
+      billingDay: undefined,
+      autoRepay: false,
+    };
+    render(
+      <AccountDetailSubPage
+        account={incompleteCredit}
+        transactions={[]}
+        categories={[]}
+        accounts={[mockDebitAccount, incompleteCredit]}
+        onToggleAutoRepay={handleToggleAutoRepay}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('switch', { name: '自动还款' }));
+    expect(handleToggleAutoRepay).not.toHaveBeenCalled();
   });
 
   it('toggles auto repay switch in AccountDetailSubPage when handler is provided', () => {
@@ -158,6 +191,40 @@ describe('Credit Account Features', () => {
         expect.objectContaining({
           name: '招行经典白金卡',
           note: '',
+        })
+      );
+    });
+  });
+
+  it('clears repaymentDay and disables autoRepay when clicking 清除设置 during edit', async () => {
+    const handleUpdate = vi.fn().mockResolvedValue(undefined);
+
+    render(
+      <CreateAccountModal
+        isOpen={true}
+        onClose={vi.fn()}
+        editingAccount={mockCreditAccount}
+        accounts={[mockDebitAccount, mockCreditAccount]}
+        onSubmit={vi.fn()}
+        onUpdate={handleUpdate}
+      />
+    );
+
+    const repaymentDayBtn = screen.getByText('每月还款日').closest('div')!.querySelector('button')!;
+    fireEvent.click(repaymentDayBtn);
+    fireEvent.click(screen.getByRole('button', { name: '清除设置' }));
+
+    expect(screen.getByRole('switch', { name: '自动还款' })).not.toBeChecked();
+
+    fireEvent.click(screen.getByText('保存修改'));
+
+    await waitFor(() => {
+      expect(handleUpdate).toHaveBeenCalledWith(
+        'acct-credit',
+        expect.objectContaining({
+          billingDay: 5,
+          repaymentDay: undefined,
+          autoRepay: false,
         })
       );
     });

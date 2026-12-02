@@ -11,6 +11,7 @@ interface AccountState {
   createAccount: (input: CreateAccountInput) => Promise<Account>;
   updateAccount: (id: string, patch: UpdateAccountInput) => Promise<Account>;
   deleteAccount: (id: string, force?: boolean) => Promise<void>;
+  runAutoRepay: () => Promise<number>;
   setActiveAccount: (id: string | null) => void;
 }
 
@@ -47,6 +48,16 @@ export const useAccountStore = create<AccountState>((set) => ({
     await core.acctService.deleteAccount(id, force);
     const accounts = await core.acctService.listAccounts();
     set({ accounts });
+  },
+
+  runAutoRepay: async () => {
+    await core.init();
+    const result = await core.creditAutoRepayService.runAutoRepayIfNeeded();
+    if (result.createdCount > 0) {
+      const accounts = await core.acctService.listAccounts();
+      set({ accounts });
+    }
+    return result.createdCount;
   },
 
   setActiveAccount: (id) => set({ activeAccountId: id }),

@@ -1,0 +1,126 @@
+import type { AccountRepository } from '../../core/repositories/AccountRepository';
+import type { TransactionRepository } from '../../core/repositories/TransactionRepository';
+import { STORES } from '../../core/db/schema';
+import { isCreditAccount } from '../../types/account';
+import type { Transaction } from '../../types/transaction';
+import { todayDate } from '../../utils/date';
+import {
+  buildAutoRepayTransactionId,
+  computeAutoRepayDueAmount,
+  enumerateDueRepaymentCycles,
+  hasAutoRepayRecordForCycle,
+} from '../finance/creditAutoRepay';
+
+export interface AutoRepayRunResult {
+  createdCount: number;
+  createdTransactions: Transaction[];
+}
+
+export class CreditAutoRepayService {
+  private acctRepo: AccountRepository;
+  private txRepo: TransactionRepository;
+  private pendingChain: Promise<void> = Promise.resolve();
+
+  constructor(acctRepo: AccountRepository, txRepo: TransactionRepository) {
+    this.acctRepo = acctRepo;
+    this.txRepo = txRepo;
+  }
+
+  runAutoRepayIfNeeded(asOfDate: string = todayDate()): Promise<AutoRepayRunResult> {
+    const task = this.pendingChain.then(() => this.executeAutoRepay(asOfDate));
+    this.pendingChain = task.then(
+      () => undefined,
+      () => undefined
+    );
+    return task;
+  }
+
+  private async executeAutoRepay(asOfDate: string): Promise<AutoRepayRunResult> {
+    return this.txRepo.runInTransaction([STORES.ACCOUNTS, STORES.TRANSACTIONS], async () => {
+      const accounts = await this.acctRepo.findAll();
+      const rawTxs = await this.txRepo.findAllRaw();
+      const activeTxs = await this.txRepo.findAll();
+      const acctMap = new Map(accounts.map((a) => [a.id, a]));
+      const createdTransactions: Transaction[] = [];
+
+      for (const acct of accounts) {
+        if (
+          !isCreditAccount(acct) ||
+          acct.isArchived ||
+          !acct.autoRepay ||
+          !acct.billingDay ||
+          !acct.repaymentDay ||
+          !acct.repaymentAccountId
+        ) {
+          continue;
+        }
+
+        const repayAcct = acctMap.get(acct.repaymentAccountId);
+        if (!repayAcct || repayAcct.isArchived || isCreditAccount(repayAcct) || repayAcct.id === acct.id) {
+          continue;
+        }
+
+        const enabledFrom = acct.autoRepayEnabledAt || asOfDate;
+        const cycles = enumerateDueRepaymentCycles({
+          billingDay: acct.billingDay,
+          repaymentDay: acct.repaymentDay,
+          enabledFrom,
+          asOfDate,
+        });
+
+        if (cycles.length === 0) continue;
+
+        const acctTxs = activeTxs.filter((t) => t.accountId === acct.id || t.toAccountId === acct.id);
+        let runningCreditBalance = acct.balance;
+
+        for (const { repayDate, statementEndDate } of cycles) {
+          if (hasAutoRepayRecordForCycle(rawTxs, acct.id, repayDate)) {
+            continue;
+          }
+
+          const repayAmount = computeAutoRepayDueAmount({
+            creditAccountId: acct.id,
+            currentAccountBalance: runningCreditBalance,
+            allAccountTxs: acctTxs,
+            statementEndDate,
+            repayDate,
+          });
+
+          if (repayAmount <= 0) {
+            continue;
+          }
+
+          await this.acctRepo.adjustBalance(repayAcct.id, -repayAmount);
+          await this.acctRepo.adjustBalance(acct.id, repayAmount);
+
+          const tx = await this.txRepo.create({
+            id: buildAutoRepayTransactionId(acct.id, repayDate),
+            type: 'transfer',
+            amount: repayAmount,
+            accountId: repayAcct.id,
+            toAccountId: acct.id,
+            categoryId: 'cat_transfer',
+            date: repayDate,
+            note: `自动还款: ${acct.name}`,
+            ext: {
+              autoRepayCreditAccountId: acct.id,
+              autoRepayDate: repayDate,
+              autoRepayStatementDate: statementEndDate,
+            },
+          });
+
+          rawTxs.push(tx);
+          activeTxs.push(tx);
+          acctTxs.push(tx);
+          runningCreditBalance += repayAmount;
+          createdTransactions.push(tx);
+        }
+      }
+
+      return {
+        createdCount: createdTransactions.length,
+        createdTransactions,
+      };
+    });
+  }
+}

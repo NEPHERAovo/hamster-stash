@@ -168,18 +168,29 @@ describe('AccountService', () => {
     expect(remainingTxs.length).toBe(0);
   });
 
-  it('creates and updates credit accounts with repayment day, autoRepay, and linked repayment account', async () => {
+  it('creates and updates credit accounts with billingDay, repaymentDay, autoRepay, and clears them properly', async () => {
     const debit = await acctService.createAccount({
       name: '招商银行储蓄卡',
       type: 'savings',
       initialBalance: 500000,
     });
 
+    await expect(
+      acctService.createAccount({
+        name: '缺少出账日信用卡',
+        type: 'credit',
+        repaymentDay: 23,
+        repaymentAccountId: debit.id,
+        autoRepay: true,
+      })
+    ).rejects.toThrow('开启自动还款需先设置出账日、还款日和关联还款账户');
+
     const credit = await acctService.createAccount({
       name: '招商信用卡',
       type: 'credit',
       initialBalance: -150000,
       creditLimit: 2000000,
+      billingDay: 5,
       repaymentDay: 23,
       repaymentAccountId: debit.id,
       autoRepay: true,
@@ -187,19 +198,37 @@ describe('AccountService', () => {
 
     expect(credit.type).toBe('credit');
     expect(credit.creditLimit).toBe(2000000);
+    expect(credit.billingDay).toBe(5);
     expect(credit.repaymentDay).toBe(23);
     expect(credit.repaymentAccountId).toBe(debit.id);
     expect(credit.autoRepay).toBe(true);
+    expect(credit.autoRepayEnabledAt).toBeDefined();
 
     const updated = await acctService.updateAccount(credit.id, {
+      billingDay: 10,
       repaymentDay: 25,
       autoRepay: false,
       creditLimit: 3000000,
     });
 
+    expect(updated.billingDay).toBe(10);
     expect(updated.repaymentDay).toBe(25);
     expect(updated.autoRepay).toBe(false);
+    expect(updated.autoRepayEnabledAt).toBeUndefined();
     expect(updated.creditLimit).toBe(3000000);
+
+    const cleared = await acctService.updateAccount(credit.id, {
+      billingDay: undefined,
+      repaymentDay: undefined,
+      repaymentAccountId: undefined,
+      creditLimit: undefined,
+    });
+
+    expect(cleared.billingDay).toBeUndefined();
+    expect(cleared.repaymentDay).toBeUndefined();
+    expect(cleared.repaymentAccountId).toBeUndefined();
+    expect(cleared.creditLimit).toBeUndefined();
+    expect('repaymentDay' in cleared).toBe(false);
   });
 
   it('automatically records a reconcile opening balance transaction when initialBalance is non-zero', async () => {

@@ -6,6 +6,7 @@ import { SettingsRepository } from './repositories/SettingsRepository';
 import { AttachmentRepository } from './repositories/AttachmentRepository';
 import { TransactionService } from '../domain/transaction/transactionService';
 import { AccountService } from '../domain/account/accountService';
+import { CreditAutoRepayService } from '../domain/account/creditAutoRepayService';
 import { CategoryService } from '../domain/category/categoryService';
 import { SettingsService } from '../domain/settings/settingsService';
 import { SeedService } from '../domain/bootstrap/seedService';
@@ -36,6 +37,7 @@ export class CoreContext {
   public syncService: SyncService;
   public txService: TransactionService;
   public acctService: AccountService;
+  public creditAutoRepayService: CreditAutoRepayService;
   private initialized = false;
   private initPromise: Promise<void> | null = null;
 
@@ -83,6 +85,7 @@ export class CoreContext {
       runMiddleware
     );
     this.acctService = new AccountService(this.acctRepo, this.txRepo, runMiddleware);
+    this.creditAutoRepayService = new CreditAutoRepayService(this.acctRepo, this.txRepo);
 
     const lifecycleDeps = {
       adapterResolver: resolveAdapter,

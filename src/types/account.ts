@@ -13,9 +13,11 @@ export interface Account {
   includeInNetWorth?: boolean;
   isArchived?: boolean;
   creditLimit?: number;
+  billingDay?: number;
   repaymentDay?: number;
   repaymentAccountId?: string;
   autoRepay?: boolean;
+  autoRepayEnabledAt?: string;
   createdAt: string;
   updatedAt: string;
 }

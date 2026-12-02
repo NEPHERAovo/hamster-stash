@@ -30,6 +30,7 @@ export interface CreateAccountModalProps {
     icon: string;
     includeInNetWorth: boolean;
     creditLimit?: number;
+    billingDay?: number;
     repaymentDay?: number;
     repaymentAccountId?: string;
     autoRepay?: boolean;
@@ -63,12 +64,13 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
   const [icon, setIcon] = useState('landmark');
   const [balanceStr, setBalanceStr] = useState('');
   const [creditLimitStr, setCreditLimitStr] = useState('');
+  const [billingDay, setBillingDay] = useState<number | undefined>(undefined);
   const [repaymentDay, setRepaymentDay] = useState<number | undefined>(undefined);
   const [repaymentAccountId, setRepaymentAccountId] = useState<string | undefined>(undefined);
   const [autoRepay, setAutoRepay] = useState(false);
   const [includeInNetWorth, setIncludeInNetWorth] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [isRepaymentDayPickerOpen, setIsRepaymentDayPickerOpen] = useState(false);
+  const [activeDayPicker, setActiveDayPicker] = useState<'billing' | 'repayment' | null>(null);
 
   const isCredit = type === 'credit';
 
@@ -77,13 +79,14 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
   }, [accounts, editingAccount?.id]);
 
   const resetForm = () => {
-    setIsRepaymentDayPickerOpen(false);
+    setActiveDayPicker(null);
     setType('savings');
     setName('');
     setNote('');
     setIcon('landmark');
     setBalanceStr('');
     setCreditLimitStr('');
+    setBillingDay(undefined);
     setRepaymentDay(undefined);
     setRepaymentAccountId(undefined);
     setAutoRepay(false);
@@ -92,6 +95,7 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
 
   useEffect(() => {
     if (!isOpen) return;
+    setActiveDayPicker(null);
     if (editingAccount) {
       const isCreditAcct = isCreditAccount(editingAccount);
       setType(isCreditAcct ? 'credit' : 'savings');
@@ -102,6 +106,7 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
       setCreditLimitStr(
         editingAccount.creditLimit ? centsToYuan(editingAccount.creditLimit) : ''
       );
+      setBillingDay(editingAccount.billingDay);
       setRepaymentDay(editingAccount.repaymentDay);
       setRepaymentAccountId(editingAccount.repaymentAccountId);
       setAutoRepay(Boolean(editingAccount.autoRepay));
@@ -141,6 +146,11 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
       return;
     }
 
+    if (isCredit && autoRepay && (!billingDay || !repaymentDay || !repaymentAccountId)) {
+      toast.error('开启自动还款需先设置出账日、还款日和关联还款账户');
+      return;
+    }
+
     setIsSubmitting(true);
     try {
       if (editingAccount && onUpdate) {
@@ -150,10 +160,11 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
           type,
           icon,
           includeInNetWorth,
-          creditLimit: parsedCreditLimit,
-          repaymentDay,
-          repaymentAccountId,
-          autoRepay,
+          creditLimit: isCredit ? parsedCreditLimit : undefined,
+          billingDay: isCredit ? billingDay : undefined,
+          repaymentDay: isCredit ? repaymentDay : undefined,
+          repaymentAccountId: isCredit ? repaymentAccountId : undefined,
+          autoRepay: isCredit ? autoRepay : false,
         });
         resetForm();
         onClose();
@@ -178,10 +189,11 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
         initialBalance: initialCents,
         icon,
         includeInNetWorth,
-        creditLimit: parsedCreditLimit,
-        repaymentDay,
-        repaymentAccountId,
-        autoRepay,
+        creditLimit: isCredit ? parsedCreditLimit : undefined,
+        billingDay: isCredit ? billingDay : undefined,
+        repaymentDay: isCredit ? repaymentDay : undefined,
+        repaymentAccountId: isCredit ? repaymentAccountId : undefined,
+        autoRepay: isCredit ? autoRepay : false,
       });
       resetForm();
       onClose();
@@ -265,46 +277,90 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
 
         {isCredit && (
           <div className="picker-fade-enter space-y-3 rounded-(--radius-md) border border-(--rule-hairline) bg-(--paper-sunken)/40 p-3">
-            <div className="space-y-1">
-              <label className="font-mono text-xs text-(--ink-tertiary)">每月还款日</label>
-              <PaperButton
-                variant="sunken"
-                size="compact"
-                fullWidth
-                onClick={() => setIsRepaymentDayPickerOpen((curr) => !curr)}
-                className="justify-between"
-                leftIcon={<CalendarBlank className="size-3.5 text-(--ink-tertiary)" />}
-                rightIcon={
-                  <CaretDown
-                    className={cn(
-                      'size-3 text-(--ink-tertiary) transition-transform',
-                      isRepaymentDayPickerOpen && 'rotate-180'
-                    )}
-                  />
-                }
-              >
-                <span
-                  className={cn(
-                    'truncate',
-                    repaymentDay ? 'font-mono text-(--ink-primary)' : 'text-(--ink-tertiary)'
-                  )}
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="space-y-1">
+                <label className="font-mono text-xs text-(--ink-tertiary)">每月出账日</label>
+                <PaperButton
+                  variant="sunken"
+                  size="compact"
+                  fullWidth
+                  onClick={() =>
+                    setActiveDayPicker((curr) => (curr === 'billing' ? null : 'billing'))
+                  }
+                  className="justify-between"
+                  leftIcon={<CalendarBlank className="size-3.5 text-(--ink-tertiary)" />}
+                  rightIcon={
+                    <CaretDown
+                      className={cn(
+                        'size-3 text-(--ink-tertiary) transition-transform',
+                        activeDayPicker === 'billing' && 'rotate-180'
+                      )}
+                    />
+                  }
                 >
-                  {repaymentDay ? `每月 ${repaymentDay} 日` : '未设置'}
-                </span>
-              </PaperButton>
+                  <span
+                    className={cn(
+                      'truncate',
+                      billingDay ? 'font-mono text-(--ink-primary)' : 'text-(--ink-tertiary)'
+                    )}
+                  >
+                    {billingDay ? `每月 ${billingDay} 日` : '未设置'}
+                  </span>
+                </PaperButton>
+              </div>
+
+              <div className="space-y-1">
+                <label className="font-mono text-xs text-(--ink-tertiary)">每月还款日</label>
+                <PaperButton
+                  variant="sunken"
+                  size="compact"
+                  fullWidth
+                  onClick={() =>
+                    setActiveDayPicker((curr) => (curr === 'repayment' ? null : 'repayment'))
+                  }
+                  className="justify-between"
+                  leftIcon={<CalendarBlank className="size-3.5 text-(--ink-tertiary)" />}
+                  rightIcon={
+                    <CaretDown
+                      className={cn(
+                        'size-3 text-(--ink-tertiary) transition-transform',
+                        activeDayPicker === 'repayment' && 'rotate-180'
+                      )}
+                    />
+                  }
+                >
+                  <span
+                    className={cn(
+                      'truncate',
+                      repaymentDay ? 'font-mono text-(--ink-primary)' : 'text-(--ink-tertiary)'
+                    )}
+                  >
+                    {repaymentDay ? `每月 ${repaymentDay} 日` : '未设置'}
+                  </span>
+                </PaperButton>
+              </div>
             </div>
 
-            {isRepaymentDayPickerOpen && (
+            {activeDayPicker !== null && (
               <PaperDayPicker
-                title="选择每月还款日"
-                selectedDay={repaymentDay}
+                title={activeDayPicker === 'billing' ? '选择每月出账日' : '选择每月还款日'}
+                selectedDay={activeDayPicker === 'billing' ? billingDay : repaymentDay}
                 onSelectDay={(d) => {
-                  setRepaymentDay(d);
-                  setIsRepaymentDayPickerOpen(false);
+                  if (activeDayPicker === 'billing') {
+                    setBillingDay(d);
+                  } else {
+                    setRepaymentDay(d);
+                  }
+                  setActiveDayPicker(null);
                 }}
                 onClear={() => {
-                  setRepaymentDay(undefined);
-                  setIsRepaymentDayPickerOpen(false);
+                  if (activeDayPicker === 'billing') {
+                    setBillingDay(undefined);
+                  } else {
+                    setRepaymentDay(undefined);
+                  }
+                  setAutoRepay(false);
+                  setActiveDayPicker(null);
                 }}
               />
             )}
@@ -317,7 +373,10 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
                 <div className="flex flex-wrap gap-1.5">
                   <PaperChip
                     selected={!repaymentAccountId}
-                    onClick={() => setRepaymentAccountId(undefined)}
+                    onClick={() => {
+                      setRepaymentAccountId(undefined);
+                      setAutoRepay(false);
+                    }}
                   >
                     未关联
                   </PaperChip>
@@ -339,7 +398,13 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
               <span className="text-xs font-medium text-(--ink-primary)">自动还款</span>
               <PaperSwitch
                 checked={autoRepay}
-                onChange={setAutoRepay}
+                onChange={(next) => {
+                  if (next && (!billingDay || !repaymentDay || !repaymentAccountId)) {
+                    toast.error('开启自动还款需先设置出账日、还款日和关联还款账户');
+                    return;
+                  }
+                  setAutoRepay(next);
+                }}
                 aria-label="自动还款"
               />
             </div>

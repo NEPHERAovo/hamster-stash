@@ -216,8 +216,16 @@ export const AccountDetailSubPage: React.FC<AccountDetailSubPageProps> = ({
 
   const handleToggleAutoRepay = async () => {
     if (!onToggleAutoRepay) return;
+    const nextValue = !account.autoRepay;
+    if (
+      nextValue &&
+      (!account.billingDay || !account.repaymentDay || !account.repaymentAccountId)
+    ) {
+      toast.error('开启自动还款需先设置出账日、还款日和关联还款账户');
+      return;
+    }
     try {
-      await onToggleAutoRepay(account, !account.autoRepay);
+      await onToggleAutoRepay(account, nextValue);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '更新设置失败');
     }
@@ -330,6 +338,12 @@ export const AccountDetailSubPage: React.FC<AccountDetailSubPageProps> = ({
 
           {isCredit && (
             <>
+              <div className="flex justify-between py-2">
+                <span className="text-(--ink-tertiary)">每月出账日</span>
+                <span className="font-medium text-(--ink-primary)">
+                  {account.billingDay ? `每月 ${account.billingDay} 日` : '未设置'}
+                </span>
+              </div>
               <div className="flex justify-between py-2">
                 <span className="text-(--ink-tertiary)">每月还款日</span>
                 <span className="font-medium text-(--ink-primary)">

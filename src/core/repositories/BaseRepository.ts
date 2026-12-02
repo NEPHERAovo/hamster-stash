@@ -155,6 +155,12 @@ export class BaseRepository<T extends StoredEntity> {
       updatedAt: data.updatedAt ?? new Date().toISOString(),
     } as unknown as T;
 
+    for (const key of Object.keys(updated)) {
+      if ((updated as Record<string, unknown>)[key] === undefined) {
+        delete (updated as Record<string, unknown>)[key];
+      }
+    }
+
     await this.adapter.put(this.storeName, updated);
     return updated;
   }

@@ -44,7 +44,7 @@ import { resolveMonthlyBudget, usePreferenceStore } from './stores/usePreference
 import { computeMonthSummary, getIncludedNetWorthAccountIds } from './domain/finance/balanceCalculator';
 import { projectTransactionsForMonth } from './domain/finance/amortization';
 import type { PeriodMode } from './domain/finance/periodStats';
-import type { Account } from './types/account';
+import { isCreditAccount, type Account } from './types/account';
 import type { Transaction } from './types/transaction';
 import { usePluginUIStore } from './core/plugin/SlotStore';
 import { PluginSubPageOutlet } from './plugin-sdk/components/PluginSubPageOutlet';
@@ -70,6 +70,7 @@ export function App() {
   const [isTransferOpen, setIsTransferOpen] = useState(false);
   const [editingTransferTx, setEditingTransferTx] = useState<Transaction | null>(null);
   const [transferDefaultFromId, setTransferDefaultFromId] = useState<string | undefined>(undefined);
+  const [transferDefaultToId, setTransferDefaultToId] = useState<string | undefined>(undefined);
   const [freshTxId, setFreshTxId] = useState<string | null>(null);
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [statsMode, setStatsMode] = useState<PeriodMode>('month');
@@ -99,6 +100,7 @@ export function App() {
     if (targetTx.type === 'transfer') {
       setEditingTransferTx(targetTx);
       setTransferDefaultFromId(undefined);
+      setTransferDefaultToId(undefined);
       setIsTransferOpen(true);
     } else if (targetTx.type === 'reconcile') {
       const acct = accounts.find((a) => a.id === targetTx.accountId) || null;
@@ -121,7 +123,8 @@ export function App() {
     loadSettlementSummary,
   } = useLedgerStore();
 
-  const { accounts, loadAccounts, createAccount, updateAccount, deleteAccount } = useAccountStore();
+  const { accounts, loadAccounts, createAccount, updateAccount, deleteAccount, runAutoRepay } =
+    useAccountStore();
   const { categories, loadCategories } = useCategoryStore();
 
   const todayMonth = currentYearMonth();
@@ -157,10 +160,18 @@ export function App() {
   const modernMonthTitle = `${shortMonthName}, ${currentYearNum}`;
 
   useEffect(() => {
+    const syncAutoRepay = async () => {
+      const created = await runAutoRepay();
+      if (created > 0) {
+        await Promise.all([loadTransactions(), loadSettlementSummary()]);
+      }
+    };
+
     loadAccounts();
     loadCategories();
     loadTransactions();
     loadSettlementSummary();
+    void syncAutoRepay();
     pluginManager.init();
     void useThemeStore.getState().loadThemeFromDB();
     void usePreferenceStore.getState().loadPreferencesFromDB();
@@ -187,7 +198,7 @@ export function App() {
                 loadSettlementSummary(),
                 useThemeStore.getState().loadThemeFromDB(),
                 usePreferenceStore.getState().loadPreferencesFromDB(),
-              ]);
+              ]).then(() => syncAutoRepay());
             }
             const attHint =
               result.uploadedAttachments && result.uploadedAttachments > 0
@@ -203,12 +214,13 @@ export function App() {
     triggerDailySync();
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
+        void syncAutoRepay();
         triggerDailySync();
       }
     };
     document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
-  }, [loadAccounts, loadCategories, loadTransactions, loadSettlementSummary]);
+  }, [loadAccounts, loadCategories, loadTransactions, loadSettlementSummary, runAutoRepay]);
 
   const handleCreateNewAccount = () => {
     setIsCreateAccountOpen(true);
@@ -568,7 +580,16 @@ export function App() {
             onOpenReconcile={() => setReconcileAccount(currentDetailAccount)}
             onOpenTransfer={(acct) => {
               setEditingTransferTx(null);
-              setTransferDefaultFromId(acct.id);
+              if (isCreditAccount(acct)) {
+                setTransferDefaultFromId(
+                  acct.repaymentAccountId ||
+                    accounts.find((a) => !a.isArchived && a.id !== acct.id)?.id
+                );
+                setTransferDefaultToId(acct.id);
+              } else {
+                setTransferDefaultFromId(acct.id);
+                setTransferDefaultToId(undefined);
+              }
               setIsTransferOpen(true);
             }}
             onToggleIncludeInNetWorth={async (acct, nextValue) => {
@@ -577,6 +598,12 @@ export function App() {
             }}
             onToggleAutoRepay={async (acct, nextValue) => {
               await updateAccount(acct.id, { autoRepay: nextValue });
+              if (nextValue) {
+                const created = await runAutoRepay();
+                if (created > 0) {
+                  await Promise.all([loadTransactions(), loadSettlementSummary()]);
+                }
+              }
             }}
             onDeleteAccount={handleDeleteAccount}
             onSelectTransaction={handleSelectTransaction}
@@ -745,11 +772,13 @@ export function App() {
         isOpen={isTransferOpen}
         editingTransaction={editingTransferTx}
         defaultFromAccountId={transferDefaultFromId}
+        defaultToAccountId={transferDefaultToId}
         accounts={accounts}
         onClose={() => {
           setIsTransferOpen(false);
           setEditingTransferTx(null);
           setTransferDefaultFromId(undefined);
+          setTransferDefaultToId(undefined);
         }}
         onConfirm={async (input) => {
           if (editingTransferTx) {
@@ -789,12 +818,20 @@ export function App() {
         }}
         onSubmit={async (input) => {
           await createAccount(input);
-          if (input.initialBalance && input.initialBalance !== 0) {
+          const created = input.autoRepay ? await runAutoRepay() : 0;
+          if ((input.initialBalance && input.initialBalance !== 0) || created > 0) {
             await loadTransactions();
+            await loadSettlementSummary();
           }
         }}
         onUpdate={async (id, patch) => {
           await updateAccount(id, patch);
+          if (patch.autoRepay) {
+            const created = await runAutoRepay();
+            if (created > 0) {
+              await loadTransactions();
+            }
+          }
           await loadSettlementSummary();
         }}
       />
