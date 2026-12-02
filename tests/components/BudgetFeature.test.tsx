@@ -237,4 +237,50 @@ describe('Optional monthly budget feature', () => {
     fireEvent.click(screen.getByRole('button', { name: '恢复默认' }));
     expect(usePreferenceStore.getState().monthlyBudgetOverrides).toEqual({});
   });
+
+  it('supports keypad arithmetic and clearing budget via TransactionKeypad in BudgetConfigModal', () => {
+    const ym = currentYearMonth();
+    const onClose = vi.fn();
+
+    const { rerender } = render(
+      <BudgetConfigModal
+        isOpen={true}
+        onClose={onClose}
+        targetMonth={ym}
+        monthlyBudgetCents={null}
+        monthlyBudgetOverrides={{}}
+        currentExpenseCents={100000}
+        onSave={(cfg) => usePreferenceStore.getState().saveBudgetConfig(cfg)}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '2' }));
+    fireEvent.click(screen.getByRole('button', { name: '5' }));
+    fireEvent.click(screen.getByRole('button', { name: '0' }));
+    fireEvent.click(screen.getByRole('button', { name: '0' }));
+    fireEvent.click(screen.getByTitle('加法与乘法运算'));
+    fireEvent.click(screen.getByRole('button', { name: '5' }));
+    fireEvent.click(screen.getByRole('button', { name: '0' }));
+    fireEvent.click(screen.getByRole('button', { name: '0' }));
+
+    expect(screen.getByText('预计剩余 ¥2000.00')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+    expect(usePreferenceStore.getState().monthlyBudgetCents).toBe(300000);
+
+    rerender(
+      <BudgetConfigModal
+        isOpen={true}
+        onClose={onClose}
+        targetMonth={ym}
+        monthlyBudgetCents={300000}
+        monthlyBudgetOverrides={{}}
+        currentExpenseCents={100000}
+        onSave={(cfg) => usePreferenceStore.getState().saveBudgetConfig(cfg)}
+      />
+    );
+
+    fireEvent.click(screen.getByTitle('清空重置'));
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+    expect(usePreferenceStore.getState().monthlyBudgetCents).toBeNull();
+  });
 });

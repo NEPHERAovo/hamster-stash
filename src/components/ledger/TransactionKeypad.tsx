@@ -14,6 +14,9 @@ export interface TransactionKeypadProps {
   hasOperator?: boolean;
   isEditing?: boolean;
   isSubmitting?: boolean;
+  confirmLabel?: string;
+  showContinueButton?: boolean;
+  includeSafeBottom?: boolean;
   className?: string;
 }
 
@@ -25,8 +28,13 @@ export const TransactionKeypad: React.FC<TransactionKeypadProps> = ({
   onSubmit,
   isEditing = false,
   isSubmitting = false,
+  confirmLabel,
+  showContinueButton,
+  includeSafeBottom = true,
   className,
 }) => {
+  const resolvedShowContinue = showContinueButton ?? !isEditing;
+  const resolvedConfirmLabel = confirmLabel ?? (isEditing ? '保存' : '完成');
   const longPressTimerRef = useRef<number | null>(null);
   const didLongPressRef = useRef(false);
 
@@ -143,7 +151,7 @@ export const TransactionKeypad: React.FC<TransactionKeypadProps> = ({
         >
           9
         </button>
-        {!isEditing ? (
+        {resolvedShowContinue ? (
           <button
             type="button"
             onClick={() => onSubmit(true)}
@@ -199,10 +207,12 @@ export const TransactionKeypad: React.FC<TransactionKeypadProps> = ({
           disabled={isSubmitting}
           className="active:scale-0.98 flex h-13 cursor-pointer items-center justify-center bg-(--btn-primary-bg) font-mono text-xs font-bold tracking-wider text-(--btn-primary-fg) uppercase shadow-xs transition-all hover:opacity-95"
         >
-          {isEditing ? '保存' : '完成'}
+          {resolvedConfirmLabel}
         </button>
       </div>
-      <div className="keypad-safe-bottom h-(--safe-bottom) w-full bg-(--paper-sheet)" />
+      {includeSafeBottom && (
+        <div className="keypad-safe-bottom h-(--safe-bottom) w-full bg-(--paper-sheet)" />
+      )}
     </div>
   );
 };

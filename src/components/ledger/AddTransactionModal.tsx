@@ -20,6 +20,7 @@ import { SegToggle } from '../ui/SegToggle';
 import { PaperButton } from '../ui/PaperButton';
 import { PaperIconButton } from '../ui/PaperIconButton';
 import { PaperInput } from '../ui/PaperInput';
+import { CalculatorAmountDisplay } from '../ui/CalculatorAmountDisplay';
 import { PaperDatePickerModal } from '../ui/PaperDatePickerModal';
 import { cn } from '../../utils/cn';
 import { useSheetDismissGesture } from '../../hooks/useSheetDismissGesture';
@@ -565,26 +566,12 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
           </div>
         </div>
 
-        <div className="border-y border-dashed border-(--rule-hairline) px-4 py-2">
-          <div className="h-4 text-right font-mono text-xs text-(--ink-tertiary) tabular-nums">
-            {hasOperator ? `${expr} = ¥ ${evaluatedVal.toFixed(2)}` : ''}
-          </div>
-
-          <div className="flex items-baseline justify-end gap-1">
-            <span
-              className={cn(
-                'font-mono text-lg font-bold select-none',
-                txType === 'income' ? 'text-(--color-income)' : 'text-(--ink-tertiary)'
-              )}
-            >
-              ¥
-            </span>
-            <span className="font-mono text-3xl font-bold tracking-tight text-(--ink-primary) tabular-nums sm:text-4xl">
-              {expr}
-            </span>
-            <span className="ml-0.5 inline-block h-7 w-0.5 animate-pulse bg-(--ink-secondary)" />
-          </div>
-        </div>
+        <CalculatorAmountDisplay
+          expr={expr}
+          hasOperator={hasOperator}
+          evaluatedVal={evaluatedVal}
+          symbolClassName={txType === 'income' ? 'text-(--color-income)' : 'text-(--ink-tertiary)'}
+        />
 
         <CategoryStampGrid
           txType={txType}

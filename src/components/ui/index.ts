@@ -3,6 +3,7 @@ export * from './PaperSummaryCard';
 export * from './PaperButton';
 export * from './PaperInput';
 export * from './AmountInput';
+export * from './CalculatorAmountDisplay';
 export * from './SwipeableRow';
 export * from './PaperModal';
 export * from './SegToggle';
