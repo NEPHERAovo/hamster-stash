@@ -1,6 +1,7 @@
 import type { Transaction } from '../../types/transaction';
 import type { Account } from '../../types/account';
 import { getAmortizeConfig, computeAmortizedMonthlyAmount } from './amortization';
+import { isPlannedTransaction } from './plannedTransaction';
 
 export interface StatsFilterOptions {
   includedAccountIds?: Set<string>;
@@ -27,6 +28,8 @@ export interface MonthSummary {
   totalExpense: number;   // 单位：分
   netBalance: number;     // 净结余 (单位：分)
   retentionRate: number;  // 结余留存率 (0 ~ 100 整数百分比)
+  plannedIncome?: number;
+  plannedExpense?: number;
 }
 
 /**
@@ -35,7 +38,7 @@ export interface MonthSummary {
 export function buildOffsetMap(allTransactions: Transaction[]): Map<string, number> {
   const map = new Map<string, number>();
   for (const tx of allTransactions) {
-    if (tx.type === 'income' && tx.offsetTransactionId) {
+    if (tx.type === 'income' && tx.offsetTransactionId && !isPlannedTransaction(tx)) {
       const current = map.get(tx.offsetTransactionId) || 0;
       map.set(tx.offsetTransactionId, current + tx.amount);
     }
@@ -76,10 +79,14 @@ export function computeMonthSummary(
   const offsetMap = buildOffsetMap(filteredAll);
   let totalIncome = 0;
   let totalExpense = 0;
+  let plannedIncome = 0;
+  let plannedExpense = 0;
 
   for (const tx of filteredCurrent) {
-    if (tx.type === 'income') {
-      if (!tx.offsetTransactionId) {
+    if (tx.type === 'income' && !tx.offsetTransactionId) {
+      if (isPlannedTransaction(tx)) {
+        plannedIncome += tx.amount;
+      } else {
         totalIncome += tx.amount;
       }
     }
@@ -89,17 +96,27 @@ export function computeMonthSummary(
 
   if (options?.isAmortizationEnabled && targetMonth) {
     for (const t of filteredAll) {
-      if (t.type === 'expense') {
+      if (t.type !== 'expense') continue;
+      if (isPlannedTransaction(t)) {
         if (getAmortizeConfig(t)) {
-          totalExpense += computeAmortizedMonthlyAmount(t, targetMonth, offsetMap);
+          plannedExpense += computeAmortizedMonthlyAmount(t, targetMonth);
         } else if (t.date.startsWith(targetMonth)) {
-          totalExpense += computeEffectiveExpenseAmount(t, offsetMap);
+          plannedExpense += t.amount;
         }
+        continue;
+      }
+      if (getAmortizeConfig(t)) {
+        totalExpense += computeAmortizedMonthlyAmount(t, targetMonth, offsetMap);
+      } else if (t.date.startsWith(targetMonth)) {
+        totalExpense += computeEffectiveExpenseAmount(t, offsetMap);
       }
     }
   } else {
     for (const tx of filteredCurrent) {
-      if (tx.type === 'expense') {
+      if (tx.type !== 'expense') continue;
+      if (isPlannedTransaction(tx)) {
+        plannedExpense += tx.amount;
+      } else {
         totalExpense += computeEffectiveExpenseAmount(tx, offsetMap);
       }
     }
@@ -114,6 +131,8 @@ export function computeMonthSummary(
     totalExpense,
     netBalance,
     retentionRate,
+    plannedIncome,
+    plannedExpense,
   };
 }
 

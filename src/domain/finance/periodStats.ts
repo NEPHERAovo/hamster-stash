@@ -12,6 +12,7 @@ import {
   computeAmortizedYearlyAmount,
   getAmortizeConfig,
 } from './amortization';
+import { isPlannedTransaction } from './plannedTransaction';
 import {
   dayjs,
   todayDate,
@@ -135,7 +136,9 @@ export function filterTransactionsByPeriod(
   startDate: string,
   endDate: string
 ): Transaction[] {
-  return transactions.filter((t) => t.date >= startDate && t.date <= endDate);
+  return transactions.filter(
+    (t) => !isPlannedTransaction(t) && t.date >= startDate && t.date <= endDate
+  );
 }
 
 export const STATS_CHART_PALETTE = [
@@ -206,8 +209,13 @@ export function computeCategoryDonutStats(
 } {
   const CIRCUMFERENCE = 326.73;
   const catMap = new Map(categories.map((c) => [c.id, c]));
-  const scopedCurrent = filterTransactionsByIncludedAccounts(transactions, includedAccountIds);
-  const scopedAll = filterTransactionsByIncludedAccounts(allTransactions || transactions, includedAccountIds);
+  const scopedCurrent = filterTransactionsByIncludedAccounts(transactions, includedAccountIds).filter(
+    (t) => !isPlannedTransaction(t)
+  );
+  const scopedAll = filterTransactionsByIncludedAccounts(
+    allTransactions || transactions,
+    includedAccountIds
+  ).filter((t) => !isPlannedTransaction(t));
   const offsetMap = buildOffsetMap(scopedAll);
 
   let totalAmount = 0;
@@ -416,7 +424,10 @@ export function computePeriodTrends(
   dimension: 'expense' | 'income' | 'balance' = 'expense',
   includedAccountIds?: Set<string>
 ): TrendItem[] {
-  const scopedTransactions = filterTransactionsByIncludedAccounts(allTransactions, includedAccountIds);
+  const scopedTransactions = filterTransactionsByIncludedAccounts(
+    allTransactions,
+    includedAccountIds
+  ).filter((t) => !isPlannedTransaction(t));
   const rawTrends: TrendItem[] = [];
   const offsetMap = buildOffsetMap(scopedTransactions);
 
@@ -630,8 +641,12 @@ export function computePeriodBalanceSummary(
   isAmortizationEnabled: boolean = false,
   includedAccountIds?: Set<string>
 ): PeriodBalanceSummary {
-  const scopedCurrent = filterTransactionsByIncludedAccounts(transactions, includedAccountIds);
-  const scopedAll = filterTransactionsByIncludedAccounts(allTransactions, includedAccountIds);
+  const scopedCurrent = filterTransactionsByIncludedAccounts(transactions, includedAccountIds).filter(
+    (t) => !isPlannedTransaction(t)
+  );
+  const scopedAll = filterTransactionsByIncludedAccounts(allTransactions, includedAccountIds).filter(
+    (t) => !isPlannedTransaction(t)
+  );
   const offsetMap = buildOffsetMap(scopedAll);
 
   let income = 0;
@@ -776,7 +791,7 @@ export function computeAccountMonthlyBalanceTrends(
 
     let postMonthDelta = 0;
     for (const tx of allTransactions) {
-      if (tx.date > monthEnd) {
+      if (!isPlannedTransaction(tx) && tx.date > monthEnd) {
         postMonthDelta += computeTxDelta(tx);
       }
     }
@@ -820,7 +835,7 @@ function computeHistoricalLoanNetBalance(
   let unlinkedDelta = 0;
 
   for (const tx of allTransactions) {
-    if (tx.type !== 'loan' || tx.date > monthEnd) continue;
+    if (tx.type !== 'loan' || isPlannedTransaction(tx) || tx.date > monthEnd) continue;
     if (tx.loanRole === 'origin' && (tx.loanDirection === 'lend' || tx.loanDirection === 'borrow')) {
       originById.set(tx.id, {
         direction: tx.loanDirection,
@@ -831,7 +846,7 @@ function computeHistoricalLoanNetBalance(
   }
 
   for (const tx of allTransactions) {
-    if (tx.type !== 'loan' || tx.date > monthEnd || tx.loanRole !== 'repayment') continue;
+    if (tx.type !== 'loan' || isPlannedTransaction(tx) || tx.date > monthEnd || tx.loanRole !== 'repayment') continue;
     if (tx.relatedLoanId && originById.has(tx.relatedLoanId)) {
       repaidByOriginId.set(
         tx.relatedLoanId,
@@ -896,7 +911,7 @@ export function computeNetWorthMonthlyTrends(
 
     let postMonthDelta = 0;
     for (const tx of allTransactions) {
-      if (tx.date > monthEnd) {
+      if (!isPlannedTransaction(tx) && tx.date > monthEnd) {
         postMonthDelta += computeIncludedAccountsDelta(tx);
       }
     }

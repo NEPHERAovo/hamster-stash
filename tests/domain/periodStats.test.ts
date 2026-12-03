@@ -555,5 +555,40 @@ describe('Period Statistics Domain Logic', () => {
       );
       expect(settlement.excludedTransactionIds).not.toContain('tx_loan_inc');
     });
+
+    it('excludes planned transactions from posted category stats, period trends, and net worth history', () => {
+      const accts: Account[] = [
+        {
+          id: 'acct_1',
+          name: '银行卡',
+          type: 'savings',
+          balance: 100000,
+          currency: 'CNY',
+          icon: 'landmark',
+          sortOrder: 1,
+          includeInNetWorth: true,
+          createdAt: '',
+          updatedAt: '',
+        },
+      ];
+      const cats: Category[] = [
+        { id: 'cat_food', name: '餐饮', type: 'expense', icon: 'utensils', color: 'var(--cat-food)', sortOrder: 1, createdAt: '', updatedAt: '' },
+      ];
+      const txs: Transaction[] = [
+        { id: 'tx_real', type: 'expense', amount: 20000, categoryId: 'cat_food', accountId: 'acct_1', date: '2026-11-10', createdAt: '', updatedAt: '' },
+        { id: 'tx_planned', type: 'expense', amount: 300000, categoryId: 'cat_food', accountId: 'acct_1', date: '2026-12-20', isPlanned: true, createdAt: '', updatedAt: '' },
+      ];
+
+      expect(filterTransactionsByPeriod(txs, '2026-12-01', '2026-12-31')).toHaveLength(0);
+      const donut = computeCategoryDonutStats(txs, cats);
+      expect(donut.totalExpense).toBe(20000);
+
+      const trends = computePeriodTrends(txs, 'month', '2026-12', 2);
+      expect(trends[1].amount).toBe(0);
+
+      const nw = computeNetWorthMonthlyTrends(accts, txs, '2026-12', 2);
+      expect(nw[0].accountsBalance).toBe(100000);
+      expect(nw[1].accountsBalance).toBe(100000);
+    });
   });
 });
