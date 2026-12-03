@@ -29,7 +29,6 @@ function formatKindLabel(kind: SyncDiffItem['kind']): string {
 }
 
 function formatReasonLabel(item: SyncDiffItem): string {
-  if (item.reason === 'cross_id_duplicate') return '同消费双份';
   if (item.reason === 'both_modified') return '两端冲突';
   if (item.reason === 'no_base_diverged') return '数据不一致';
   return '云端下发';

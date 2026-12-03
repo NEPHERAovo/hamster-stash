@@ -28,7 +28,7 @@ describe('SyncReviewModal', () => {
       note: 'Keyboard Local',
       ext: { 'owned-items': { itemId: 'item_1', itemRole: 'buy', kind: 'physical' } },
       createdAt: '2026-11-25T08:00:00.000Z',
-      updatedAt: '2026-11-25T09:00:00.000Z',
+      updatedAt: '2026-11-25T09:10:00.000Z',
     };
     const remoteTxConflict: Transaction = {
       ...localTx,

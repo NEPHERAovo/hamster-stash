@@ -5,7 +5,7 @@ import {
   resolveSyncPlan,
   areValuesCanonicallyEqual,
 } from '../../src/domain/sync/diffMerger';
-import type { ExportData, StoredEntity } from '../../types/adapter';
+import type { ExportData } from '../../types/adapter';
 import type { Transaction } from '../../types/transaction';
 import type { Account } from '../../types/account';
 import type { Category } from '../../types/category';
@@ -277,46 +277,6 @@ describe('diffMerger', () => {
     expect(accepted.merged.accounts[0].balance).toBe(7500);
   });
 
-  it('detects cross-id duplicate linked-vs-unlinked twins and retains tombstone on local preference', () => {
-    const linkedLocal: Transaction = {
-      id: 'tx_linked',
-      type: 'expense',
-      amount: 50000,
-      accountId: 'acct_1',
-      categoryId: 'cat_shop',
-      date: '2026-11-24',
-      note: 'Headphones',
-      ext: { 'owned-items': { itemId: 'item_hp', itemRole: 'buy', kind: 'physical' } },
-      createdAt: '2026-11-24T12:00:00.000Z',
-      updatedAt: '2026-11-25T08:00:00.000Z',
-    };
-    const unlinkedRemoteTwin: Transaction = {
-      id: 'tx_old_twin',
-      type: 'expense',
-      amount: 50000,
-      accountId: 'acct_1',
-      categoryId: 'cat_shop',
-      date: '2026-11-24',
-      note: 'Headphones',
-      createdAt: '2026-11-24T12:00:00.000Z',
-      updatedAt: '2026-11-24T12:00:00.000Z',
-    };
-
-    const local = createBaseExport();
-    local.transactions.push(linkedLocal);
-    const remote = createBaseExport();
-    remote.transactions.push(unlinkedRemoteTwin);
-
-    const plan = buildThreeWaySyncPlan(local, remote, null);
-    expect(plan.requiresReview).toBe(true);
-    expect(plan.conflictItems.some((c) => c.id === 'tx_old_twin' && c.reason === 'cross_id_duplicate')).toBe(true);
-
-    const resolved = resolveSyncPlan(plan, { 'transactions:tx_old_twin': 'local' }, { retainTombstones: true });
-    const twinInMerged = resolved.merged.transactions.find((t) => t.id === 'tx_old_twin') as (Transaction & StoredEntity) | undefined;
-    expect(twinInMerged?.deletedAt).toBeTruthy();
-    expect(resolved.merged.transactions.filter((t) => !(t as StoredEntity).deletedAt)).toHaveLength(1);
-  });
-
   it('never generates account conflicts when balances diverge due to transactions and reconciles balance from bills', () => {
     const baseAcct: Account = {
       id: 'acct_1',
@@ -379,64 +339,6 @@ describe('diffMerger', () => {
     expect(resolved.merged.accounts[0].balance).toBe(6000);
   });
 
-  it('detects cross-id duplicate when cloud links Item A and local links Item B and never keeps both', () => {
-    const cloudTx: Transaction = {
-      id: 'tx_cloud_item_a',
-      type: 'expense',
-      amount: 50000,
-      accountId: 'acct_1',
-      categoryId: 'cat_shop',
-      date: '2026-11-24',
-      note: 'Mechanical Keyboard',
-      ext: { 'owned-items': { itemId: 'item_A', itemRole: 'buy', kind: 'physical' } },
-      createdAt: '2026-11-24T12:00:00.000Z',
-      updatedAt: '2026-11-25T08:00:00.000Z',
-    };
-    const localTx: Transaction = {
-      id: 'tx_local_item_b',
-      type: 'expense',
-      amount: 50000,
-      accountId: 'acct_1',
-      categoryId: 'cat_shop',
-      date: '2026-11-24',
-      note: 'Mechanical Keyboard',
-      ext: { 'owned-items': { itemId: 'item_B', itemRole: 'buy', kind: 'physical' } },
-      createdAt: '2026-11-24T12:00:00.000Z',
-      updatedAt: '2026-11-25T09:00:00.000Z',
-    };
-
-    const local = createBaseExport();
-    local.transactions.push(localTx);
-    const remote = createBaseExport();
-    remote.transactions.push(cloudTx);
-
-    const plan = buildThreeWaySyncPlan(local, remote, null);
-    expect(plan.requiresReview).toBe(true);
-    expect(plan.pushItems).toHaveLength(0);
-    expect(plan.conflictItems).toHaveLength(1);
-    expect(plan.conflictItems[0].reason).toBe('cross_id_duplicate');
-    expect((plan.conflictItems[0].localEntity as Transaction | undefined)?.id).toBe('tx_local_item_b');
-    expect((plan.conflictItems[0].remoteEntity as Transaction | undefined)?.id).toBe('tx_cloud_item_a');
-
-    const pickRemote = resolveSyncPlan(
-      plan,
-      { 'transactions:tx_cloud_item_a': 'remote' },
-      { retainTombstones: true }
-    );
-    const activeRemote = pickRemote.merged.transactions.filter((t) => !(t as StoredEntity).deletedAt);
-    expect(activeRemote).toHaveLength(1);
-    expect(activeRemote[0].id).toBe('tx_cloud_item_a');
-
-    const pickLocal = resolveSyncPlan(
-      plan,
-      { 'transactions:tx_cloud_item_a': 'local' },
-      { retainTombstones: true }
-    );
-    const activeLocal = pickLocal.merged.transactions.filter((t) => !(t as StoredEntity).deletedAt);
-    expect(activeLocal).toHaveLength(1);
-    expect(activeLocal[0].id).toBe('tx_local_item_b');
-  });
-
   it('merges same canonical imported transaction cleanly when local links owned-items or edits attributes', () => {
     const baseTx: Transaction = {
       id: 'ali_order_99',
@@ -475,51 +377,6 @@ describe('diffMerger', () => {
     expect(resolved.merged.transactions).toHaveLength(1);
     expect(resolved.merged.transactions[0].id).toBe('ali_order_99');
     expect(resolved.merged.transactions[0].categoryId).toBe('cat_digital');
-  });
-
-  it('prefers the owned-items linked copy when cross-id normalized records match by core fields and createdAt', () => {
-    const localEdited: Transaction = {
-      id: 'tx_1001',
-      type: 'expense',
-      amount: 6800,
-      accountId: 'acct_wx',
-      categoryId: 'cat_food',
-      date: '2026-11-20',
-      note: 'Lunch box',
-      ext: {
-        'owned-items': { itemId: 'item_x', itemRole: 'buy', kind: 'physical' },
-      },
-      createdAt: '2026-11-20T19:00:00.000Z',
-      updatedAt: '2026-11-21T10:00:00.000Z',
-    };
-    const remoteTwin: Transaction = {
-      id: 'wx_999',
-      type: 'expense',
-      amount: 6800,
-      accountId: 'acct_wx',
-      categoryId: 'cat_food',
-      date: '2026-11-20',
-      note: 'Lunch box',
-      createdAt: '2026-11-20T19:00:00.000Z',
-      updatedAt: '2026-11-20T19:05:00.000Z',
-    };
-
-    const local = createBaseExport();
-    local.transactions.push(localEdited);
-    const remote = createBaseExport();
-    remote.transactions.push(remoteTwin);
-
-    const plan = buildThreeWaySyncPlan(local, remote, null);
-    expect(plan.requiresReview).toBe(true);
-    expect(plan.pushItems).toHaveLength(0);
-    expect(plan.conflictItems).toHaveLength(1);
-    expect(plan.conflictItems[0].reason).toBe('cross_id_duplicate');
-    expect(plan.conflictItems[0].recommendedResolution).toBe('local');
-
-    const resolved = resolveSyncPlan(plan, {}, { retainTombstones: true });
-    const active = resolved.merged.transactions.filter((t) => !(t as StoredEntity).deletedAt);
-    expect(active).toHaveLength(1);
-    expect(active[0].id).toBe('tx_1001');
   });
 
   it('applies account balance delta only when a planned transaction posts across sync', () => {
@@ -575,7 +432,7 @@ describe('diffMerger', () => {
     expect(bankAfterPosted?.balance).toBe(68000);
   });
 
-  it('ignores timestamp-only, falsy-default, and transient owned-items ext noise during sync diff', () => {
+  it('ignores timestamp-only and falsy-default field noise during sync diff', () => {
     const local = createBaseExport();
     const remote = createBaseExport();
 
@@ -589,7 +446,6 @@ describe('diffMerger', () => {
       isReimbursable: false,
       isPlanned: false,
       tags: [],
-      ext: { 'owned-items': { itemId: 'item_1', itemRole: 'buy', kind: 'physical' } },
       createdAt: '2026-11-26T08:00:00.000Z',
       updatedAt: '2026-12-03T10:00:00.000Z',
     });
@@ -601,14 +457,6 @@ describe('diffMerger', () => {
       categoryId: 'cat_other',
       date: '2026-11-26',
       note: '',
-      ext: {
-        'owned-items': {
-          itemId: 'item_1',
-          itemRole: 'buy',
-          isTrayOpen: false,
-          createNewItem: false,
-        },
-      },
       createdAt: '2026-11-26T08:00:00.000Z',
       updatedAt: '2026-11-26T08:00:00.000Z',
     });

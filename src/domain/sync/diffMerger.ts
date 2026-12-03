@@ -33,8 +33,7 @@ export type SyncConflictReason =
   | 'both_modified'
   | 'no_base_diverged'
   | 'remote_only'
-  | 'local_only'
-  | 'cross_id_duplicate';
+  | 'local_only';
 
 export interface SyncDiffItem {
   key: string;
@@ -123,43 +122,6 @@ function isExpiredTombstone(entity: StoredEntity | undefined, nowMs: number): bo
   if (!entity?.deletedAt) return false;
   const ms = Date.parse(entity.deletedAt);
   return !Number.isNaN(ms) && nowMs - ms > TOMBSTONE_RETENTION_MS;
-}
-
-type SyncTx = Transaction & { deletedAt?: string };
-
-function getOwnedItemId(tx: SyncTx | undefined): string | undefined {
-  const owned = tx?.ext?.['owned-items'] as { itemId?: string } | undefined;
-  return owned?.itemId || undefined;
-}
-
-function isSameCorePurchase(a: SyncTx, b: SyncTx): boolean {
-  return (
-    a.type === b.type &&
-    a.amount === b.amount &&
-    a.date === b.date &&
-    a.accountId === b.accountId &&
-    a.categoryId === b.categoryId
-  );
-}
-
-function findCrossIdDuplicateTwin(remoteTx: SyncTx, localTxs: SyncTx[]): SyncTx | undefined {
-  if (remoteTx.deletedAt || remoteTx.offsetTransactionId || remoteTx.relatedLoanId) return undefined;
-  return localTxs.find((localTx) => {
-    if (localTx.deletedAt || localTx.id === remoteTx.id) return false;
-    if (!isSameCorePurchase(localTx, remoteTx)) return false;
-    if ((localTx.note || '').trim() !== (remoteTx.note || '').trim()) return false;
-    if (localTx.createdAt !== remoteTx.createdAt) return false;
-    return getOwnedItemId(localTx) !== getOwnedItemId(remoteTx);
-  });
-}
-
-function recommendTransactionResolution(loc: SyncTx, rem: SyncTx): SyncResolutionChoice {
-  if (!loc.deletedAt && !rem.deletedAt && isSameCorePurchase(loc, rem)) {
-    const locLinked = Boolean(getOwnedItemId(loc));
-    const remLinked = Boolean(getOwnedItemId(rem));
-    if (locLinked !== remLinked) return locLinked ? 'local' : 'remote';
-  }
-  return getEntityTimestampMs(loc) >= getEntityTimestampMs(rem) ? 'local' : 'remote';
 }
 
 function resolveEntityChangeKind(
@@ -291,20 +253,6 @@ function normalizeEntityForDiff(
     if (copy.isReimbursable === false) delete copy.isReimbursable;
     if (copy.isPlanned === false) delete copy.isPlanned;
     if (Array.isArray(copy.tags) && copy.tags.length === 0) delete copy.tags;
-    if (copy.ext && typeof copy.ext === 'object' && !Array.isArray(copy.ext)) {
-      const extCopy = { ...(copy.ext as Record<string, unknown>) };
-      const owned = extCopy['owned-items'];
-      if (owned && typeof owned === 'object' && !Array.isArray(owned)) {
-        const ownedCopy = { ...(owned as Record<string, unknown>) };
-        delete ownedCopy.isTrayOpen;
-        delete ownedCopy.createNewItem;
-        if (ownedCopy.kind === 'physical') delete ownedCopy.kind;
-        if (Object.keys(ownedCopy).length === 0) delete extCopy['owned-items'];
-        else extCopy['owned-items'] = ownedCopy;
-      }
-      if (Object.keys(extCopy).length === 0) delete copy.ext;
-      else copy.ext = extCopy;
-    }
   } else if (collection === 'categories') {
     if (copy.isArchived === false) delete copy.isArchived;
   } else if (collection === 'plugin_data') {
@@ -343,7 +291,6 @@ function classifyEntityCollection<T extends StoredEntity>(params: {
   const incoming: SyncDiffItem[] = [];
   const conflict: SyncDiffItem[] = [];
   const push: SyncDiffItem[] = [];
-  const matchedTwinIds = new Set<string>();
 
   for (const id of allIds) {
     const loc = localMap.get(id);
@@ -377,26 +324,6 @@ function classifyEntityCollection<T extends StoredEntity>(params: {
       continue;
     }
 
-    if (collection === 'transactions' && !loc && rem) {
-      const twin = findCrossIdDuplicateTwin(rem as unknown as SyncTx, localList as unknown as SyncTx[]);
-      if (twin) {
-        matchedTwinIds.add(twin.id);
-        conflict.push({
-          key: `${collection}:${id}`,
-          collection,
-          id,
-          kind: 'modify',
-          source: 'conflict',
-          localEntity: twin as unknown as StoredEntity,
-          remoteEntity: rem,
-          baseEntity: bas,
-          recommendedResolution: recommendTransactionResolution(twin, rem as unknown as SyncTx),
-          reason: 'cross_id_duplicate',
-        });
-        continue;
-      }
-    }
-
     const locTime = getEntityTimestampMs(loc);
     const remTime = getEntityTimestampMs(rem);
     const isFreshSeedUpgrade =
@@ -415,12 +342,7 @@ function classifyEntityCollection<T extends StoredEntity>(params: {
       remEntity: rem,
       basEntity: bas,
       getKind: (perspective) => resolveEntityChangeKind(loc, rem, perspective),
-      getRecommendedConflict: () => {
-        if (collection === 'transactions' && loc && rem) {
-          return recommendTransactionResolution(loc as unknown as Transaction, rem as unknown as Transaction);
-        }
-        return locTime >= remTime ? 'local' : 'remote';
-      },
+      getRecommendedConflict: () => (locTime >= remTime ? 'local' : 'remote'),
       isFreshSeedUpgrade,
       incoming,
       conflict,
@@ -428,12 +350,7 @@ function classifyEntityCollection<T extends StoredEntity>(params: {
     });
   }
 
-  return {
-    unchanged,
-    incoming,
-    conflict,
-    push: matchedTwinIds.size > 0 ? push.filter((item) => !matchedTwinIds.has(item.id)) : push,
-  };
+  return { unchanged, incoming, conflict, push };
 }
 
 function classifyRecordSettings(params: {
@@ -787,31 +704,6 @@ export function resolveSyncPlan(
   for (const item of [...plan.pushItems, ...plan.incomingItems, ...plan.conflictItems]) {
     const choice: SyncResolutionChoice = resolutions[item.key] || item.recommendedResolution;
     if (item.collection === 'accounts') accountChoiceMap.set(item.id, choice);
-
-    if (item.reason === 'cross_id_duplicate' && item.collection === 'transactions') {
-      const localTwin = item.localEntity as StoredEntity | undefined;
-      const remoteTx = item.remoteEntity as StoredEntity | undefined;
-      if (choice === 'local' && localTwin) {
-        txMap.set(localTwin.id, localTwin as unknown as Transaction);
-        if (remoteTx) {
-          txMap.set(remoteTx.id, { ...remoteTx, deletedAt: nowIso, updatedAt: nowIso } as unknown as Transaction);
-          changedRemote = true;
-          stats.deletedRemote++;
-        }
-        resolvedTxItems.push({ item, winner: localTwin as unknown as Transaction });
-      } else if (choice === 'remote' && remoteTx) {
-        txMap.set(remoteTx.id, remoteTx as unknown as Transaction);
-        changedLocal = true;
-        stats.addedLocal++;
-        if (localTwin) {
-          txMap.set(localTwin.id, { ...localTwin, deletedAt: nowIso, updatedAt: nowIso } as unknown as Transaction);
-          stats.deletedLocal++;
-          changedRemote = true;
-        }
-        resolvedTxItems.push({ item, winner: remoteTx as unknown as Transaction });
-      }
-      continue;
-    }
 
     const winner: StoredEntity | Record<string, unknown> | undefined =
       choice === 'local' ? item.localEntity : item.remoteEntity;

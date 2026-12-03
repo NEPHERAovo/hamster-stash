@@ -189,7 +189,6 @@ export function normalizeDataIds(data: ExportData): { data: ExportData; changed:
   const activeCatById = new Map(activeCategories.map((c) => [c.id, c]));
 
   let txCategoryRepaired = false;
-  let txExtRepaired = false;
   const mappedTxs = txRes.items.map((tx) => {
     const nextAcctId = mapId(acctRes.idMap, tx.accountId)!;
     const rawCatId = mapId(dedupRes.dedupIdMap, mapId(catRes.idMap, tx.categoryId))!;
@@ -215,39 +214,15 @@ export function normalizeDataIds(data: ExportData): { data: ExportData; changed:
     const nextRelatedLoanId = tx.relatedLoanId ? mapId(txRes.idMap, tx.relatedLoanId) : undefined;
 
     let nextExt = tx.ext;
-    if (tx.ext) {
-      let extMutated = false;
-      const extDraft: Record<string, unknown> = { ...tx.ext };
-
-      if (
-        typeof extDraft.autoRepayCreditAccountId === 'string' &&
-        acctRes.idMap.has(extDraft.autoRepayCreditAccountId)
-      ) {
-        extDraft.autoRepayCreditAccountId = acctRes.idMap.get(extDraft.autoRepayCreditAccountId)!;
-        extMutated = true;
-      }
-
-      const rawOwned = extDraft['owned-items'];
-      if (rawOwned && typeof rawOwned === 'object' && !Array.isArray(rawOwned)) {
-        const ownedRecord = rawOwned as Record<string, unknown>;
-        if (
-          'isTrayOpen' in ownedRecord ||
-          'createNewItem' in ownedRecord ||
-          Object.keys(ownedRecord).length === 0
-        ) {
-          const cleanedOwned = { ...ownedRecord };
-          delete cleanedOwned.isTrayOpen;
-          delete cleanedOwned.createNewItem;
-          if (Object.keys(cleanedOwned).length === 0) delete extDraft['owned-items'];
-          else extDraft['owned-items'] = cleanedOwned;
-          extMutated = true;
-        }
-      }
-
-      if (extMutated) {
-        nextExt = Object.keys(extDraft).length > 0 ? extDraft : undefined;
-        txExtRepaired = true;
-      }
+    if (
+      tx.ext &&
+      typeof tx.ext.autoRepayCreditAccountId === 'string' &&
+      acctRes.idMap.has(tx.ext.autoRepayCreditAccountId)
+    ) {
+      nextExt = {
+        ...tx.ext,
+        autoRepayCreditAccountId: acctRes.idMap.get(tx.ext.autoRepayCreditAccountId)!,
+      };
     }
 
     if (
@@ -261,19 +236,15 @@ export function normalizeDataIds(data: ExportData): { data: ExportData; changed:
       return tx;
     }
 
-    const nextTx: Transaction = {
+    return {
       ...tx,
       accountId: nextAcctId,
       categoryId: nextCatId,
       ...(tx.toAccountId ? { toAccountId: nextToAcctId } : {}),
       ...(tx.offsetTransactionId ? { offsetTransactionId: nextOffsetId } : {}),
       ...(tx.relatedLoanId ? { relatedLoanId: nextRelatedLoanId } : {}),
+      ...(nextExt !== tx.ext ? { ext: nextExt } : {}),
     };
-    if (nextExt !== tx.ext) {
-      if (nextExt === undefined) delete nextTx.ext;
-      else nextTx.ext = nextExt;
-    }
-    return nextTx;
   });
 
   const changed =
@@ -282,8 +253,7 @@ export function normalizeDataIds(data: ExportData): { data: ExportData; changed:
     txRes.changed ||
     pluginRes.changed ||
     dedupRes.changed ||
-    txCategoryRepaired ||
-    txExtRepaired;
+    txCategoryRepaired;
 
   if (!changed) {
     return { data, changed: false };
