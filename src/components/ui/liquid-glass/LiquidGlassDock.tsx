@@ -28,10 +28,10 @@ const SIDE_PAD = 6;
 
 const FALLBACK_ICON_MAP: Record<string, string> = {
   ledger: 'book-open',
-  stats: 'trend-up',
+  stats: 'trending-up',
   items: 'package',
   assets: 'wallet',
-  saving: 'drop',
+  saving: 'water',
   generic: 'squares-four',
 };
 
@@ -400,7 +400,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
         gl.deleteTexture(activeTex);
         gl.deleteBuffer(buf);
         gl.deleteProgram(prog);
-        if (!isRestoringContextRef.current) {
+        if (!isRestoringContextRef.current && !canvas.isConnected) {
           gl.getExtension('WEBGL_lose_context')?.loseContext();
         }
       }
