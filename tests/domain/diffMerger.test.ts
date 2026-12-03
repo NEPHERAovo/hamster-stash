@@ -521,4 +521,57 @@ describe('diffMerger', () => {
     expect(active).toHaveLength(1);
     expect(active[0].id).toBe('tx_1001');
   });
+
+  it('applies account balance delta only when a planned transaction posts across sync', () => {
+    const local = createBaseExport();
+    const remote = createBaseExport();
+
+    const bank: Account = {
+      id: 'acct_bank',
+      name: 'Bank',
+      type: 'savings',
+      balance: 100000,
+      currency: 'CNY',
+      icon: 'landmark',
+      sortOrder: 1,
+      createdAt: '2026-12-01T00:00:00.000Z',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+    };
+    local.accounts.push(bank);
+    remote.accounts.push({ ...bank });
+
+    const plannedTx: Transaction = {
+      id: 'tx_planned_1',
+      type: 'expense',
+      amount: 32000,
+      accountId: 'acct_bank',
+      categoryId: 'cat_home',
+      date: '2026-12-15',
+      isPlanned: true,
+      createdAt: '2026-12-01T09:00:00.000Z',
+      updatedAt: '2026-12-01T09:00:00.000Z',
+    };
+    remote.transactions.push(plannedTx);
+
+    const incomingPlanned = mergeSyncPayloads(local, remote);
+    const bankAfterPlanned = incomingPlanned.merged.accounts.find((a) => a.id === 'acct_bank');
+    expect(bankAfterPlanned?.balance).toBe(100000);
+
+    const postedTx: Transaction = {
+      ...plannedTx,
+      isPlanned: undefined,
+      updatedAt: '2026-12-15T09:00:00.000Z',
+    };
+    const localWithPlanned = createBaseExport();
+    localWithPlanned.accounts.push({ ...bank });
+    localWithPlanned.transactions.push(plannedTx);
+
+    const remoteWithPosted = createBaseExport();
+    remoteWithPosted.accounts.push({ ...bank, balance: 68000 });
+    remoteWithPosted.transactions.push(postedTx);
+
+    const incomingPosted = mergeSyncPayloads(localWithPlanned, remoteWithPosted);
+    const bankAfterPosted = incomingPosted.merged.accounts.find((a) => a.id === 'acct_bank');
+    expect(bankAfterPosted?.balance).toBe(68000);
+  });
 });

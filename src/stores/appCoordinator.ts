@@ -12,6 +12,7 @@ export interface ReloadDomainStoresOptions {
 }
 
 export async function runAutoRepayAndRefresh(): Promise<number> {
+  await useLedgerStore.getState().postDuePlannedTransactions?.();
   const created = await useAccountStore.getState().runAutoRepay();
   if (created > 0) {
     await useLedgerStore.getState().loadTransactions();

@@ -618,7 +618,7 @@ export function buildThreeWaySyncPlan(
 }
 
 function getTransactionAccountEffects(tx: Transaction | undefined): Array<[string, number]> {
-  if (!tx || (tx as StoredEntity).deletedAt) return [];
+  if (!tx || (tx as StoredEntity).deletedAt || tx.isPlanned) return [];
   if (tx.type === 'expense') return [[tx.accountId, -tx.amount]];
   if (tx.type === 'income') return [[tx.accountId, tx.amount]];
   if (tx.type === 'transfer') {

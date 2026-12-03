@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { CoreContext } from '../../src/core';
 import { MemoryAdapter } from '../../src/core/adapters/MemoryAdapter';
 import {
@@ -11,8 +11,14 @@ describe('Credit Auto-Repay Logic & Service', () => {
   let core: CoreContext;
 
   beforeEach(async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-15T12:00:00'));
     core = new CoreContext(new MemoryAdapter());
     await core.init();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it('resolves statement cutoff dates and clamps month-end days accurately', () => {
@@ -192,5 +198,43 @@ describe('Credit Auto-Repay Logic & Service', () => {
     for (const tx of res.createdTransactions) {
       expect(tx.date >= '2026-09-21').toBe(true);
     }
+  });
+
+  it('ignores planned future transactions when computing auto-repay due amount', async () => {
+    const debit = await core.acctService.createAccount({
+      name: '工资卡',
+      type: 'savings',
+      initialBalance: 500000,
+    });
+    const credit = await core.acctService.createAccount({
+      name: '信用卡',
+      type: 'credit',
+      billingDay: 1,
+      repaymentDay: 10,
+      repaymentAccountId: debit.id,
+      autoRepay: true,
+      autoRepayEnabledAt: '2026-11-25',
+    });
+
+    await core.txService.recordTransaction({
+      type: 'expense',
+      amount: 60000,
+      accountId: credit.id,
+      categoryId: 'cat_food',
+      date: '2026-11-28',
+    });
+
+    await core.txRepo.create({
+      type: 'expense',
+      amount: 40000,
+      accountId: credit.id,
+      categoryId: 'cat_food',
+      date: '2026-11-29',
+      isPlanned: true,
+    });
+
+    const res = await core.creditAutoRepayService.runAutoRepayIfNeeded('2026-12-10');
+    expect(res.createdCount).toBe(1);
+    expect(res.createdTransactions[0].amount).toBe(60000);
   });
 });

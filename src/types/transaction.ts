@@ -37,6 +37,7 @@ export interface Transaction {
 
   voucher?: VoucherAttachment;
 
+  isPlanned?: boolean;
   ext?: Record<string, unknown>;
 
   date: string;

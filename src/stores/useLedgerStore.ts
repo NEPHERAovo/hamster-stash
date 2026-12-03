@@ -26,6 +26,7 @@ interface LedgerState {
   reconcileAccount: (input: ReconcileInput) => Promise<void>;
   settleReimbursement: (txId: string, toAccountId: string) => Promise<void>;
   settleLoanOrigin: (originLoanId: string, settleAccountId: string) => Promise<void>;
+  postDuePlannedTransactions: () => Promise<number>;
   importTransactions: (
     records: {
       id?: string;
@@ -160,6 +161,15 @@ export const useLedgerStore = create<LedgerState>((set, get) => {
       await core.init();
       await core.txService.settleLoanOrigin(originLoanId, settleAccountId);
       await refreshAccountsAndLedger();
+    },
+
+    postDuePlannedTransactions: async () => {
+      await core.init();
+      const postedCount = await core.txService.postDuePlannedTransactions();
+      if (postedCount > 0) {
+        await refreshAccountsAndLedger();
+      }
+      return postedCount;
     },
 
     importTransactions: async (records, syncAccountBalance = true) => {

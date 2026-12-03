@@ -102,6 +102,7 @@ export function computeAutoRepayDueAmount(params: {
   let repaidAfterStatement = 0;
 
   for (const tx of allAccountTxs) {
+    if (tx.isPlanned) continue;
     const delta = computeAccountBalanceDelta(tx, creditAccountId);
     allTxNet += delta;
     if (tx.date <= statementEndDate) {

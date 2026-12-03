@@ -9,6 +9,7 @@ import {
   centsToYuan,
   yuanToCents,
 } from '../../src/domain/finance/balanceCalculator';
+import { addDaysToToday, todayDate } from '../../src/utils/date';
 
 describe('TransactionService & Core Bookkeeping Logic', () => {
   let adapter: MemoryAdapter;
@@ -441,6 +442,56 @@ describe('TransactionService & Core Bookkeeping Logic', () => {
       expect(yuanToCents(10.5)).toBe(1050);
       expect(yuanToCents('0.09')).toBe(9);
       expect(yuanToCents('¥ 1,234.56')).toBe(123456);
+    });
+  });
+
+  describe('Planned Future Transactions', () => {
+    it('defers account balance mutation for future dates and posts idempotently when due', async () => {
+      const futureDate = addDaysToToday(5);
+      const today = todayDate();
+
+      const planned = await txService.recordTransaction({
+        type: 'expense',
+        amount: 320000,
+        accountId: 'acct_bank',
+        categoryId: 'cat_food',
+        date: futureDate,
+        note: 'Next rent',
+      });
+
+      expect(planned.isPlanned).toBe(true);
+      expect((await acctRepo.findById('acct_bank'))?.balance).toBe(500000);
+
+      const secondFuture = await txService.recordTransaction({
+        type: 'expense',
+        amount: 5000,
+        accountId: 'acct_wechat',
+        categoryId: 'cat_food',
+        date: futureDate,
+      });
+      await txService.deleteTransaction(secondFuture.id);
+      expect((await acctRepo.findById('acct_wechat'))?.balance).toBe(100000);
+
+      const movedToToday = await txService.updateTransaction(planned.id, { date: today });
+      expect(movedToToday.isPlanned).toBeUndefined();
+      expect((await acctRepo.findById('acct_bank'))?.balance).toBe(180000);
+
+      const movedBackToFuture = await txService.updateTransaction(planned.id, { date: futureDate });
+      expect(movedBackToFuture.isPlanned).toBe(true);
+      expect((await acctRepo.findById('acct_bank'))?.balance).toBe(500000);
+
+      const postedBeforeDue = await txService.postDuePlannedTransactions(today);
+      expect(postedBeforeDue).toBe(0);
+      expect((await acctRepo.findById('acct_bank'))?.balance).toBe(500000);
+
+      const postedOnDue = await txService.postDuePlannedTransactions(futureDate);
+      expect(postedOnDue).toBe(1);
+      expect((await acctRepo.findById('acct_bank'))?.balance).toBe(180000);
+      expect((await txRepo.findById(planned.id))?.isPlanned).toBeUndefined();
+
+      const postedAgain = await txService.postDuePlannedTransactions(futureDate);
+      expect(postedAgain).toBe(0);
+      expect((await acctRepo.findById('acct_bank'))?.balance).toBe(180000);
     });
   });
 });

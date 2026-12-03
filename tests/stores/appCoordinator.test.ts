@@ -44,6 +44,10 @@ describe('appCoordinator', () => {
       loadTransactions: vi.fn(async () => {
         order.push('transactions');
       }),
+      postDuePlannedTransactions: vi.fn(async () => {
+        order.push('postPlanned');
+        return 0;
+      }),
     });
 
     const pluginInitSpy = vi.spyOn(pluginManager, 'init').mockImplementation(async () => {
@@ -58,7 +62,8 @@ describe('appCoordinator', () => {
     expect(txIdx).toBeGreaterThan(order.indexOf('theme'));
     expect(txIdx).toBeGreaterThan(order.indexOf('preferences'));
     expect(order.indexOf('plugins')).toBeGreaterThan(txIdx);
-    expect(order.indexOf('autoRepay')).toBeGreaterThan(txIdx);
+    expect(order.indexOf('postPlanned')).toBeGreaterThan(txIdx);
+    expect(order.indexOf('autoRepay')).toBeGreaterThan(order.indexOf('postPlanned'));
     expect(pluginInitSpy).toHaveBeenCalledTimes(1);
   });
 
@@ -79,6 +84,7 @@ describe('appCoordinator', () => {
     });
     useLedgerStore.setState({
       loadTransactions: loadTxs,
+      postDuePlannedTransactions: vi.fn(async () => 0),
     });
 
     const syncPluginsSpy = vi

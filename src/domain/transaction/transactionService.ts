@@ -14,6 +14,7 @@ import { STORES } from '../../core/db/schema';
 import { todayDate, currentYearMonth } from '../../utils/date';
 import { computePendingInstallments, type ActiveInstallment } from '../finance/amortization';
 import { buildOffsetMap } from '../finance/balanceCalculator';
+import { isPlannedTransaction, resolveIsPlannedForDate } from '../finance/plannedTransaction';
 
 export interface CreateTransactionInput {
   type: TransactionType;
@@ -79,6 +80,8 @@ export function computePendingSettlementSummary(
   const excludedTransactionIds: string[] = [];
 
   for (const t of all) {
+    if (isPlannedTransaction(t)) continue;
+
     if (t.isReimbursable && t.reimburseStatus === 'pending') {
       pendingReimbursements.push(t);
       if (isIncluded(t)) {
@@ -105,9 +108,10 @@ export function computePendingSettlementSummary(
     }
   }
 
-  const offsetMap = buildOffsetMap(all);
+    const filteredAll = all.filter((t) => !isPlannedTransaction(t));
+  const offsetMap = buildOffsetMap(filteredAll);
   const { installments } = computePendingInstallments(
-    all,
+    filteredAll,
     options?.currentMonth || currentYearMonth(),
     offsetMap
   );
@@ -276,10 +280,12 @@ export class TransactionService {
       | 'loanDirection'
       | 'loanRole'
       | 'relatedLoanId'
+      | 'isPlanned'
     >,
     sign: 1 | -1,
     tx?: TransactionAdapter
   ): Promise<void> {
+    if (txData.isPlanned) return;
     const { acctRepo, txRepo } = this.scopedRepos(tx);
     if (txData.type === 'expense') {
       await acctRepo.adjustBalance(txData.accountId, -sign * txData.amount);
@@ -339,6 +345,7 @@ export class TransactionService {
       input.type === 'loan' && loanRole === 'origin' ? 'pending' : undefined;
     const repaidAmount: number | undefined =
       input.type === 'loan' && loanRole === 'origin' ? 0 : undefined;
+    const isPlanned = resolveIsPlannedForDate(input.date, input.type);
 
     await this.applyAccountAndLoanEffects(
       {
@@ -349,6 +356,7 @@ export class TransactionService {
         loanDirection,
         loanRole,
         relatedLoanId: input.relatedLoanId,
+        isPlanned,
       },
       1,
       tx
@@ -361,6 +369,7 @@ export class TransactionService {
       categoryId: input.categoryId,
       toAccountId: input.toAccountId,
       date: input.date,
+      isPlanned,
       note: input.note?.trim(),
       tags: input.tags,
       loanParty: input.loanParty?.trim(),
@@ -718,6 +727,8 @@ export class TransactionService {
           }
         }
 
+        const nextIsPlanned = resolveIsPlannedForDate(nextDate, nextType);
+
         await this.applyAccountAndLoanEffects(
           {
             type: nextType,
@@ -728,6 +739,7 @@ export class TransactionService {
             loanDirection,
             loanRole,
             relatedLoanId: nextRelatedLoanId,
+            isPlanned: nextIsPlanned,
           },
           1,
           tx
@@ -756,6 +768,7 @@ export class TransactionService {
           toAccountId: nextType === 'transfer' ? nextToAccountId : undefined,
           reconcileDiff: nextReconcileDiff,
           date: nextDate,
+          isPlanned: nextIsPlanned,
           note: nextNote,
           tags: nextTags,
           loanParty: nextLoanParty,
@@ -841,6 +854,8 @@ export class TransactionService {
         for (const r of records) {
           const existing = r.id ? await txRepo.findById(r.id) : null;
 
+          const nextIsPlanned = resolveIsPlannedForDate(r.date, r.type);
+
           if (existing) {
             if (syncAccountBalance) {
               await this.applyAccountAndLoanEffects(existing, -1, tx);
@@ -854,6 +869,7 @@ export class TransactionService {
                   loanDirection: existing.loanDirection,
                   loanRole: existing.loanRole,
                   relatedLoanId: existing.relatedLoanId,
+                  isPlanned: nextIsPlanned,
                 },
                 1,
                 tx
@@ -866,6 +882,7 @@ export class TransactionService {
               accountId: r.accountId,
               categoryId: r.categoryId,
               date: r.date,
+              isPlanned: nextIsPlanned,
               createdAt: r.createdAt ?? existing.createdAt,
               note: r.note,
               isReimbursable: Boolean(r.isReimbursable),
@@ -882,6 +899,7 @@ export class TransactionService {
                 type: r.type,
                 amount: r.amount,
                 accountId: r.accountId,
+                isPlanned: nextIsPlanned,
               },
               1,
               tx
@@ -895,6 +913,7 @@ export class TransactionService {
             accountId: r.accountId,
             categoryId: r.categoryId,
             date: r.date,
+            isPlanned: nextIsPlanned,
             createdAt: r.createdAt,
             note: r.note,
             isReimbursable: Boolean(r.isReimbursable),
@@ -904,6 +923,22 @@ export class TransactionService {
           count++;
         }
         return { importedCount: count };
+      }
+    );
+  }
+
+  async postDuePlannedTransactions(asOfDate: string = todayDate()): Promise<number> {
+    return this.txRepo.runInTransaction(
+      [STORES.ACCOUNTS, STORES.TRANSACTIONS],
+      async (tx) => {
+        const { txRepo } = this.scopedRepos(tx);
+        const all = await txRepo.findAll();
+        const due = all.filter((item) => item.isPlanned && item.date <= asOfDate);
+        for (const item of due) {
+          await this.applyAccountAndLoanEffects({ ...item, isPlanned: undefined }, 1, tx);
+          await txRepo.update(item.id, { isPlanned: undefined });
+        }
+        return due.length;
       }
     );
   }
