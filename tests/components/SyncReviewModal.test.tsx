@@ -233,4 +233,37 @@ describe('SyncReviewModal', () => {
     expect(screen.getByText(/其他\(支出\)/)).toBeInTheDocument();
     expect(screen.getByText(/其他\(收入\)/)).toBeInTheDocument();
   });
+
+  it('shows readable settings summaries and explicit ext details for real diffs', () => {
+    const local = baseExport();
+    local.settings = {
+      app_theme: { id: 'app_theme', colorMode: 'dark', uiStyle: 'modern', themeId: 'theme-pine' },
+    };
+    local.plugins!.settings = {
+      'owned-items': { id: 'owned-items', settings: { enabled: true } },
+    };
+
+    const remote = baseExport();
+    remote.settings = {
+      app_theme: { id: 'app_theme', colorMode: 'light', uiStyle: 'paper', themeId: 'theme-sage' },
+    };
+    remote.plugins!.settings = {
+      'owned-items': { id: 'owned-items', settings: { enabled: false } },
+    };
+
+    const plan = buildThreeWaySyncPlan(local, remote, null);
+    render(
+      <SyncReviewModal
+        isOpen={true}
+        plan={plan}
+        onClose={vi.fn()}
+        onConfirm={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText('深色 · 现代 · pine')).toBeInTheDocument();
+    expect(screen.getByText('浅色 · 纸张 · sage')).toBeInTheDocument();
+    expect(screen.getByText('已启用')).toBeInTheDocument();
+    expect(screen.getByText('已停用')).toBeInTheDocument();
+  });
 });

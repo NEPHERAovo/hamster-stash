@@ -41,59 +41,80 @@ interface ReviewLookupMaps {
   accounts: Map<string, Account>;
 }
 
+const OWNED_ROLE_LABELS: Record<string, string> = {
+  buy: '购入',
+  maintenance: '维护',
+  sell: '售出',
+  profit: '收益',
+};
+
+const COLOR_MODE_LABELS: Record<string, string> = {
+  light: '浅色',
+  dark: '深色',
+  auto: '跟随系统',
+};
+
+const UI_STYLE_LABELS: Record<string, string> = {
+  paper: '纸张',
+  modern: '现代',
+};
+
 function buildLookupMaps(plan: SyncDiffPlan | null): ReviewLookupMaps {
   const itemNames = new Map<string, string>();
   const categories = new Map<string, Category>();
   const accounts = new Map<string, Account>();
-  if (!plan) return { itemNames, categories, accounts };
-  const snapshots = [plan.localSnapshot, plan.remoteSnapshot, plan.baseSnapshot];
-  for (const snap of snapshots) {
+  for (const snap of plan ? [plan.localSnapshot, plan.remoteSnapshot, plan.baseSnapshot] : []) {
     if (!snap) continue;
-    for (const cat of snap.categories || []) {
-      if (cat.id && !categories.has(cat.id)) {
-        categories.set(cat.id, cat);
-      }
-    }
-    for (const acct of snap.accounts || []) {
-      if (acct.id && !accounts.has(acct.id)) {
-        accounts.set(acct.id, acct);
-      }
-    }
-    const pluginData = snap.plugins?.data;
-    if (!Array.isArray(pluginData)) continue;
-    for (const entry of pluginData) {
-      const record = entry as { id?: string; data?: { name?: string } };
-      if (record.id && record.data?.name && !itemNames.has(record.id)) {
-        itemNames.set(record.id, record.data.name);
-      }
+    for (const c of snap.categories || []) if (c.id && !categories.has(c.id)) categories.set(c.id, c);
+    for (const a of snap.accounts || []) if (a.id && !accounts.has(a.id)) accounts.set(a.id, a);
+    for (const entry of Array.isArray(snap.plugins?.data) ? snap.plugins.data : []) {
+      const rec = entry as { id?: string; data?: { name?: string } };
+      if (rec.id && rec.data?.name && !itemNames.has(rec.id)) itemNames.set(rec.id, rec.data.name);
     }
   }
   return { itemNames, categories, accounts };
-}
-
-function getTxOwnedLabel(tx: Transaction | undefined, itemNameMap: Map<string, string>): string {
-  const owned = tx?.ext?.['owned-items'] as { itemId?: string } | undefined;
-  if (!owned?.itemId) return '';
-  const itemName = itemNameMap.get(owned.itemId);
-  return itemName ? `关联:${itemName}` : '含物品关联';
 }
 
 function formatCategoryTypeLabel(type: Category['type']): string {
   return type === 'income' ? '收入' : '支出';
 }
 
-function formatTxCategoryLabel(
-  categoryId: string | undefined,
-  categoryMap: Map<string, Category>,
-  includeType: boolean
+function formatTxExtSummary(
+  tx: Transaction | undefined,
+  itemNameMap: Map<string, string>,
+  explicitEmpty: boolean
 ): string {
-  if (!categoryId) return '';
-  const cat = categoryMap.get(categoryId);
-  if (!cat) return `分类:${categoryId}`;
-  if (includeType) {
-    return `${cat.name}(${formatCategoryTypeLabel(cat.type)})`;
+  const parts: string[] = [];
+  const owned = tx?.ext?.['owned-items'] as { itemId?: string; itemRole?: string } | undefined;
+  if (owned?.itemId) {
+    const name = itemNameMap.get(owned.itemId) || owned.itemId;
+    const role = owned.itemRole ? OWNED_ROLE_LABELS[owned.itemRole] || owned.itemRole : '';
+    parts.push(role ? `物品:${name}(${role})` : `物品:${name}`);
   }
-  return cat.name;
+  const amortize = tx?.ext?.amortize as { enabled?: boolean; months?: number } | undefined;
+  if (amortize?.enabled && amortize.months) {
+    parts.push(`分摊${amortize.months}期`);
+  }
+  if (parts.length > 0) return parts.join(' · ');
+  return explicitEmpty ? '无扩展关联' : '';
+}
+
+function formatSettingSummary(id: string, entity: Record<string, unknown>): string {
+  if (id === 'app_theme') {
+    const mode = typeof entity.colorMode === 'string' ? COLOR_MODE_LABELS[entity.colorMode] || entity.colorMode : '';
+    const style = typeof entity.uiStyle === 'string' ? UI_STYLE_LABELS[entity.uiStyle] || '' : '';
+    const theme = typeof entity.themeId === 'string' ? entity.themeId.replace(/^theme-/, '') : '';
+    return [mode, style, theme].filter(Boolean).join(' · ') || '主题配置';
+  }
+  const nested = entity.settings as Record<string, unknown> | undefined;
+  if (nested && typeof nested === 'object') {
+    const parts: string[] = [];
+    if (typeof nested.enabled === 'boolean') parts.push(nested.enabled ? '已启用' : '已停用');
+    if (typeof nested.sortBy === 'string') parts.push(`排序:${nested.sortBy}`);
+    if (parts.length > 0) return parts.join(' · ');
+  }
+  const keys = Object.keys(entity).filter((k) => k !== 'id' && k !== 'createdAt' && k !== 'updatedAt');
+  return keys.length > 0 ? keys.slice(0, 3).join(', ') : '已更新';
 }
 
 function getDiffFieldLabels(item: SyncDiffItem): string[] {
@@ -104,48 +125,45 @@ function getDiffFieldLabels(item: SyncDiffItem): string[] {
   if (item.collection === 'transactions') {
     const a = loc as unknown as Transaction;
     const b = rem as unknown as Transaction;
-    const labels: string[] = [];
-    if (a.type !== b.type) labels.push('类型');
-    if (a.amount !== b.amount) labels.push('金额');
-    if (a.date !== b.date) labels.push('日期');
-    if (a.categoryId !== b.categoryId) labels.push('分类');
-    if (a.accountId !== b.accountId || a.toAccountId !== b.toAccountId) labels.push('账户');
-    if ((a.note || '') !== (b.note || '')) labels.push('备注');
-    if (a.reconcileDiff !== b.reconcileDiff) labels.push('平账差额');
-    if (
-      Boolean(a.isReimbursable) !== Boolean(b.isReimbursable) ||
-      a.reimburseStatus !== b.reimburseStatus ||
-      a.reimburseTarget !== b.reimburseTarget ||
-      a.offsetTransactionId !== b.offsetTransactionId
-    ) {
-      labels.push('报销');
-    }
-    if (
-      a.loanDirection !== b.loanDirection ||
-      a.loanRole !== b.loanRole ||
-      a.loanStatus !== b.loanStatus ||
-      a.repaidAmount !== b.repaidAmount ||
-      a.loanParty !== b.loanParty ||
-      a.relatedLoanId !== b.relatedLoanId
-    ) {
-      labels.push('借贷');
-    }
-    if (!areValuesCanonicallyEqual(a.tags, b.tags)) labels.push('标签');
-    if (!areValuesCanonicallyEqual(a.ext, b.ext)) labels.push('扩展关联');
-    if (!areValuesCanonicallyEqual(a.voucher, b.voucher)) labels.push('凭证');
-    return labels;
+    const checks: Array<[boolean, string]> = [
+      [a.type !== b.type, '类型'],
+      [a.amount !== b.amount, '金额'],
+      [a.date !== b.date, '日期'],
+      [a.createdAt !== b.createdAt, '时间'],
+      [a.categoryId !== b.categoryId, '分类'],
+      [a.accountId !== b.accountId || a.toAccountId !== b.toAccountId, '账户'],
+      [(a.note || '') !== (b.note || ''), '备注'],
+      [Boolean(a.isPlanned) !== Boolean(b.isPlanned), '入账状态'],
+      [
+        Boolean(a.isReimbursable) !== Boolean(b.isReimbursable) ||
+          a.reimburseStatus !== b.reimburseStatus ||
+          a.offsetTransactionId !== b.offsetTransactionId,
+        '报销',
+      ],
+      [
+        a.loanDirection !== b.loanDirection ||
+          a.loanRole !== b.loanRole ||
+          a.loanStatus !== b.loanStatus ||
+          a.repaidAmount !== b.repaidAmount,
+        '借贷',
+      ],
+      [!areValuesCanonicallyEqual(a.ext, b.ext), '扩展关联'],
+      [!areValuesCanonicallyEqual(a.voucher, b.voucher), '凭证'],
+    ];
+    return checks.filter(([changed]) => changed).map(([, label]) => label);
   }
 
   if (item.collection === 'categories') {
     const a = loc as unknown as Category;
     const b = rem as unknown as Category;
-    const labels: string[] = [];
-    if (a.name !== b.name) labels.push('名称');
-    if (a.type !== b.type) labels.push('类型');
-    if (Boolean(a.isArchived) !== Boolean(b.isArchived)) labels.push('归档');
-    if (a.icon !== b.icon || a.color !== b.color) labels.push('样式');
-    if (a.sortOrder !== b.sortOrder) labels.push('排序');
-    return labels;
+    const checks: Array<[boolean, string]> = [
+      [a.name !== b.name, '名称'],
+      [a.type !== b.type, '类型'],
+      [Boolean(a.isArchived) !== Boolean(b.isArchived), '归档'],
+      [a.icon !== b.icon || a.color !== b.color, '样式'],
+      [a.sortOrder !== b.sortOrder, '排序'],
+    ];
+    return checks.filter(([changed]) => changed).map(([, label]) => label);
   }
 
   return [];
@@ -187,22 +205,25 @@ function formatSideSummary(
   if (item.collection === 'transactions') {
     const tx = entity as unknown as Transaction;
     const amount = `${tx.type === 'income' ? '+' : '-'}¥${centsToYuan(tx.amount)}`;
-    const categoryChanged = diffFields.includes('分类');
-    const accountChanged = diffFields.includes('账户');
-    const categoryLabel =
-      tx.type === 'expense' || tx.type === 'income'
-        ? formatTxCategoryLabel(tx.categoryId, lookups.categories, categoryChanged)
-        : '';
-    const accountName = accountChanged ? lookups.accounts.get(tx.accountId)?.name || tx.accountId : '';
-    const parts = [
-      tx.date,
-      amount,
-      categoryLabel,
-      accountName,
-      tx.note || '无备注',
-      getTxOwnedLabel(tx, lookups.itemNames),
-    ].filter(Boolean);
-    return parts.join(' · ');
+    const cat = lookups.categories.get(tx.categoryId);
+    const showCatType = diffFields.includes('分类');
+    let categoryLabel = '';
+    if (tx.type === 'expense' || tx.type === 'income') {
+      if (!cat) categoryLabel = tx.categoryId ? `分类:${tx.categoryId}` : '';
+      else categoryLabel = showCatType ? `${cat.name}(${formatCategoryTypeLabel(cat.type)})` : cat.name;
+    }
+    const accountLabel = diffFields.includes('账户')
+      ? lookups.accounts.get(tx.accountId)?.name || tx.accountId
+      : '';
+    const timeLabel = diffFields.includes('时间') && tx.createdAt ? tx.createdAt.slice(11, 19) : '';
+    let plannedLabel = '';
+    if (diffFields.includes('入账状态')) {
+      plannedLabel = tx.isPlanned ? '待入账' : '已入账';
+    }
+    const extLabel = formatTxExtSummary(tx, lookups.itemNames, diffFields.includes('扩展关联'));
+    return [tx.date, timeLabel, amount, categoryLabel, accountLabel, plannedLabel, tx.note || '无备注', extLabel]
+      .filter(Boolean)
+      .join(' · ');
   }
   if (item.collection === 'accounts') {
     const acct = entity as unknown as Account;
@@ -220,7 +241,7 @@ function formatSideSummary(
     const data = entity.data as { name?: string; status?: string } | undefined;
     return [data?.name || '插件条目', data?.status].filter(Boolean).join(' · ');
   }
-  return '已更新';
+  return formatSettingSummary(item.id, entity);
 }
 
 export const SyncReviewModal: React.FC<SyncReviewModalProps> = ({

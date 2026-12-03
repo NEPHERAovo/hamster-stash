@@ -278,6 +278,54 @@ function routeThreeWayDiff(params: {
   }
 }
 
+function normalizeEntityForDiff(
+  entity: StoredEntity | undefined,
+  collection: 'transactions' | 'accounts' | 'categories' | 'plugin_data'
+): Record<string, unknown> | undefined {
+  if (!entity) return undefined;
+  const copy: Record<string, unknown> = { ...entity };
+  delete copy.updatedAt;
+
+  if (collection === 'transactions') {
+    if (copy.note === '') delete copy.note;
+    if (copy.isReimbursable === false) delete copy.isReimbursable;
+    if (copy.isPlanned === false) delete copy.isPlanned;
+    if (Array.isArray(copy.tags) && copy.tags.length === 0) delete copy.tags;
+    if (copy.ext && typeof copy.ext === 'object' && !Array.isArray(copy.ext)) {
+      const extCopy = { ...(copy.ext as Record<string, unknown>) };
+      const owned = extCopy['owned-items'];
+      if (owned && typeof owned === 'object' && !Array.isArray(owned)) {
+        const ownedCopy = { ...(owned as Record<string, unknown>) };
+        delete ownedCopy.isTrayOpen;
+        delete ownedCopy.createNewItem;
+        if (ownedCopy.kind === 'physical') delete ownedCopy.kind;
+        if (Object.keys(ownedCopy).length === 0) delete extCopy['owned-items'];
+        else extCopy['owned-items'] = ownedCopy;
+      }
+      if (Object.keys(extCopy).length === 0) delete copy.ext;
+      else copy.ext = extCopy;
+    }
+  } else if (collection === 'categories') {
+    if (copy.isArchived === false) delete copy.isArchived;
+  } else if (collection === 'plugin_data') {
+    if (copy.data && typeof copy.data === 'object' && !Array.isArray(copy.data)) {
+      const dataCopy = { ...(copy.data as Record<string, unknown>) };
+      delete dataCopy.updatedAt;
+      copy.data = dataCopy;
+    }
+  }
+
+  return copy;
+}
+
+function normalizeSettingForDiff(value: unknown): unknown {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+  const copy = { ...(value as Record<string, unknown>) };
+  delete copy.createdAt;
+  delete copy.updatedAt;
+  return copy;
+}
+
 function classifyEntityCollection<T extends StoredEntity>(params: {
   collection: 'transactions' | 'accounts' | 'categories' | 'plugin_data';
   localList: T[];
@@ -301,9 +349,13 @@ function classifyEntityCollection<T extends StoredEntity>(params: {
     const loc = localMap.get(id);
     const rem = remoteMap.get(id);
     const bas = baseList ? baseMap.get(id) : undefined;
+    const locComparable = normalizeEntityForDiff(loc, collection);
+    const remComparable = normalizeEntityForDiff(rem, collection);
+    const basComparable = normalizeEntityForDiff(bas, collection);
 
-    if (areValuesCanonicallyEqual(loc, rem)) {
-      if (loc && !isExpiredTombstone(loc, nowMs)) unchanged.push(loc);
+    if (areValuesCanonicallyEqual(locComparable, remComparable)) {
+      const preferred = getEntityTimestampMs(loc) >= getEntityTimestampMs(rem) ? loc : rem;
+      if (preferred && !isExpiredTombstone(preferred, nowMs)) unchanged.push(preferred);
       continue;
     }
     if (!loc && rem?.deletedAt) {
@@ -355,9 +407,9 @@ function classifyEntityCollection<T extends StoredEntity>(params: {
     routeThreeWayDiff({
       collection,
       id,
-      loc,
-      rem,
-      bas,
+      loc: locComparable,
+      rem: remComparable,
+      bas: basComparable,
       hasBase: baseList !== null,
       locEntity: loc,
       remEntity: rem,
@@ -409,22 +461,26 @@ function classifyRecordSettings(params: {
     const loc = localMap[id];
     const rem = remoteMap[id];
     const bas = baseMap ? baseMap[id] : undefined;
-
-    if (areValuesCanonicallyEqual(loc, rem)) {
-      if (loc !== undefined) unchanged[id] = loc;
-      continue;
-    }
-
     const locEntity = asRecord(loc);
     const remEntity = asRecord(rem);
     const basEntity = asRecord(bas);
+    const locComparable = normalizeSettingForDiff(loc);
+    const remComparable = normalizeSettingForDiff(rem);
+    const basComparable = normalizeSettingForDiff(bas);
+
+    if (areValuesCanonicallyEqual(locComparable, remComparable)) {
+      const preferred =
+        getEntityTimestampMs(locEntity) >= getEntityTimestampMs(remEntity) ? loc : rem;
+      if (preferred !== undefined) unchanged[id] = preferred;
+      continue;
+    }
 
     routeThreeWayDiff({
       collection,
       id,
-      loc,
-      rem,
-      bas,
+      loc: locComparable,
+      rem: remComparable,
+      bas: basComparable,
       hasBase: baseMap !== null,
       locEntity,
       remEntity,

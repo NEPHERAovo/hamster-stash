@@ -574,4 +574,87 @@ describe('diffMerger', () => {
     const bankAfterPosted = incomingPosted.merged.accounts.find((a) => a.id === 'acct_bank');
     expect(bankAfterPosted?.balance).toBe(68000);
   });
+
+  it('ignores timestamp-only, falsy-default, and transient owned-items ext noise during sync diff', () => {
+    const local = createBaseExport();
+    const remote = createBaseExport();
+
+    local.transactions.push({
+      id: 'tx_noise_free',
+      type: 'expense',
+      amount: 4500,
+      accountId: 'acct_1',
+      categoryId: 'cat_other',
+      date: '2026-11-26',
+      isReimbursable: false,
+      isPlanned: false,
+      tags: [],
+      ext: { 'owned-items': { itemId: 'item_1', itemRole: 'buy', kind: 'physical' } },
+      createdAt: '2026-11-26T08:00:00.000Z',
+      updatedAt: '2026-12-03T10:00:00.000Z',
+    });
+    remote.transactions.push({
+      id: 'tx_noise_free',
+      type: 'expense',
+      amount: 4500,
+      accountId: 'acct_1',
+      categoryId: 'cat_other',
+      date: '2026-11-26',
+      note: '',
+      ext: {
+        'owned-items': {
+          itemId: 'item_1',
+          itemRole: 'buy',
+          isTrayOpen: false,
+          createNewItem: false,
+        },
+      },
+      createdAt: '2026-11-26T08:00:00.000Z',
+      updatedAt: '2026-11-26T08:00:00.000Z',
+    });
+
+    local.settings = {
+      app_theme: {
+        id: 'app_theme',
+        colorMode: 'light',
+        uiStyle: 'modern',
+        themeId: 'theme-sage',
+        createdAt: '2026-11-01T00:00:00.000Z',
+        updatedAt: '2026-12-03T10:00:00.000Z',
+      },
+    };
+    remote.settings = {
+      app_theme: {
+        id: 'app_theme',
+        colorMode: 'light',
+        uiStyle: 'modern',
+        themeId: 'theme-sage',
+        createdAt: '2026-10-01T00:00:00.000Z',
+        updatedAt: '2026-11-01T00:00:00.000Z',
+      },
+    };
+    local.plugins!.settings = {
+      'owned-items': {
+        id: 'owned-items',
+        settings: { enabled: true },
+        createdAt: '2026-11-01T00:00:00.000Z',
+        updatedAt: '2026-12-03T10:00:00.000Z',
+      },
+    };
+    remote.plugins!.settings = {
+      'owned-items': {
+        id: 'owned-items',
+        settings: { enabled: true },
+        createdAt: '2026-10-01T00:00:00.000Z',
+        updatedAt: '2026-11-01T00:00:00.000Z',
+      },
+    };
+
+    const plan = buildThreeWaySyncPlan(local, remote, null);
+    expect(plan.isStrictlyEqual).toBe(true);
+    expect(plan.requiresReview).toBe(false);
+    expect(plan.conflictItems).toHaveLength(0);
+    expect(plan.incomingItems).toHaveLength(0);
+    expect(plan.pushItems).toHaveLength(0);
+  });
 });
