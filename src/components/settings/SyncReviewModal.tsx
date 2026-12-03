@@ -1,6 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { CheckIcon as Check } from '@phosphor-icons/react';
-import type { SyncDiffItem, SyncDiffPlan, SyncResolutionChoice } from '../../domain/sync/diffMerger';
+import {
+  areValuesCanonicallyEqual,
+  type SyncDiffItem,
+  type SyncDiffPlan,
+  type SyncResolutionChoice,
+} from '../../domain/sync/diffMerger';
 import type { Transaction } from '../../types/transaction';
 import type { Account } from '../../types/account';
 import type { Category } from '../../types/category';
@@ -30,21 +35,40 @@ function formatReasonLabel(item: SyncDiffItem): string {
   return '云端下发';
 }
 
-function buildItemNameMap(plan: SyncDiffPlan | null): Map<string, string> {
-  const map = new Map<string, string>();
-  if (!plan) return map;
+interface ReviewLookupMaps {
+  itemNames: Map<string, string>;
+  categories: Map<string, Category>;
+  accounts: Map<string, Account>;
+}
+
+function buildLookupMaps(plan: SyncDiffPlan | null): ReviewLookupMaps {
+  const itemNames = new Map<string, string>();
+  const categories = new Map<string, Category>();
+  const accounts = new Map<string, Account>();
+  if (!plan) return { itemNames, categories, accounts };
   const snapshots = [plan.localSnapshot, plan.remoteSnapshot, plan.baseSnapshot];
   for (const snap of snapshots) {
-    const pluginData = snap?.plugins?.data;
+    if (!snap) continue;
+    for (const cat of snap.categories || []) {
+      if (cat.id && !categories.has(cat.id)) {
+        categories.set(cat.id, cat);
+      }
+    }
+    for (const acct of snap.accounts || []) {
+      if (acct.id && !accounts.has(acct.id)) {
+        accounts.set(acct.id, acct);
+      }
+    }
+    const pluginData = snap.plugins?.data;
     if (!Array.isArray(pluginData)) continue;
     for (const entry of pluginData) {
       const record = entry as { id?: string; data?: { name?: string } };
-      if (record.id && record.data?.name && !map.has(record.id)) {
-        map.set(record.id, record.data.name);
+      if (record.id && record.data?.name && !itemNames.has(record.id)) {
+        itemNames.set(record.id, record.data.name);
       }
     }
   }
-  return map;
+  return { itemNames, categories, accounts };
 }
 
 function getTxOwnedLabel(tx: Transaction | undefined, itemNameMap: Map<string, string>): string {
@@ -52,6 +76,79 @@ function getTxOwnedLabel(tx: Transaction | undefined, itemNameMap: Map<string, s
   if (!owned?.itemId) return '';
   const itemName = itemNameMap.get(owned.itemId);
   return itemName ? `关联:${itemName}` : '含物品关联';
+}
+
+function formatCategoryTypeLabel(type: Category['type']): string {
+  return type === 'income' ? '收入' : '支出';
+}
+
+function formatTxCategoryLabel(
+  categoryId: string | undefined,
+  categoryMap: Map<string, Category>,
+  includeType: boolean
+): string {
+  if (!categoryId) return '';
+  const cat = categoryMap.get(categoryId);
+  if (!cat) return `分类:${categoryId}`;
+  if (includeType) {
+    return `${cat.name}(${formatCategoryTypeLabel(cat.type)})`;
+  }
+  return cat.name;
+}
+
+function getDiffFieldLabels(item: SyncDiffItem): string[] {
+  const loc = item.localEntity as Record<string, unknown> | undefined;
+  const rem = item.remoteEntity as Record<string, unknown> | undefined;
+  if (!loc || !rem || loc.deletedAt || rem.deletedAt) return [];
+
+  if (item.collection === 'transactions') {
+    const a = loc as unknown as Transaction;
+    const b = rem as unknown as Transaction;
+    const labels: string[] = [];
+    if (a.type !== b.type) labels.push('类型');
+    if (a.amount !== b.amount) labels.push('金额');
+    if (a.date !== b.date) labels.push('日期');
+    if (a.categoryId !== b.categoryId) labels.push('分类');
+    if (a.accountId !== b.accountId || a.toAccountId !== b.toAccountId) labels.push('账户');
+    if ((a.note || '') !== (b.note || '')) labels.push('备注');
+    if (a.reconcileDiff !== b.reconcileDiff) labels.push('平账差额');
+    if (
+      Boolean(a.isReimbursable) !== Boolean(b.isReimbursable) ||
+      a.reimburseStatus !== b.reimburseStatus ||
+      a.reimburseTarget !== b.reimburseTarget ||
+      a.offsetTransactionId !== b.offsetTransactionId
+    ) {
+      labels.push('报销');
+    }
+    if (
+      a.loanDirection !== b.loanDirection ||
+      a.loanRole !== b.loanRole ||
+      a.loanStatus !== b.loanStatus ||
+      a.repaidAmount !== b.repaidAmount ||
+      a.loanParty !== b.loanParty ||
+      a.relatedLoanId !== b.relatedLoanId
+    ) {
+      labels.push('借贷');
+    }
+    if (!areValuesCanonicallyEqual(a.tags, b.tags)) labels.push('标签');
+    if (!areValuesCanonicallyEqual(a.ext, b.ext)) labels.push('扩展关联');
+    if (!areValuesCanonicallyEqual(a.voucher, b.voucher)) labels.push('凭证');
+    return labels;
+  }
+
+  if (item.collection === 'categories') {
+    const a = loc as unknown as Category;
+    const b = rem as unknown as Category;
+    const labels: string[] = [];
+    if (a.name !== b.name) labels.push('名称');
+    if (a.type !== b.type) labels.push('类型');
+    if (Boolean(a.isArchived) !== Boolean(b.isArchived)) labels.push('归档');
+    if (a.icon !== b.icon || a.color !== b.color) labels.push('样式');
+    if (a.sortOrder !== b.sortOrder) labels.push('排序');
+    return labels;
+  }
+
+  return [];
 }
 
 function formatEntityHeadline(item: SyncDiffItem): string {
@@ -69,7 +166,8 @@ function formatEntityHeadline(item: SyncDiffItem): string {
   }
   if (item.collection === 'categories') {
     const cat = entity as unknown as Category | undefined;
-    return `分类: ${cat?.name || item.id}`;
+    const typeLabel = cat ? `(${formatCategoryTypeLabel(cat.type)})` : '';
+    return `分类: ${cat?.name || item.id}${typeLabel}`;
   }
   if (item.collection === 'plugin_data') {
     const data = entity?.data as { name?: string } | undefined;
@@ -79,27 +177,46 @@ function formatEntityHeadline(item: SyncDiffItem): string {
 }
 
 function formatSideSummary(
-  collection: SyncDiffItem['collection'],
+  item: SyncDiffItem,
   entity: Record<string, unknown> | undefined,
-  itemNameMap: Map<string, string>
+  lookups: ReviewLookupMaps,
+  diffFields: string[]
 ): string {
   if (!entity) return '无记录';
   if (entity.deletedAt) return '已删除';
-  if (collection === 'transactions') {
+  if (item.collection === 'transactions') {
     const tx = entity as unknown as Transaction;
     const amount = `${tx.type === 'income' ? '+' : '-'}¥${centsToYuan(tx.amount)}`;
-    const parts = [tx.date, amount, tx.note || '无备注', getTxOwnedLabel(tx, itemNameMap)].filter(Boolean);
+    const categoryChanged = diffFields.includes('分类');
+    const accountChanged = diffFields.includes('账户');
+    const categoryLabel =
+      tx.type === 'expense' || tx.type === 'income'
+        ? formatTxCategoryLabel(tx.categoryId, lookups.categories, categoryChanged)
+        : '';
+    const accountName = accountChanged ? lookups.accounts.get(tx.accountId)?.name || tx.accountId : '';
+    const parts = [
+      tx.date,
+      amount,
+      categoryLabel,
+      accountName,
+      tx.note || '无备注',
+      getTxOwnedLabel(tx, lookups.itemNames),
+    ].filter(Boolean);
     return parts.join(' · ');
   }
-  if (collection === 'accounts') {
+  if (item.collection === 'accounts') {
     const acct = entity as unknown as Account;
-    return `${acct.name} · ¥${centsToYuan(acct.balance)}`;
+    return [acct.name, `¥${centsToYuan(acct.balance)}`, acct.isArchived ? '已归档' : '']
+      .filter(Boolean)
+      .join(' · ');
   }
-  if (collection === 'categories') {
+  if (item.collection === 'categories') {
     const cat = entity as unknown as Category;
-    return cat.name;
+    return [cat.name, formatCategoryTypeLabel(cat.type), cat.isArchived ? '已归档' : '']
+      .filter(Boolean)
+      .join(' · ');
   }
-  if (collection === 'plugin_data') {
+  if (item.collection === 'plugin_data') {
     const data = entity.data as { name?: string; status?: string } | undefined;
     return [data?.name || '插件条目', data?.status].filter(Boolean).join(' · ');
   }
@@ -117,7 +234,7 @@ export const SyncReviewModal: React.FC<SyncReviewModalProps> = ({
     return [...plan.conflictItems, ...plan.incomingItems];
   }, [plan]);
 
-  const itemNameMap = useMemo(() => buildItemNameMap(plan), [plan]);
+  const lookups = useMemo(() => buildLookupMaps(plan), [plan]);
 
   const [resolutions, setResolutions] = useState<Record<string, SyncResolutionChoice>>({});
   const [isApplying, setIsApplying] = useState(false);
@@ -198,6 +315,7 @@ export const SyncReviewModal: React.FC<SyncReviewModalProps> = ({
             const isLocalSelected = currentChoice === 'local';
             const isRemoteSelected = currentChoice === 'remote';
             const isConflict = item.source === 'conflict';
+            const diffFields = getDiffFieldLabels(item);
             return (
               <div
                 key={item.key}
@@ -222,6 +340,12 @@ export const SyncReviewModal: React.FC<SyncReviewModalProps> = ({
                   </span>
                 </div>
 
+                {diffFields.length > 0 && (
+                  <div className="font-mono text-[10px] text-(--ink-tertiary)">
+                    差异字段：{diffFields.join(' · ')}
+                  </div>
+                )}
+
                 <div className="space-y-1 font-mono text-[10px]">
                   <div
                     className={cn(
@@ -237,9 +361,10 @@ export const SyncReviewModal: React.FC<SyncReviewModalProps> = ({
                     </span>
                     <span className="truncate">
                       {formatSideSummary(
-                        item.collection,
+                        item,
                         item.localEntity as Record<string, unknown> | undefined,
-                        itemNameMap
+                        lookups,
+                        diffFields
                       )}
                     </span>
                   </div>
@@ -257,9 +382,10 @@ export const SyncReviewModal: React.FC<SyncReviewModalProps> = ({
                     </span>
                     <span className="truncate">
                       {formatSideSummary(
-                        item.collection,
+                        item,
                         item.remoteEntity as Record<string, unknown> | undefined,
-                        itemNameMap
+                        lookups,
+                        diffFields
                       )}
                     </span>
                   </div>

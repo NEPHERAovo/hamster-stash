@@ -60,19 +60,21 @@ function normalizeSimpleCollection<T extends { id?: string }>(
   return { items: nextItems, idMap, changed };
 }
 
+function compareCanonicalCategories(a: Category, b: Category): number {
+  const aSys = a.isSystem ? 0 : 1;
+  const bSys = b.isSystem ? 0 : 1;
+  if (aSys !== bSys) return aSys - bSys;
+  const aArch = a.isArchived ? 1 : 0;
+  const bArch = b.isArchived ? 1 : 0;
+  if (aArch !== bArch) return aArch - bArch;
+  const aOrder = a.sortOrder ?? Number.MAX_SAFE_INTEGER;
+  const bOrder = b.sortOrder ?? Number.MAX_SAFE_INTEGER;
+  if (aOrder !== bOrder) return aOrder - bOrder;
+  return a.id.localeCompare(b.id);
+}
+
 function pickCanonicalCategory(candidates: Category[]): Category {
-  return [...candidates].sort((a, b) => {
-    const aSys = a.isSystem ? 0 : 1;
-    const bSys = b.isSystem ? 0 : 1;
-    if (aSys !== bSys) return aSys - bSys;
-    const aArch = a.isArchived ? 1 : 0;
-    const bArch = b.isArchived ? 1 : 0;
-    if (aArch !== bArch) return aArch - bArch;
-    const aOrder = a.sortOrder ?? Number.MAX_SAFE_INTEGER;
-    const bOrder = b.sortOrder ?? Number.MAX_SAFE_INTEGER;
-    if (aOrder !== bOrder) return aOrder - bOrder;
-    return a.id.localeCompare(b.id);
-  })[0];
+  return [...candidates].sort(compareCanonicalCategories)[0];
 }
 
 function deduplicateCategories(
@@ -116,7 +118,9 @@ function resolveFallbackCategoryIdForType(
   sourceCategory: Category | undefined,
   activeCategories: Category[]
 ): string | undefined {
-  const sameType = activeCategories.filter((c) => c.type === txType);
+  const sameType = activeCategories
+    .filter((c) => c.type === txType)
+    .sort(compareCanonicalCategories);
   if (sameType.length === 0) return undefined;
 
   if (sourceCategory?.name) {

@@ -595,5 +595,150 @@ describe('WebDAV daily auto-sync & sharded sync', () => {
       expect(attUpload![2]).not.toContain('data:image/jpeg;base64,QUJD');
       expect(isEncryptedEnvelope(JSON.parse(attUpload![2]))).toBe(true);
     });
+
+    it('normalizes legacy un-normalized remote categories/categoryIds without false conflicts even when base is missing', async () => {
+      const catOtherExpense = {
+        id: 'cat_other',
+        name: '其他',
+        type: 'expense' as const,
+        icon: 'squares-four',
+        color: 'var(--cat-edu)',
+        sortOrder: 8,
+        isSystem: true,
+        isArchived: false,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      };
+      const catDupExpense = {
+        ...catOtherExpense,
+        id: 'cat_dup_other',
+        isSystem: false,
+        sortOrder: 99,
+      };
+      const catOtherIncome = {
+        ...catOtherExpense,
+        id: 'cat_other_in',
+        type: 'income' as const,
+      };
+      const legacyRemoteTx1: Transaction = {
+        id: 'tx_wrong_type_cat',
+        type: 'expense',
+        amount: 2500,
+        accountId: 'acct_1',
+        categoryId: 'cat_other_in',
+        date: '2026-11-20',
+        note: '杂项支出',
+        createdAt: '2026-11-20T08:00:00.000Z',
+        updatedAt: '2026-11-20T08:00:00.000Z',
+      };
+      const legacyRemoteTx2: Transaction = {
+        id: 'tx_dup_cat',
+        type: 'expense',
+        amount: 1500,
+        accountId: 'acct_1',
+        categoryId: 'cat_dup_other',
+        date: '2026-11-21',
+        note: '重复分类支出',
+        createdAt: '2026-11-21T08:00:00.000Z',
+        updatedAt: '2026-11-21T08:00:00.000Z',
+      };
+
+      const rawRemoteSnapshot: ExportData = {
+        version: '4.0.0',
+        exportedAt: '2026-11-21T09:00:00.000Z',
+        transactions: [legacyRemoteTx1, legacyRemoteTx2],
+        accounts: [sampleAcct],
+        categories: [catOtherExpense, catDupExpense, catOtherIncome],
+        settings: {},
+        plugins: { data: [], settings: {} },
+      };
+
+      const remoteMap = new Map<string, string>();
+      seedRemoteFromExport(remoteMap, rawRemoteSnapshot);
+      const { putSpy } = createRemoteWebDavMock(remoteMap);
+
+      await dataLifecycleService.restoreData(rawRemoteSnapshot);
+      const normalized = await dataLifecycleService.normalizeStoredIdsIfNeeded();
+      expect(normalized).toBe(true);
+
+      const prep = await syncSvc.prepareWebDavSync(validConfig);
+      expect(prep.status).toBe('synced');
+      expect(putSpy.mock.calls.map((c) => c[1])).toEqual([
+        SYNC_META_FILE,
+        'transactions/2026.json',
+        SYNC_MANIFEST_FILE,
+      ]);
+
+      putSpy.mockClear();
+      const followUp = await syncSvc.prepareWebDavSync(validConfig);
+      expect(followUp.status).toBe('up_to_date');
+      expect(putSpy).not.toHaveBeenCalled();
+    });
+
+    it('preserves valid v2 webdav_sync_base during normalization so local post-upgrade edits push cleanly', async () => {
+      const catOtherExpense = {
+        id: 'cat_other',
+        name: '其他',
+        type: 'expense' as const,
+        icon: 'squares-four',
+        color: 'var(--cat-edu)',
+        sortOrder: 8,
+        isSystem: true,
+        isArchived: false,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      };
+      const catOtherIncome = {
+        ...catOtherExpense,
+        id: 'cat_other_in',
+        type: 'income' as const,
+      };
+      const baseTx: Transaction = {
+        id: 'tx_edited_after_norm',
+        type: 'expense',
+        amount: 3200,
+        accountId: 'acct_1',
+        categoryId: 'cat_other_in',
+        date: '2026-11-22',
+        note: '原始备注',
+        createdAt: '2026-11-22T08:00:00.000Z',
+        updatedAt: '2026-11-22T08:00:00.000Z',
+      };
+      const baseSnapshot: ExportData = {
+        version: '4.0.0',
+        exportedAt: '2026-11-22T08:00:00.000Z',
+        transactions: [baseTx],
+        accounts: [sampleAcct],
+        categories: [catOtherExpense, catOtherIncome],
+        settings: {},
+        plugins: { data: [], settings: {} },
+      };
+      const baseSerialized = serializeExportDataToShards(baseSnapshot);
+
+      await dataLifecycleService.restoreData({
+        ...baseSnapshot,
+        settings: {
+          [SYNC_BASE_SETTING_ID]: {
+            id: SYNC_BASE_SETTING_ID,
+            version: SYNC_MANIFEST_VERSION,
+            shardHashes: baseSerialized.hashes,
+            snapshot: baseSnapshot,
+          },
+        },
+      });
+
+      const remoteMap = new Map<string, string>();
+      seedRemoteFromExport(remoteMap, baseSnapshot);
+      createRemoteWebDavMock(remoteMap);
+
+      await dataLifecycleService.normalizeStoredIdsIfNeeded();
+      await txRepo.update('tx_edited_after_norm', { note: '升级后修改的备注' });
+
+      const prep = await syncSvc.prepareWebDavSync(validConfig);
+      expect(prep.status).toBe('synced');
+      const uploaded2026 = JSON.parse(remoteMap.get('transactions/2026.json')!) as Transaction[];
+      expect(uploaded2026[0].categoryId).toBe('cat_other');
+      expect(uploaded2026[0].note).toBe('升级后修改的备注');
+    });
   });
 });

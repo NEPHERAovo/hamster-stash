@@ -160,6 +160,7 @@ export class SyncService {
     syncAttachments: boolean;
     preparedLocalHashes?: Record<string, string>;
     remoteShardHashes?: Record<string, string>;
+    forceUploadRemote?: boolean;
     encryptionEnabled?: boolean;
     encryptionPassphrase?: string;
     remoteEncryptionMeta?: SyncEncryptionMeta;
@@ -843,15 +844,21 @@ export class SyncService {
         return { status: 'up_to_date', uploadedAttachments, message: `同步完成：数据已是最新${attSuffix}` };
       }
 
-      const remoteData = await this.fetchRemoteExportData(
+      const rawRemoteData = await this.fetchRemoteExportData(
         config,
         parsedManifest,
         baseRecord,
         encCtx.decryptKey
       );
-      const plan = buildThreeWaySyncPlan(localData, remoteData, baseRecord?.snapshot ?? null);
+      const normalizedRemoteRes = normalizeDataIds(rawRemoteData);
+      const remoteData = normalizedRemoteRes.data;
+      const remoteNeedsNormalization = normalizedRemoteRes.changed;
+      const baseSnapshot = baseRecord?.snapshot
+        ? normalizeDataIds(sanitizeSyncPayload(baseRecord.snapshot)).data
+        : null;
+      const plan = buildThreeWaySyncPlan(localData, remoteData, baseSnapshot);
 
-      if (plan.isStrictlyEqual && !encCtx.modeChanged) {
+      if (plan.isStrictlyEqual && !encCtx.modeChanged && !remoteNeedsNormalization) {
         const uploadedAttachments = await this.finalizeSyncState({
           config,
           transactions: localData.transactions,
@@ -871,6 +878,7 @@ export class SyncService {
           syncAttachments: shouldBackupAttachments,
           preparedLocalHashes: localSerialized.hashes,
           remoteShardHashes: parsedManifest.files,
+          forceUploadRemote: remoteNeedsNormalization,
           encryptionEnabled,
           encryptionPassphrase,
           remoteEncryptionMeta: parsedManifest.encryption,
@@ -890,6 +898,7 @@ export class SyncService {
         syncAttachments: shouldBackupAttachments,
         preparedLocalHashes: localSerialized.hashes,
         remoteShardHashes: parsedManifest.files,
+        forceUploadRemote: remoteNeedsNormalization,
         encryptionEnabled,
         encryptionPassphrase,
         remoteEncryptionMeta: parsedManifest.encryption,
@@ -913,6 +922,7 @@ export class SyncService {
       syncAttachments?: boolean;
       preparedLocalHashes?: Record<string, string>;
       remoteShardHashes?: Record<string, string>;
+      forceUploadRemote?: boolean;
       encryptionEnabled?: boolean;
       encryptionPassphrase?: string;
       remoteEncryptionMeta?: SyncEncryptionMeta;
@@ -931,6 +941,7 @@ export class SyncService {
       syncAttachments?: boolean;
       preparedLocalHashes?: Record<string, string>;
       remoteShardHashes?: Record<string, string>;
+      forceUploadRemote?: boolean;
       encryptionEnabled?: boolean;
       encryptionPassphrase?: string;
       remoteEncryptionMeta?: SyncEncryptionMeta;
@@ -954,6 +965,8 @@ export class SyncService {
       options?.remoteShardHashes ?? this.pendingReviewPlan?.remoteShardHashes;
     const expectedLocalHashes =
       options?.preparedLocalHashes ?? this.pendingReviewPlan?.preparedLocalHashes;
+    const forceUploadRemote =
+      options?.forceUploadRemote ?? this.pendingReviewPlan?.forceUploadRemote ?? false;
 
     if (expectedLocalHashes) {
       const currentRawLocal = await this.dataLifecycleService.exportData({
@@ -981,7 +994,8 @@ export class SyncService {
     const cleanMerged = normalizedMerged.data;
     const mergedSerialized = serializeExportDataToShards(cleanMerged);
     const effectiveChangedLocal = mergeResult.changedLocal || normalizedMerged.changed;
-    const effectiveChangedRemote = mergeResult.changedRemote || normalizedMerged.changed;
+    const effectiveChangedRemote =
+      mergeResult.changedRemote || normalizedMerged.changed || forceUploadRemote;
 
     if (effectiveChangedRemote || encCtx.modeChanged) {
       await this.uploadChangedShards(
@@ -1029,8 +1043,8 @@ export class SyncService {
 
     return {
       success: true,
-      changedLocal: mergeResult.changedLocal,
-      changedRemote: mergeResult.changedRemote,
+      changedLocal: effectiveChangedLocal,
+      changedRemote: effectiveChangedRemote,
       message,
       stats: mergeResult.stats,
       uploadedAttachments,

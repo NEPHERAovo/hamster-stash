@@ -171,4 +171,66 @@ describe('SyncReviewModal', () => {
     expect(onEscapeClose).toHaveBeenCalledTimes(1);
     vi.useRealTimers();
   });
+
+  it('displays differing field labels and category type disambiguation for same-name categories', () => {
+    const local = baseExport();
+    local.categories.push(
+      {
+        id: 'cat_other',
+        name: '其他',
+        type: 'expense',
+        icon: 'squares-four',
+        color: 'var(--cat-edu)',
+        sortOrder: 8,
+        isSystem: true,
+        isArchived: false,
+        createdAt: '',
+        updatedAt: '',
+      },
+      {
+        id: 'cat_other_in',
+        name: '其他',
+        type: 'income',
+        icon: 'squares-four',
+        color: 'var(--ink-secondary)',
+        sortOrder: 8,
+        isSystem: true,
+        isArchived: false,
+        createdAt: '',
+        updatedAt: '',
+      }
+    );
+    local.transactions.push({
+      id: 'tx_cat_type_diff',
+      type: 'expense',
+      amount: 3500,
+      accountId: 'acct_1',
+      categoryId: 'cat_other',
+      date: '2026-11-26',
+      note: '超市采购',
+      createdAt: '2026-11-26T08:00:00.000Z',
+      updatedAt: '2026-11-26T08:00:00.000Z',
+    });
+
+    const remote = baseExport();
+    remote.categories.push(...local.categories);
+    remote.transactions.push({
+      ...local.transactions[0],
+      categoryId: 'cat_other_in',
+    });
+
+    const plan = buildThreeWaySyncPlan(local, remote, null);
+    render(
+      <SyncReviewModal
+        isOpen={true}
+        plan={plan}
+        onClose={vi.fn()}
+        onConfirm={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText('差异字段：分类')).toBeInTheDocument();
+    expect(screen.getByText(/其他\(支出\)/)).toBeInTheDocument();
+    expect(screen.getByText(/其他\(收入\)/)).toBeInTheDocument();
+  });
 });

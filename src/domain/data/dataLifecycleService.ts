@@ -250,7 +250,20 @@ export class DataLifecycleService {
         STORES.PLUGIN_DATA,
         (normalized.plugins?.data as StoredEntity[]) || []
       );
-      await tx.remove(STORES.SETTINGS, 'webdav_sync_base');
+      const existingBase = await tx.get<StoredEntity & Record<string, unknown>>(
+        STORES.SETTINGS,
+        'webdav_sync_base'
+      );
+      const hasValidV2Base =
+        Boolean(existingBase) &&
+        existingBase?.version === 2 &&
+        typeof existingBase?.shardHashes === 'object' &&
+        existingBase?.shardHashes !== null &&
+        typeof existingBase?.snapshot === 'object' &&
+        existingBase?.snapshot !== null;
+      if (existingBase && !hasValidV2Base) {
+        await tx.remove(STORES.SETTINGS, 'webdav_sync_base');
+      }
       return true;
     });
   }
