@@ -6,6 +6,7 @@ import { useAccountStore } from '../../stores/useAccountStore';
 import { usePreferenceStore } from '../../stores/usePreferenceStore';
 import { evaluateArithmetic } from '../../utils/math';
 import { yuanToCents, centsToYuan } from '../../domain/finance/balanceCalculator';
+import { isFutureTransactionDate } from '../../domain/finance/plannedTransaction';
 import { predictFrequentCategory } from '../../domain/category/categoryPredictor';
 import type { VoucherAttachment, Transaction } from '../../types/transaction';
 import { toast } from '../../stores/useToastStore';
@@ -476,6 +477,11 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
   if (!shouldRender) return null;
 
   const formattedDateStr = dateStr ? dateStr.slice(5) : '';
+  const isPlannedDate = isFutureTransactionDate(dateStr);
+  let submitLabel: string | undefined;
+  if (isPlannedDate) {
+    submitLabel = editingTransaction ? '保存计划' : '存为计划';
+  }
 
   const isAnyTrayOpen =
     isDateTimePickerOpen ||
@@ -606,6 +612,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
           }}
           formattedDateStr={formattedDateStr}
           timeStr={timeStr}
+          isPlannedDate={isPlannedDate}
           isReimbursementEnabled={isReimbursementEnabled}
           isReimbursable={isReimbursable}
           onToggleReimbursable={() => {
@@ -720,6 +727,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
           hasOperator={hasOperator}
           isEditing={Boolean(editingTransaction)}
           isSubmitting={isSubmitting}
+          confirmLabel={submitLabel}
         />
       </div>
 

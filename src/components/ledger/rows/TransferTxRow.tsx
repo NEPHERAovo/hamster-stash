@@ -39,7 +39,7 @@ export const TransferTxRow: React.FC<TransferTxRowProps> = ({
   return (
     <div
       onClick={onClick}
-      className={getBaseRowClass(isFresh, isLastInGroup)}
+      className={getBaseRowClass(isFresh, isLastInGroup, transaction.isPlanned ? 'opacity-80' : undefined)}
       data-is-last={isLastInGroup ? 'true' : undefined}
     >
       <div className="mr-3 shrink-0">
@@ -55,6 +55,11 @@ export const TransferTxRow: React.FC<TransferTxRowProps> = ({
           <span className="truncate text-[13px] leading-tight font-medium text-(--ink-primary)">
             {title}
           </span>
+          {transaction.isPlanned && (
+            <span className="real-stamp px-1 py-0.5 text-[9px] text-(--color-accent)">
+              待入账
+            </span>
+          )}
           <span className="real-stamp px-1 py-0.5 text-[9px] text-(--cat-transit)">
             划转
           </span>

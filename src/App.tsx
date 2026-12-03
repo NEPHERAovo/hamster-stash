@@ -51,6 +51,7 @@ import {
   getIncludedNetWorthAccountIds,
 } from './domain/finance/balanceCalculator';
 import { projectTransactionsForMonth } from './domain/finance/amortization';
+import { computeFutureCashflowOverview } from './domain/finance/plannedTransaction';
 import {
   computeCategoryDonutStats,
   filterTransactionsByPeriod,
@@ -352,6 +353,14 @@ export function App() {
     });
   }, [currentMonthTransactions, displayTransactions, includedAccountIds, currentMonth, isAmortizationEnabled]);
 
+  const cashflowOverview = useMemo(() => {
+    return computeFutureCashflowOverview({
+      accounts,
+      transactions: displayTransactions,
+      currentMonth,
+    });
+  }, [accounts, displayTransactions, currentMonth]);
+
   const liveCategoryDrilldown = useMemo<CategoryDrilldownData | null>(() => {
     if (!activeCategoryDrilldown) return null;
     if (!activeCategoryDrilldown.periodStart || !activeCategoryDrilldown.periodEnd) {
@@ -548,6 +557,12 @@ export function App() {
                   monthStr={currentMonth}
                   isBudgetEnabled={isBudgetEnabled}
                   monthlyBudgetCents={ledgerMonthlyBudgetCents}
+                  cashflowOverview={cashflowOverview}
+                  isCurrentOrFutureMonth={currentMonth >= todayMonth}
+                  onJumpToMonth={(targetMonth) => {
+                    setFreshTxId(null);
+                    setCurrentMonth(targetMonth);
+                  }}
                   onEditBudget={() => setIsLedgerBudgetOpen(true)}
                 />
               </div>
@@ -833,7 +848,7 @@ export function App() {
         targetMonth={currentMonth}
         monthlyBudgetCents={monthlyBudgetCents}
         monthlyBudgetOverrides={monthlyBudgetOverrides}
-        currentExpenseCents={displayMonthSummary.totalExpense}
+        currentExpenseCents={displayMonthSummary.totalExpense + (displayMonthSummary.plannedExpense ?? 0)}
         onSave={saveBudgetConfig}
       />
 

@@ -21,6 +21,7 @@ export interface TransactionMetaBarProps {
   onSelectAccount: (id: string) => void;
   formattedDateStr: string;
   timeStr: string;
+  isPlannedDate?: boolean;
   isReimbursementEnabled: boolean;
   isReimbursable: boolean;
   onToggleReimbursable: () => void;
@@ -68,6 +69,7 @@ export const TransactionMetaBar: React.FC<TransactionMetaBarProps> = ({
   onSelectAccount,
   formattedDateStr,
   timeStr,
+  isPlannedDate = false,
   isReimbursementEnabled,
   isReimbursable,
   onToggleReimbursable,
@@ -124,12 +126,15 @@ export const TransactionMetaBar: React.FC<TransactionMetaBarProps> = ({
           </PaperChip>
 
           <PaperChip
-            selected={isDateTimePickerOpen}
+            variant={isPlannedDate ? 'brass' : 'default'}
+            selected={isDateTimePickerOpen || isPlannedDate}
             rightIcon={<CaretDown className="size-3.5 shrink-0 opacity-70" weight="bold" />}
             className="shrink-0"
             onClick={onOpenDateTimePicker}
           >
-            <span className="shrink-0">{formattedDateStr} {timeStr}</span>
+            <span className="shrink-0">
+              {formattedDateStr} {timeStr}{isPlannedDate ? ' · 计划' : ''}
+            </span>
           </PaperChip>
 
           {txType === 'expense' && (

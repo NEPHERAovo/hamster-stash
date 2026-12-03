@@ -25,7 +25,8 @@ import {
   filterTransactionsByIncludedAccounts,
   getIncludedNetWorthAccountIds,
 } from '../../domain/finance/balanceCalculator';
-import { projectTransactionsForMonth } from '../../domain/finance/amortization';
+import { computeAmortizedMonthlyAmount, getAmortizeConfig, projectTransactionsForMonth } from '../../domain/finance/amortization';
+import { isPlannedTransaction } from '../../domain/finance/plannedTransaction';
 import { cn } from '../../utils/cn';
 import { TransactionGroup } from '../ledger/TransactionGroup';
 import { DonutChart } from './DonutChart';
@@ -201,6 +202,20 @@ export const StatsView: React.FC<StatsViewProps> = ({
     }
     return filterTransactionsByPeriod(scopedAllTransactions, periodInfo.start, periodInfo.end);
   }, [scopedAllTransactions, periodInfo, mode, isAmortizationEnabled]);
+
+  const monthPlannedExpenseCents = useMemo(() => {
+    if (mode !== 'month') return 0;
+    let total = 0;
+    for (const t of scopedAllTransactions) {
+      if (t.type !== 'expense' || !isPlannedTransaction(t)) continue;
+      if (isAmortizationEnabled && getAmortizeConfig(t)) {
+        total += computeAmortizedMonthlyAmount(t, periodInfo.key);
+      } else if (t.date.startsWith(periodInfo.key)) {
+        total += t.amount;
+      }
+    }
+    return total;
+  }, [mode, scopedAllTransactions, periodInfo.key, isAmortizationEnabled]);
 
   const balanceSummary = useMemo(() => {
     return computePeriodBalanceSummary(
@@ -561,18 +576,25 @@ export const StatsView: React.FC<StatsViewProps> = ({
             compositionDimension === 'expense' &&
             typeof effectiveMonthlyBudgetCents === 'number' &&
             effectiveMonthlyBudgetCents > 0 && (() => {
-              const remaining = effectiveMonthlyBudgetCents - balanceSummary.expense;
+              const committed = balanceSummary.expense + monthPlannedExpenseCents;
+              const remaining = effectiveMonthlyBudgetCents - committed;
               const isOver = remaining < 0;
+              const isPostedOver = balanceSummary.expense > effectiveMonthlyBudgetCents;
               const pct = Math.min(100, Math.round((balanceSummary.expense / effectiveMonthlyBudgetCents) * 100));
+              const plannedPct =
+                monthPlannedExpenseCents > 0
+                  ? Math.min(100 - pct, Math.round((monthPlannedExpenseCents / effectiveMonthlyBudgetCents) * 100))
+                  : 0;
               return (
                 <div className="space-y-1.5 rounded-(--radius-sm) border border-dashed border-(--rule-hairline) bg-(--paper-sunken)/45 px-2.5 py-2 font-mono text-[11px] tabular-nums">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-(--ink-tertiary)">
+                    <span className="truncate text-(--ink-tertiary)">
                       月预算 ¥{centsToYuan(effectiveMonthlyBudgetCents)} · 已用 {pct}%
+                      {monthPlannedExpenseCents > 0 ? ` · 待入账 ¥${centsToYuan(monthPlannedExpenseCents)}` : ''}
                     </span>
                     <span
                       className={cn(
-                        'font-semibold',
+                        'shrink-0 font-semibold',
                         isOver ? 'text-(--color-expense)' : 'text-(--ink-primary)'
                       )}
                     >
@@ -581,14 +603,26 @@ export const StatsView: React.FC<StatsViewProps> = ({
                         : `剩余 ¥${centsToYuan(remaining)}`}
                     </span>
                   </div>
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-(--paper-sunken)">
+                  <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-(--paper-sunken)">
                     <div
                       className={cn(
-                        'h-full rounded-full transition-all duration-300',
-                        isOver ? 'bg-(--color-expense)' : 'bg-(--color-accent)'
+                        'h-full transition-all duration-300',
+                        plannedPct > 0 ? 'rounded-l-full' : 'rounded-full',
+                        isPostedOver || (isOver && plannedPct === 0)
+                          ? 'bg-(--color-expense)'
+                          : 'bg-(--color-accent)'
                       )}
                       style={{ width: `${pct}%` }}
                     />
+                    {plannedPct > 0 && (
+                      <div
+                        className={cn(
+                          'h-full rounded-r-full transition-all duration-300',
+                          isOver ? 'bg-(--color-expense)/45' : 'bg-(--color-accent)/35'
+                        )}
+                        style={{ width: `${plannedPct}%` }}
+                      />
+                    )}
                   </div>
                 </div>
               );

@@ -750,5 +750,31 @@ describe('AddTransactionModal - Amortization (分期支出)', () => {
       expect(archivedBtn).toBeInTheDocument();
       expect(archivedBtn.className).toContain('font-semibold');
     });
+
+    it('labels future-dated transactions as planned in the modal without extra toggles', () => {
+      const futureDate = addDaysToToday(7);
+      const futureTx: Transaction = {
+        id: 'tx_future_edit',
+        type: 'expense',
+        amount: 320000,
+        accountId: 'acct_1',
+        categoryId: 'cat_rent',
+        date: futureDate,
+        isPlanned: true,
+        createdAt: `${futureDate}T09:00:00.000Z`,
+        updatedAt: `${futureDate}T09:00:00.000Z`,
+      };
+
+      render(
+        <AddTransactionModal
+          isOpen={true}
+          onClose={vi.fn()}
+          editingTransaction={futureTx}
+        />
+      );
+
+      expect(screen.getByText(/· 计划/)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: '保存计划' })).toBeInTheDocument();
+    });
   });
 });

@@ -261,4 +261,30 @@ describe('TransactionItem Polymorphic Rows', () => {
 
     expect(screen.getByText('抵扣·全额')).toBeInTheDocument();
   });
+
+  it('renders 待入账 stamp for planned transactions', () => {
+    const plannedTx: Transaction = {
+      id: 'tx_planned_row',
+      type: 'expense',
+      amount: 320000,
+      categoryId: 'cat_food',
+      accountId: 'acct_1',
+      date: '2027-01-05',
+      note: '下月房租',
+      isPlanned: true,
+      createdAt: '2027-01-05T09:00:00Z',
+      updatedAt: '2027-01-05T09:00:00Z',
+    };
+
+    render(
+      <TransactionItem
+        transaction={plannedTx}
+        category={mockCategory}
+        account={mockAccountFrom}
+      />
+    );
+
+    expect(screen.getByText('待入账')).toBeInTheDocument();
+    expect(screen.getByText('下月房租')).toBeInTheDocument();
+  });
 });

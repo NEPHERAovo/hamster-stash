@@ -84,4 +84,86 @@ describe('BalanceSummaryCard component', () => {
     fireEvent.click(screen.getByRole('button', { name: '调整预算' }));
     expect(onEditBudget).toHaveBeenCalledTimes(2);
   });
+
+  it('hides cashflow cushion when no planned transactions exist and reveals 4-quadrant summaries when planned items are present', () => {
+    const onJumpToMonth = vi.fn();
+    const baseSummary: MonthSummary = {
+      totalIncome: 500000,
+      totalExpense: 100000,
+      netBalance: 400000,
+      retentionRate: 80,
+      plannedExpense: 0,
+    };
+
+    const { rerender } = render(
+      <BalanceSummaryCard
+        summary={baseSummary}
+        isBudgetEnabled={false}
+        cashflowOverview={{
+          hasPlannedTransactions: false,
+          thisMonthPlannedExpense: 0,
+          thisMonthPlannedIncome: 0,
+          nextMonthKey: '2027-01',
+          nextMonthPlannedExpense: 0,
+          nextMonthPlannedIncome: 0,
+          rolling30dPlannedExpense: 0,
+          liquidSavingsBalance: 1000000,
+          creditDebt: 150000,
+          safeToSpendCents: 850000,
+        }}
+      />
+    );
+
+    expect(screen.queryByText(/安全垫/)).toBeNull();
+    expect(screen.queryByText(/待入账/)).toBeNull();
+
+    rerender(
+      <BalanceSummaryCard
+        summary={{ ...baseSummary, plannedExpense: 12000 }}
+        isBudgetEnabled={false}
+        cashflowOverview={{
+          hasPlannedTransactions: true,
+          thisMonthPlannedExpense: 12000,
+          thisMonthPlannedIncome: 0,
+          nextMonthKey: '2027-01',
+          nextMonthPlannedExpense: 320000,
+          nextMonthPlannedIncome: 0,
+          rolling30dPlannedExpense: 332000,
+          liquidSavingsBalance: 1000000,
+          creditDebt: 150000,
+          safeToSpendCents: 518000,
+        }}
+        onJumpToMonth={onJumpToMonth}
+      />
+    );
+
+    expect(screen.getByText('本月待入账')).toBeInTheDocument();
+    expect(screen.getByText('¥120.00')).toBeInTheDocument();
+    expect(screen.getByText('安全垫 ¥5180.00')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /下月计划 ¥3200\.00/ }));
+    expect(onJumpToMonth).toHaveBeenCalledWith('2027-01');
+
+    rerender(
+      <BalanceSummaryCard
+        summary={{ ...baseSummary, plannedExpense: 12000 }}
+        isBudgetEnabled={true}
+        monthlyBudgetCents={200000}
+        cashflowOverview={{
+          hasPlannedTransactions: true,
+          thisMonthPlannedExpense: 12000,
+          thisMonthPlannedIncome: 0,
+          nextMonthKey: '2027-01',
+          nextMonthPlannedExpense: 320000,
+          nextMonthPlannedIncome: 0,
+          rolling30dPlannedExpense: 332000,
+          liquidSavingsBalance: 1000000,
+          creditDebt: 150000,
+          safeToSpendCents: 518000,
+        }}
+      />
+    );
+
+    expect(screen.getByText(/月预算 ¥2000\.00 · 待入账 ¥120\.00/)).toBeInTheDocument();
+    expect(screen.getByText('剩余 ¥880.00')).toBeInTheDocument();
+  });
 });

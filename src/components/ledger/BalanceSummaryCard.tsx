@@ -2,6 +2,7 @@ import React from 'react';
 import { PencilSimpleIcon as Pencil } from '@phosphor-icons/react';
 import { centsToYuan } from '../../domain/finance/balanceCalculator';
 import type { MonthSummary } from '../../domain/finance/balanceCalculator';
+import type { FutureCashflowOverview } from '../../domain/finance/plannedTransaction';
 import { cn } from '../../utils/cn';
 import { PaperSummaryCard } from '../ui/PaperSummaryCard';
 import { PaperButton } from '../ui/PaperButton';
@@ -12,6 +13,9 @@ export interface BalanceSummaryCardProps {
   monthStr?: string;
   isBudgetEnabled?: boolean;
   monthlyBudgetCents?: number | null;
+  cashflowOverview?: FutureCashflowOverview | null;
+  isCurrentOrFutureMonth?: boolean;
+  onJumpToMonth?: (month: string) => void;
   onEditBudget?: () => void;
   className?: string;
 }
@@ -20,16 +24,28 @@ export const BalanceSummaryCard: React.FC<BalanceSummaryCardProps> = ({
   summary,
   isBudgetEnabled = false,
   monthlyBudgetCents,
+  cashflowOverview,
+  isCurrentOrFutureMonth = true,
+  onJumpToMonth,
   onEditBudget,
   className,
 }) => {
   const isSurplus = summary.netBalance >= 0;
+  const plannedExpense = summary.plannedExpense ?? 0;
   const hasBudget = typeof monthlyBudgetCents === 'number' && monthlyBudgetCents > 0;
-  const budgetRemaining = hasBudget ? monthlyBudgetCents - summary.totalExpense : 0;
+  const committedExpense = summary.totalExpense + plannedExpense;
+  const budgetRemaining = hasBudget ? monthlyBudgetCents - committedExpense : 0;
   const isOverBudget = hasBudget && budgetRemaining < 0;
+  const isPostedOverBudget = hasBudget && summary.totalExpense > monthlyBudgetCents;
   const budgetPercent = hasBudget
     ? Math.min(100, Math.round((summary.totalExpense / monthlyBudgetCents) * 100))
     : 0;
+  const plannedBudgetPercent =
+    hasBudget && plannedExpense > 0
+      ? Math.min(100 - budgetPercent, Math.round((plannedExpense / monthlyBudgetCents) * 100))
+      : 0;
+  const showCashflowFooter =
+    Boolean(cashflowOverview?.hasPlannedTransactions) && isCurrentOrFutureMonth;
 
   return (
     <PaperSummaryCard
@@ -83,8 +99,9 @@ export const BalanceSummaryCard: React.FC<BalanceSummaryCardProps> = ({
         <div className="mt-2.5 space-y-1.5 border-t border-dashed border-(--rule-hairline)/70 pt-2 font-mono text-[11px] tabular-nums">
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-1">
-              <span className="text-(--ink-tertiary)">
+              <span className="truncate text-(--ink-tertiary)">
                 月预算 ¥{centsToYuan(monthlyBudgetCents)}
+                {plannedExpense > 0 ? ` · 待入账 ¥${centsToYuan(plannedExpense)}` : ''}
               </span>
               {onEditBudget && (
                 <PaperIconButton
@@ -94,7 +111,7 @@ export const BalanceSummaryCard: React.FC<BalanceSummaryCardProps> = ({
                   onClick={onEditBudget}
                   title="调整预算"
                   aria-label="调整预算"
-                  className="size-5 text-(--ink-tertiary) hover:text-(--ink-primary)"
+                  className="size-5 shrink-0 text-(--ink-tertiary) hover:text-(--ink-primary)"
                 />
               )}
             </div>
@@ -109,24 +126,84 @@ export const BalanceSummaryCard: React.FC<BalanceSummaryCardProps> = ({
                 : `剩余 ¥${centsToYuan(budgetRemaining)}`}
             </span>
           </div>
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-(--paper-sunken)">
+          <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-(--paper-sunken)">
             <div
               className={cn(
-                'h-full rounded-full transition-all duration-300',
-                isOverBudget ? 'bg-(--color-expense)' : 'bg-(--color-accent)'
+                'h-full transition-all duration-300',
+                plannedBudgetPercent > 0 ? 'rounded-l-full' : 'rounded-full',
+                isPostedOverBudget || (isOverBudget && plannedBudgetPercent === 0)
+                  ? 'bg-(--color-expense)'
+                  : 'bg-(--color-accent)'
               )}
               style={{ width: `${budgetPercent}%` }}
             />
+            {plannedBudgetPercent > 0 && (
+              <div
+                className={cn(
+                  'h-full rounded-r-full transition-all duration-300',
+                  isOverBudget ? 'bg-(--color-expense)/45' : 'bg-(--color-accent)/35'
+                )}
+                style={{ width: `${plannedBudgetPercent}%` }}
+              />
+            )}
           </div>
         </div>
       )}
 
       {!hasBudget && isBudgetEnabled && onEditBudget && (
         <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-dashed border-(--rule-hairline)/70 pt-2 font-mono text-[11px]">
-          <span className="text-(--ink-tertiary)">月预算 · 未设置</span>
+          <span className="text-(--ink-tertiary)">
+            {plannedExpense > 0 ? `月预算 · 未设置（本月待入账 ¥${centsToYuan(plannedExpense)}）` : '月预算 · 未设置'}
+          </span>
           <PaperButton variant="ghost" size="xs" onClick={onEditBudget}>
             设置
           </PaperButton>
+        </div>
+      )}
+
+      {!hasBudget && !isBudgetEnabled && plannedExpense > 0 && (
+        <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-dashed border-(--rule-hairline)/70 pt-2 font-mono text-[11px] tabular-nums">
+          <span className="text-(--ink-tertiary)">本月待入账</span>
+          <span className="font-semibold text-(--color-accent)">
+            ¥{centsToYuan(plannedExpense)}
+          </span>
+        </div>
+      )}
+
+      {showCashflowFooter && cashflowOverview && (
+        <div className="mt-2 flex items-center justify-between gap-2 border-t border-dashed border-(--rule-hairline)/70 pt-2 font-mono text-[11px] tabular-nums">
+          <div className="min-w-0 truncate">
+            {cashflowOverview.nextMonthPlannedExpense > 0 && onJumpToMonth && (
+              <PaperButton
+                type="button"
+                variant="ghost"
+                size="xs"
+                onClick={() => onJumpToMonth(cashflowOverview.nextMonthKey)}
+                className="h-auto p-0 font-mono text-[11px] font-normal text-(--ink-tertiary) hover:bg-transparent hover:text-(--ink-primary)"
+              >
+                下月计划 ¥{centsToYuan(cashflowOverview.nextMonthPlannedExpense)} ›
+              </PaperButton>
+            )}
+            {cashflowOverview.nextMonthPlannedExpense > 0 && !onJumpToMonth && (
+              <span className="truncate text-(--ink-tertiary)">
+                下月计划 ¥{centsToYuan(cashflowOverview.nextMonthPlannedExpense)}
+              </span>
+            )}
+            {cashflowOverview.nextMonthPlannedExpense === 0 &&
+              cashflowOverview.rolling30dPlannedExpense > 0 && (
+                <span className="truncate text-(--ink-tertiary)">
+                  30天待付 ¥{centsToYuan(cashflowOverview.rolling30dPlannedExpense)}
+                </span>
+              )}
+          </div>
+          <span
+            className={cn(
+              'shrink-0 font-semibold',
+              cashflowOverview.safeToSpendCents < 0 ? 'text-(--color-expense)' : 'text-(--ink-primary)'
+            )}
+          >
+            安全垫 ¥{centsToYuan(cashflowOverview.safeToSpendCents)}
+          </span>
         </div>
       )}
     </PaperSummaryCard>
