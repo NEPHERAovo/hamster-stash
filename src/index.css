@@ -347,6 +347,7 @@ body {
   border-color: var(--color-expense, #BD5840);
 }
 .real-stamp.stamp-voucher { color: var(--brass-metal); border-color: var(--brass-metal); }
+.real-stamp.stamp-muted { color: var(--ink-tertiary); border-color: var(--ink-tertiary); }
 
 /* 票据撕纸毛边微锯齿 (Deckle Edge & Torn Paper) */
 .paper-deckle,

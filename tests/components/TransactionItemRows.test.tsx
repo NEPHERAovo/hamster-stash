@@ -285,6 +285,7 @@ describe('TransactionItem Polymorphic Rows', () => {
     );
 
     expect(screen.getByText('待入账')).toBeInTheDocument();
+    expect(screen.getByText('待入账').className).toContain('stamp-muted');
     expect(screen.getByText('下月房租')).toBeInTheDocument();
   });
 });

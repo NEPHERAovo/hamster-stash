@@ -91,7 +91,7 @@ export const StandardTxRow: React.FC<StandardTxRowProps> = ({
             {title}
           </span>
           {transaction.isPlanned && (
-            <span className="real-stamp px-1 py-0.5 text-[9px] text-(--ink-tertiary)">
+            <span className="real-stamp stamp-muted px-1 py-0.5 text-[9px]">
               待入账
             </span>
           )}
