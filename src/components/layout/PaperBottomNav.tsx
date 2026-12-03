@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { BookBookmarkIcon as NotebookText, ChartBarIcon as BarChart3, WalletIcon as Wallet, type Icon as LucideIcon } from '@phosphor-icons/react';
+import { BookBookmarkIcon as NotebookText, ChartBarIcon as BarChart3, WalletIcon as Wallet, type Icon as PhosphorIcon } from '@phosphor-icons/react';
 import { usePluginUIStore } from '../../core/plugin/SlotStore';
 import { getCategoryIcon } from '../../utils/categoryIcons';
 import { FloatingActionButton } from '../ui/FloatingActionButton';
@@ -40,15 +40,15 @@ export const PaperBottomNav: React.FC<PaperBottomNavProps> = ({
 
   const allTabs = useMemo(() => {
     const builtinTabs = [
-      { id: 'ledger', label: '账本', icon: NotebookText as LucideIcon, order: 10 },
-      { id: 'stats', label: '统计', icon: BarChart3 as LucideIcon, order: 20 },
-      { id: 'assets', label: '资产', icon: Wallet as LucideIcon, order: 40 },
+      { id: 'ledger', label: '账本', icon: NotebookText as PhosphorIcon, order: 10 },
+      { id: 'stats', label: '统计', icon: BarChart3 as PhosphorIcon, order: 20 },
+      { id: 'assets', label: '资产', icon: Wallet as PhosphorIcon, order: 40 },
     ];
 
     const mappedPluginTabs = pluginTabs.map((pt) => ({
       id: pt.id,
       label: pt.label,
-      icon: (typeof pt.icon === 'string' ? getCategoryIcon(pt.icon) : pt.icon) as React.ComponentType<{ size?: number; strokeWidth?: number; className?: string }>,
+      icon: (typeof pt.icon === 'string' ? getCategoryIcon(pt.icon) : pt.icon) as React.ComponentType<{ size?: number; className?: string }>,
       order: pt.order ?? 30,
     }));
 
@@ -111,7 +111,6 @@ export const PaperBottomNav: React.FC<PaperBottomNavProps> = ({
                     />
                     <Icon
                       size={17}
-                      strokeWidth={isActive ? 2.1 : 1.75}
                       className="shrink-0"
                     />
                     <span className="truncate px-0.5 font-sans text-[10px] leading-none font-semibold">

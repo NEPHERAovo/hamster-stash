@@ -79,7 +79,6 @@ export const IconBadge: React.FC<IconBadgeProps> = ({
     >
       <IconComponent
         size={SIZE_ICON[size]}
-        strokeWidth={1.85}
         className={cn('shrink-0', iconClassName)}
       />
     </div>

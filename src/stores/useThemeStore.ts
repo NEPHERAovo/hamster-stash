@@ -390,26 +390,18 @@ export const useThemeStore = create<ThemeState>((set, get) => {
           record.uiStyle === 'paper' || record.uiStyle === 'modern'
             ? record.uiStyle
             : state.uiStyle;
-        let nextLight = state.lightThemeId;
-        if (record.lightThemeId && isLightTheme(record.lightThemeId)) {
-          nextLight = record.lightThemeId;
-        } else if (record.themeId && isLightTheme(record.themeId)) {
-          nextLight = record.themeId;
-        }
-
-        let nextDark = state.darkThemeId;
-        if (record.darkThemeId && isDarkTheme(record.darkThemeId)) {
-          nextDark = record.darkThemeId;
-        } else if (record.themeId && isDarkTheme(record.themeId)) {
-          nextDark = record.themeId;
-        }
-
-        let nextMode = state.colorMode;
-        if (record.colorMode === 'light' || record.colorMode === 'dark' || record.colorMode === 'auto') {
-          nextMode = record.colorMode;
-        } else if (record.themeId && isDarkTheme(record.themeId)) {
-          nextMode = 'dark';
-        }
+        const nextLight =
+          record.lightThemeId && isLightTheme(record.lightThemeId)
+            ? record.lightThemeId
+            : state.lightThemeId;
+        const nextDark =
+          record.darkThemeId && isDarkTheme(record.darkThemeId)
+            ? record.darkThemeId
+            : state.darkThemeId;
+        const nextMode =
+          record.colorMode === 'light' || record.colorMode === 'dark' || record.colorMode === 'auto'
+            ? record.colorMode
+            : state.colorMode;
 
         const resolved = resolveEffective(nextMode, nextLight, nextDark);
         if (
