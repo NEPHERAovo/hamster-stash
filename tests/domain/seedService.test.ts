@@ -6,6 +6,8 @@ import { AccountRepository } from '../../src/core/repositories/AccountRepository
 import { CategoryRepository } from '../../src/core/repositories/CategoryRepository';
 import { TransactionRepository } from '../../src/core/repositories/TransactionRepository';
 import { DEFAULT_ACCOUNTS, DEFAULT_CATEGORIES } from '../../src/core/db/defaultData';
+import { computeFutureCashflowOverview } from '../../src/domain/finance/plannedTransaction';
+import { currentYearMonth } from '../../src/utils/date';
 
 describe('SeedService & CoreContext bootstrap', () => {
   beforeEach(() => {
@@ -64,5 +66,17 @@ describe('SeedService & CoreContext bootstrap', () => {
     const accts = await acctRepo.findAll();
     expect(txs.length).toBeGreaterThan(10);
     expect(accts.length).toBeGreaterThanOrEqual(4);
+
+    const planned = txs.filter((t) => t.isPlanned);
+    expect(planned.length).toBeGreaterThanOrEqual(3);
+
+    const cashflow = computeFutureCashflowOverview({
+      accounts: accts,
+      transactions: txs,
+      currentMonth: currentYearMonth(),
+    });
+    expect(cashflow.hasPlannedTransactions).toBe(true);
+    expect(cashflow.nextMonthPlannedExpense).toBeGreaterThanOrEqual(406000);
+    expect(cashflow.creditDebt).toBe(150000);
   });
 });

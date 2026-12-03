@@ -85,5 +85,10 @@ describe('Sandbox Mode and Database Isolation', () => {
 
     const initialBalances = sampleTransactions.filter((t) => t.note === '初始余额');
     expect(initialBalances.length).toBeGreaterThanOrEqual(2);
+
+    const planned = sampleTransactions.filter((t) => t.isPlanned);
+    expect(planned.length).toBeGreaterThanOrEqual(3);
+    expect(planned.some((t) => t.id === 'tx_demo_future_rent')).toBe(true);
+    expect(planned.some((t) => t.id === 'tx_demo_future_salary')).toBe(true);
   });
 });

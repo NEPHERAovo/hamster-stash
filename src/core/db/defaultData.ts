@@ -1,6 +1,7 @@
 import type { Account } from '../../types/account';
 import type { Category } from '../../types/category';
 import type { Transaction } from '../../types/transaction';
+import { addDaysToToday, currentYearMonth, dayjs, stepYearMonth, todayDate } from '../../utils/date';
 
 export const DEFAULT_CATEGORIES: Omit<Category, 'createdAt' | 'updatedAt'>[] = [
   { id: 'cat_food', name: '餐饮', type: 'expense', icon: 'utensils', color: 'var(--cat-food)', colorClass: 'cat-food', sortOrder: 1, isSystem: true, isArchived: false },
@@ -57,11 +58,12 @@ export function getSandboxSeedData(now: string = new Date().toISOString()): {
   sampleAccounts: Account[];
   sampleTransactions: Transaction[];
 } {
-  const getShiftedDate = (daysAgo: number) => {
-    const d = new Date();
-    d.setDate(d.getDate() - daysAgo);
-    return d.toISOString().split('T')[0];
-  };
+  const getShiftedDate = (daysAgo: number) => addDaysToToday(-daysAgo);
+  const today = todayDate();
+  const currentMonth = currentYearMonth();
+  const monthEnd = dayjs().endOf('month').format('YYYY-MM-DD');
+  const nextMonth = stepYearMonth(currentMonth, 1);
+  const plannedThisMonthDate = addDaysToToday(3) <= monthEnd ? addDaysToToday(3) : monthEnd;
 
   const sampleAccounts: Account[] = [
     { id: 'acct_cash', name: '日常活钱', type: 'savings', balance: 125000, currency: 'CNY', icon: 'wallet', sortOrder: 1, createdAt: now, updatedAt: now },
@@ -96,6 +98,58 @@ export function getSandboxSeedData(now: string = new Date().toISOString()): {
     { id: 'tx_demo_loan_repay', type: 'loan', loanDirection: 'lend', loanRole: 'repayment', amount: 50000, accountId: 'acct_bank', loanParty: '小张', relatedLoanId: 'tx_demo_loan', categoryId: 'cat_other_in', date: getShiftedDate(5), note: '小张偿还借款', createdAt: `${getShiftedDate(5)}T16:00:00.000Z`, updatedAt: `${getShiftedDate(5)}T16:00:00.000Z` },
     { id: 'tx_demo_init_bank', type: 'reconcile', amount: 2000000, reconcileDiff: 2000000, accountId: 'acct_bank', categoryId: 'cat_reconcile', date: getShiftedDate(90), note: '初始余额', createdAt: `${getShiftedDate(90)}T09:00:00.000Z`, updatedAt: `${getShiftedDate(90)}T09:00:00.000Z` },
     { id: 'tx_demo_init_cash', type: 'reconcile', amount: 125000, reconcileDiff: 125000, accountId: 'acct_cash', categoryId: 'cat_reconcile', date: getShiftedDate(90), note: '初始余额', createdAt: `${getShiftedDate(90)}T09:00:00.000Z`, updatedAt: `${getShiftedDate(90)}T09:00:00.000Z` },
+    ...(today < monthEnd
+      ? [
+          {
+            id: 'tx_demo_future_comm',
+            type: 'expense' as const,
+            amount: 12800,
+            accountId: 'acct_wx',
+            categoryId: 'cat_comm',
+            date: plannedThisMonthDate,
+            note: '手机套餐自动扣费',
+            isPlanned: true,
+            createdAt: `${plannedThisMonthDate}T09:00:00.000Z`,
+            updatedAt: `${plannedThisMonthDate}T09:00:00.000Z`,
+          },
+        ]
+      : []),
+    {
+      id: 'tx_demo_future_rent',
+      type: 'expense',
+      amount: 320000,
+      accountId: 'acct_bank',
+      categoryId: 'cat_home',
+      date: `${nextMonth}-05`,
+      note: '下月房屋月租与物业费',
+      isPlanned: true,
+      createdAt: `${nextMonth}-05T09:00:00.000Z`,
+      updatedAt: `${nextMonth}-05T09:00:00.000Z`,
+    },
+    {
+      id: 'tx_demo_future_salary',
+      type: 'income',
+      amount: 1680000,
+      accountId: 'acct_bank',
+      categoryId: 'cat_salary',
+      date: `${nextMonth}-10`,
+      note: '下月预计薪酬入账',
+      isPlanned: true,
+      createdAt: `${nextMonth}-10T10:00:00.000Z`,
+      updatedAt: `${nextMonth}-10T10:00:00.000Z`,
+    },
+    {
+      id: 'tx_demo_future_health',
+      type: 'expense',
+      amount: 86000,
+      accountId: 'acct_bank',
+      categoryId: 'cat_health',
+      date: `${nextMonth}-12`,
+      note: '年度体检预约尾款',
+      isPlanned: true,
+      createdAt: `${nextMonth}-12T10:00:00.000Z`,
+      updatedAt: `${nextMonth}-12T10:00:00.000Z`,
+    },
   ];
 
   return { sampleAccounts, sampleTransactions };
