@@ -618,7 +618,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
                       <div
                         className={cn(
                           'h-full rounded-r-full transition-all duration-300',
-                          isOver ? 'bg-(--color-expense)/45' : 'bg-(--color-accent)/35'
+                          isOver ? 'bg-(--color-expense)/45' : 'bg-(--ink-faint)/50'
                         )}
                         style={{ width: `${plannedPct}%` }}
                       />

@@ -77,7 +77,7 @@ export const LoanTxRow: React.FC<LoanTxRowProps> = ({
             {title}
           </span>
           {transaction.isPlanned && (
-            <span className="real-stamp px-1 py-0.5 text-[9px] text-(--color-accent)">
+            <span className="real-stamp px-1 py-0.5 text-[9px] text-(--ink-tertiary)">
               待入账
             </span>
           )}

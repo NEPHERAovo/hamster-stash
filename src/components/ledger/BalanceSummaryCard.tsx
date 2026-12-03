@@ -44,8 +44,10 @@ export const BalanceSummaryCard: React.FC<BalanceSummaryCardProps> = ({
     hasBudget && plannedExpense > 0
       ? Math.min(100 - budgetPercent, Math.round((plannedExpense / monthlyBudgetCents) * 100))
       : 0;
-  const showCashflowFooter =
-    Boolean(cashflowOverview?.hasPlannedTransactions) && isCurrentOrFutureMonth;
+  const showNextMonthPlanned =
+    Boolean(cashflowOverview?.hasPlannedTransactions) &&
+    isCurrentOrFutureMonth &&
+    (cashflowOverview?.nextMonthPlannedExpense ?? 0) > 0;
 
   return (
     <PaperSummaryCard
@@ -141,7 +143,7 @@ export const BalanceSummaryCard: React.FC<BalanceSummaryCardProps> = ({
               <div
                 className={cn(
                   'h-full rounded-r-full transition-all duration-300',
-                  isOverBudget ? 'bg-(--color-expense)/45' : 'bg-(--color-accent)/35'
+                  isOverBudget ? 'bg-(--color-expense)/45' : 'bg-(--ink-faint)/50'
                 )}
                 style={{ width: `${plannedBudgetPercent}%` }}
               />
@@ -164,46 +166,30 @@ export const BalanceSummaryCard: React.FC<BalanceSummaryCardProps> = ({
       {!hasBudget && !isBudgetEnabled && plannedExpense > 0 && (
         <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-dashed border-(--rule-hairline)/70 pt-2 font-mono text-[11px] tabular-nums">
           <span className="text-(--ink-tertiary)">本月待入账</span>
-          <span className="font-semibold text-(--color-accent)">
+          <span className="font-semibold text-(--ink-secondary)">
             ¥{centsToYuan(plannedExpense)}
           </span>
         </div>
       )}
 
-      {showCashflowFooter && cashflowOverview && (
+      {showNextMonthPlanned && cashflowOverview && (
         <div className="mt-2 flex items-center justify-between gap-2 border-t border-dashed border-(--rule-hairline)/70 pt-2 font-mono text-[11px] tabular-nums">
-          <div className="min-w-0 truncate">
-            {cashflowOverview.nextMonthPlannedExpense > 0 && onJumpToMonth && (
-              <PaperButton
-                type="button"
-                variant="ghost"
-                size="xs"
-                onClick={() => onJumpToMonth(cashflowOverview.nextMonthKey)}
-                className="h-auto p-0 font-mono text-[11px] font-normal text-(--ink-tertiary) hover:bg-transparent hover:text-(--ink-primary)"
-              >
-                下月计划 ¥{centsToYuan(cashflowOverview.nextMonthPlannedExpense)} ›
-              </PaperButton>
-            )}
-            {cashflowOverview.nextMonthPlannedExpense > 0 && !onJumpToMonth && (
-              <span className="truncate text-(--ink-tertiary)">
-                下月计划 ¥{centsToYuan(cashflowOverview.nextMonthPlannedExpense)}
-              </span>
-            )}
-            {cashflowOverview.nextMonthPlannedExpense === 0 &&
-              cashflowOverview.rolling30dPlannedExpense > 0 && (
-                <span className="truncate text-(--ink-tertiary)">
-                  30天待付 ¥{centsToYuan(cashflowOverview.rolling30dPlannedExpense)}
-                </span>
-              )}
-          </div>
-          <span
-            className={cn(
-              'shrink-0 font-semibold',
-              cashflowOverview.safeToSpendCents < 0 ? 'text-(--color-expense)' : 'text-(--ink-primary)'
-            )}
-          >
-            安全垫 ¥{centsToYuan(cashflowOverview.safeToSpendCents)}
-          </span>
+          <span className="text-(--ink-tertiary)">下月待入账</span>
+          {onJumpToMonth ? (
+            <PaperButton
+              type="button"
+              variant="ghost"
+              size="xs"
+              onClick={() => onJumpToMonth(cashflowOverview.nextMonthKey)}
+              className="h-auto p-0 font-mono text-[11px] font-semibold text-(--ink-secondary) hover:bg-transparent hover:text-(--ink-primary)"
+            >
+              ¥{centsToYuan(cashflowOverview.nextMonthPlannedExpense)} ›
+            </PaperButton>
+          ) : (
+            <span className="font-semibold text-(--ink-secondary)">
+              ¥{centsToYuan(cashflowOverview.nextMonthPlannedExpense)}
+            </span>
+          )}
         </div>
       )}
     </PaperSummaryCard>

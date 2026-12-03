@@ -478,10 +478,6 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
 
   const formattedDateStr = dateStr ? dateStr.slice(5) : '';
   const isPlannedDate = isFutureTransactionDate(dateStr);
-  let submitLabel: string | undefined;
-  if (isPlannedDate) {
-    submitLabel = editingTransaction ? '保存计划' : '存为计划';
-  }
 
   const isAnyTrayOpen =
     isDateTimePickerOpen ||
@@ -727,7 +723,6 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
           hasOperator={hasOperator}
           isEditing={Boolean(editingTransaction)}
           isSubmitting={isSubmitting}
-          confirmLabel={submitLabel}
         />
       </div>
 

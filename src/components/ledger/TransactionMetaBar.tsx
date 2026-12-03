@@ -126,14 +126,14 @@ export const TransactionMetaBar: React.FC<TransactionMetaBarProps> = ({
           </PaperChip>
 
           <PaperChip
-            variant={isPlannedDate ? 'brass' : 'default'}
-            selected={isDateTimePickerOpen || isPlannedDate}
+            variant="default"
+            selected={isDateTimePickerOpen}
             rightIcon={<CaretDown className="size-3.5 shrink-0 opacity-70" weight="bold" />}
             className="shrink-0"
             onClick={onOpenDateTimePicker}
           >
             <span className="shrink-0">
-              {formattedDateStr} {timeStr}{isPlannedDate ? ' · 计划' : ''}
+              {formattedDateStr} {timeStr}{isPlannedDate ? ' · 待入账' : ''}
             </span>
           </PaperChip>
 

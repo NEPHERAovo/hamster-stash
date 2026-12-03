@@ -773,8 +773,7 @@ describe('AddTransactionModal - Amortization (分期支出)', () => {
         />
       );
 
-      expect(screen.getByText(/· 计划/)).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: '保存计划' })).toBeInTheDocument();
+      expect(screen.getByText(/· 待入账/)).toBeInTheDocument();
     });
   });
 });

@@ -139,8 +139,10 @@ describe('BalanceSummaryCard component', () => {
 
     expect(screen.getByText('本月待入账')).toBeInTheDocument();
     expect(screen.getByText('¥120.00')).toBeInTheDocument();
-    expect(screen.getByText('安全垫 ¥5180.00')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /下月计划 ¥3200\.00/ }));
+    expect(screen.getByText('下月待入账')).toBeInTheDocument();
+    expect(screen.queryByText(/安全垫/)).toBeNull();
+    expect(screen.queryByText(/下月计划/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /¥3200\.00/ }));
     expect(onJumpToMonth).toHaveBeenCalledWith('2027-01');
 
     rerender(
