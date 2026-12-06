@@ -69,8 +69,9 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
   const texturesDirtyRef = useRef(true);
   const backdropDirtyRef = useRef(true);
   const backdropTrackUntilRef = useRef(0);
+  const scrollTrackUntilRef = useRef(0);
   const backdropPauseUntilRef = useRef(0);
-  const lastBackdropSampleRef = useRef(0);
+  const lastPassiveBackdropRef = useRef(0);
   const backdropLumaRef = useRef(isDark ? 0.1 : 0.92);
   const cachedDockRectRef = useRef({ left: 0, top: 0, width: 0, height: 0 });
   const scheduleRenderRef = useRef<(() => void) | null>(null);
@@ -266,28 +267,26 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
         texturesDirtyRef.current = false;
       }
 
-      const trackingBackdrop = now < backdropTrackUntilRef.current;
-      const backdropReady = now >= backdropPauseUntilRef.current;
-      const throttleElapsed = now - lastBackdropSampleRef.current >= 95;
+      const isScrollingBackdrop = now < scrollTrackUntilRef.current;
+      const trackingBackdrop = isScrollingBackdrop || now < backdropTrackUntilRef.current;
+      const backdropReady = isScrollingBackdrop || now >= backdropPauseUntilRef.current;
+      // Full native rAF (60/120fps) during active page scroll; light throttle only for passive post-tab settle.
+      const canSampleNow =
+        isScrollingBackdrop ||
+        backdropDirtyRef.current ||
+        now - lastPassiveBackdropRef.current >= 48;
       if (
         backdropCtx &&
         backdropReady &&
         (backdropDirtyRef.current || trackingBackdrop) &&
-        throttleElapsed
+        canSampleNow
       ) {
-        const measured = dockShell.getBoundingClientRect();
-        cachedDockRectRef.current = {
-          left: measured.left,
-          top: measured.top,
-          width: measured.width,
-          height: measured.height,
-        };
         const sample = paintBackdropStrip(
           backdropCanvas,
           backdropCtx,
           {
-            left: measured.left - PAD_X,
-            top: measured.top - PAD_Y,
+            left: rect.left - PAD_X,
+            top: rect.top - PAD_Y,
             width: canvasW,
             height: canvasH,
           },
@@ -297,7 +296,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
         backdropLumaRef.current = sample.luma;
         renderer.uploadBackdropCanvas(backdropCanvas);
         backdropDirtyRef.current = false;
-        lastBackdropSampleRef.current = now;
+        lastPassiveBackdropRef.current = now;
       }
 
       const activeIdx = Math.max(
@@ -383,9 +382,13 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
 
     const handleScroll = (e: Event) => {
       const target = e.target;
-      if (target instanceof HTMLElement && target.classList.contains('main-scroll-content')) {
+      if (
+        target === document ||
+        target === window ||
+        (target instanceof HTMLElement && target.classList.contains('main-scroll-content'))
+      ) {
         backdropDirtyRef.current = true;
-        backdropTrackUntilRef.current = performance.now() + 240;
+        scrollTrackUntilRef.current = performance.now() + 260;
         scheduleRender();
       }
     };

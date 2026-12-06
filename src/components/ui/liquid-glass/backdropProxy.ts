@@ -11,6 +11,21 @@ export interface BackdropSampleResult {
 
 const MAX_TRAVERSE_NODES = 220;
 const PROXY_SCALE = 1.0;
+const PATH2D_CACHE_LIMIT = 128;
+const path2DCache = new Map<string, Path2D>();
+let sharedTextRange: Range | null = null;
+
+function getCachedPath2D(d: string): Path2D {
+  let cached = path2DCache.get(d);
+  if (!cached) {
+    if (path2DCache.size >= PATH2D_CACHE_LIMIT) {
+      path2DCache.clear();
+    }
+    cached = new Path2D(d);
+    path2DCache.set(d, cached);
+  }
+  return cached;
+}
 
 function parseCssAlpha(color: string): number {
   if (!color || color === 'transparent' || color === 'rgba(0, 0, 0, 0)') {
@@ -127,7 +142,7 @@ function paintSvgElement(
       ctx.fillStyle = inkColor;
       for (const p of paths) {
         const d = p.getAttribute('d');
-        if (d) ctx.fill(new Path2D(d));
+        if (d) ctx.fill(getCachedPath2D(d));
       }
       ctx.restore();
       return;
@@ -259,9 +274,10 @@ export function paintBackdropStrip(
   paintModernViewportBackground(ctx, strip, isDark);
 
   const root = findVisibleScrollRoot(strip, excludeEl);
-  const textRange = typeof document !== 'undefined' && typeof document.createRange === 'function'
-    ? document.createRange()
-    : null;
+  if (!sharedTextRange && typeof document !== 'undefined' && typeof document.createRange === 'function') {
+    sharedTextRange = document.createRange();
+  }
+  const textRange = sharedTextRange;
 
   if (root && typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
     const stripRight = strip.left + strip.width;
