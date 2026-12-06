@@ -17,6 +17,8 @@ const TimeWheelColumn: React.FC<TimeWheelColumnProps> = ({
   labelSuffix,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
+  const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const rafIdRef = useRef<number | null>(null);
   const isMountRef = useRef(true);
   const isUserScrollingRef = useRef(false);
   const isProgrammaticScrollRef = useRef(false);
@@ -29,10 +31,37 @@ const TimeWheelColumn: React.FC<TimeWheelColumnProps> = ({
 
   const [activeIdx, setActiveIdx] = useState<number>(selectedIndex);
 
+  const applyCylinderProjection = (scrollTop: number) => {
+    const centerFloat = scrollTop / TIME_ITEM_HEIGHT;
+    const nodes = itemRefs.current;
+    for (let i = 0; i < nodes.length; i++) {
+      const el = nodes[i];
+      if (!el) continue;
+      const delta = i - centerFloat;
+      const absDelta = Math.abs(delta);
+      if (absDelta > 2.55) {
+        el.style.opacity = '0';
+        el.style.transform = '';
+        continue;
+      }
+      const angleDeg = Math.max(-72, Math.min(72, delta * 25));
+      const rad = (angleDeg * Math.PI) / 180;
+      const cosA = Math.max(0, Math.cos(rad));
+      const scale = 0.72 + 0.30 * Math.pow(cosA, 1.35);
+      const yPull = -delta * (1 - cosA) * 10;
+      const opacity = Math.max(0.14, Math.pow(cosA, 2.1));
+      el.style.transform = `perspective(420px) translateY(${yPull.toFixed(2)}px) rotateX(${(-angleDeg).toFixed(2)}deg) scale(${scale.toFixed(3)})`;
+      el.style.opacity = opacity.toFixed(3);
+    }
+  };
+
   useEffect(() => {
     return () => {
       if (scrollEndTimerRef.current) {
         clearTimeout(scrollEndTimerRef.current);
+      }
+      if (rafIdRef.current !== null) {
+        cancelAnimationFrame(rafIdRef.current);
       }
     };
   }, []);
@@ -46,9 +75,11 @@ const TimeWheelColumn: React.FC<TimeWheelColumnProps> = ({
       isMountRef.current = false;
       setActiveIdx(selectedIndex);
       container.scrollTop = targetTop;
+      applyCylinderProjection(targetTop);
       requestAnimationFrame(() => {
         if (containerRef.current) {
           containerRef.current.scrollTop = targetTop;
+          applyCylinderProjection(targetTop);
         }
       });
       return;
@@ -67,6 +98,7 @@ const TimeWheelColumn: React.FC<TimeWheelColumnProps> = ({
         isProgrammaticScrollRef.current = false;
       }
     }
+    applyCylinderProjection(targetTop);
   }, [selectedIndex]);
 
   useEffect(() => {
@@ -121,9 +153,17 @@ const TimeWheelColumn: React.FC<TimeWheelColumnProps> = ({
       }
     }, 120);
 
+    const scrollTop = e.currentTarget.scrollTop;
+    if (rafIdRef.current !== null) {
+      cancelAnimationFrame(rafIdRef.current);
+    }
+    rafIdRef.current = requestAnimationFrame(() => {
+      rafIdRef.current = null;
+      applyCylinderProjection(scrollTop);
+    });
+
     if (isProgrammaticScrollRef.current) return;
 
-    const scrollTop = e.currentTarget.scrollTop;
     const centerIdx = Math.max(
       0,
       Math.min(items.length - 1, Math.round(scrollTop / TIME_ITEM_HEIGHT))
@@ -172,30 +212,33 @@ const TimeWheelColumn: React.FC<TimeWheelColumnProps> = ({
       onScroll={handleScroll}
       onPointerDown={handlePointerDown}
       onWheel={handleWheel}
-      className="no-scrollbar h-24 flex-1 snap-y snap-mandatory overflow-y-auto overscroll-contain select-none"
+      className="no-scrollbar h-40 flex-1 snap-y snap-mandatory overflow-y-auto overscroll-contain select-none"
     >
-      <div className="pointer-events-none h-8 shrink-0" aria-hidden="true" />
+      <div className="pointer-events-none h-16 shrink-0" aria-hidden="true" />
       {items.map((item, idx) => {
         const isSelected = idx === activeIdx;
         return (
           <button
             key={item}
+            ref={(el) => {
+              itemRefs.current[idx] = el;
+            }}
             type="button"
             aria-label={`${item}${labelSuffix}`}
             data-selected={isSelected}
             onClick={() => handleItemClick(idx)}
             className={cn(
-              'flex h-8 w-full cursor-pointer snap-center items-center justify-center font-mono transition-colors duration-100',
+              'flex h-8 w-full cursor-pointer snap-center items-center justify-center font-mono transition-colors duration-100 will-change-transform',
               isSelected
-                ? 'text-base font-bold text-(--ink-solid)'
-                : 'text-sm font-normal text-(--ink-tertiary)/60 hover:text-(--ink-primary)'
+                ? 'text-[17px] font-bold text-(--ink-solid)'
+                : 'text-[15px] font-medium text-(--ink-secondary)'
             )}
           >
             {item}
           </button>
         );
       })}
-      <div className="pointer-events-none h-8 shrink-0" aria-hidden="true" />
+      <div className="pointer-events-none h-16 shrink-0" aria-hidden="true" />
     </div>
   );
 };
@@ -233,9 +276,9 @@ export const TimeWheelPanel: React.FC<TimeWheelPanelProps> = ({
         ))}
       </div>
 
-      <div className="relative flex h-24 w-full items-center overflow-hidden rounded-(--radius-sm) border border-(--rule-hairline) bg-(--paper-sunken)/30 select-none">
+      <div className="time-wheel-shell relative flex h-40 w-full items-center overflow-hidden rounded-(--radius-sm) border border-(--rule-hairline) bg-(--paper-sunken)/30 select-none">
         <div
-          className="pointer-events-none absolute inset-x-0 top-8 h-8 border-y border-dashed border-(--rule-hairline) bg-(--paper-sheet)/40"
+          className="time-wheel-lens pointer-events-none absolute inset-x-1.5 top-16 h-8 border-y border-dashed border-(--rule-hairline) bg-(--paper-sheet)/40"
           aria-hidden="true"
         />
 
@@ -243,9 +286,9 @@ export const TimeWheelPanel: React.FC<TimeWheelPanelProps> = ({
           className="flex size-full items-center"
           style={{
             maskImage:
-              'linear-gradient(to bottom, transparent 0%, black 28%, black 72%, transparent 100%)',
+              'linear-gradient(to bottom, transparent 0%, black 26%, black 74%, transparent 100%)',
             WebkitMaskImage:
-              'linear-gradient(to bottom, transparent 0%, black 28%, black 72%, transparent 100%)',
+              'linear-gradient(to bottom, transparent 0%, black 26%, black 74%, transparent 100%)',
           }}
         >
           <TimeWheelColumn
