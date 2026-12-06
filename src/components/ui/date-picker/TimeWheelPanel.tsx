@@ -1,6 +1,8 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { nowTime } from '../../../utils/date';
 import { cn } from '../../../utils/cn';
+import { VelocityTracker, rubberBand } from '../../../utils/gesturePhysics';
+import { stepDampedSpring } from '../liquid-glass/springPhysics';
 import { ALL_MINUTES, COMMON_HOURS, TIME_ITEM_HEIGHT } from './datePickerUtils';
 
 interface TimeWheelColumnProps {
@@ -22,17 +24,39 @@ const TimeWheelColumn: React.FC<TimeWheelColumnProps> = ({
   const isMountRef = useRef(true);
   const isUserScrollingRef = useRef(false);
   const isProgrammaticScrollRef = useRef(false);
-  const scrollEndTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pointerIdRef = useRef<number | null>(null);
+  const startYRef = useRef(0);
+  const startPosRef = useRef(0);
+  const isDraggingRef = useRef(false);
+  const suppressClickRef = useRef(false);
+  const lastTimeRef = useRef(0);
+  const velocityTrackerRef = useRef(new VelocityTracker(90));
 
   const selectedIndex = useMemo(() => {
     const idx = items.indexOf(selectedValue);
     return idx >= 0 ? idx : 0;
   }, [items, selectedValue]);
 
-  const [activeIdx, setActiveIdx] = useState<number>(selectedIndex);
+  const physicsRef = useRef({
+    pos: selectedIndex * TIME_ITEM_HEIGHT,
+    vel: 0,
+    targetPos: selectedIndex * TIME_ITEM_HEIGHT,
+    mode: 'idle' as 'idle' | 'drag' | 'coast' | 'snap',
+  });
 
-  const applyCylinderProjection = (scrollTop: number) => {
-    const centerFloat = scrollTop / TIME_ITEM_HEIGHT;
+  const [activeIdx, setActiveIdx] = useState<number>(selectedIndex);
+  const activeIdxRef = useRef(selectedIndex);
+  const selectedValueRef = useRef(selectedValue);
+  selectedValueRef.current = selectedValue;
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+
+  const maxScroll = Math.max(0, (items.length - 1) * TIME_ITEM_HEIGHT);
+
+  const applyCylinderProjection = useCallback((scrollPos: number) => {
+    const centerFloat = scrollPos / TIME_ITEM_HEIGHT;
+    const clampedPos = Math.max(0, Math.min(maxScroll, scrollPos));
+    const overflowShift = clampedPos - scrollPos;
     const nodes = itemRefs.current;
     for (let i = 0; i < nodes.length; i++) {
       const el = nodes[i];
@@ -44,27 +68,123 @@ const TimeWheelColumn: React.FC<TimeWheelColumnProps> = ({
         el.style.transform = '';
         continue;
       }
-      const angleDeg = Math.max(-72, Math.min(72, delta * 25));
+      const angleDeg = Math.max(-74, Math.min(74, delta * 29));
       const rad = (angleDeg * Math.PI) / 180;
       const cosA = Math.max(0, Math.cos(rad));
-      const scale = 0.72 + 0.30 * Math.pow(cosA, 1.35);
-      const yPull = -delta * (1 - cosA) * 10;
-      const opacity = Math.max(0.14, Math.pow(cosA, 2.1));
-      el.style.transform = `perspective(420px) translateY(${yPull.toFixed(2)}px) rotateX(${(-angleDeg).toFixed(2)}deg) scale(${scale.toFixed(3)})`;
+      // Pronounced progressive 3D cylinder scale (center ~1.18 -> row +-1 ~0.85 -> row +-2 ~0.58)
+      // plus geometric arc foreshortening along a virtual cylinder of radius 58px.
+      const scale = 0.54 + 0.64 * Math.pow(cosA, 1.85);
+      const yArcOffset = Math.sin(rad) * 58 - delta * TIME_ITEM_HEIGHT + overflowShift;
+      const opacity = Math.max(0.16, Math.pow(cosA, 2.4));
+      el.style.transform = `perspective(360px) translate3d(0, ${yArcOffset.toFixed(2)}px, 0) rotateX(${(-angleDeg).toFixed(2)}deg) scale(${scale.toFixed(3)})`;
       el.style.opacity = opacity.toFixed(3);
     }
-  };
+  }, [maxScroll]);
+
+  const syncDomScrollTop = useCallback(
+    (pos: number, commitChange: boolean) => {
+      const container = containerRef.current;
+      if (container) {
+        const clamped = Math.max(0, Math.min(maxScroll, pos));
+        if (Math.abs(container.scrollTop - clamped) > 0.25) {
+          container.scrollTop = clamped;
+        }
+      }
+      applyCylinderProjection(pos);
+
+      const centerIdx = Math.max(
+        0,
+        Math.min(items.length - 1, Math.round(pos / TIME_ITEM_HEIGHT))
+      );
+      if (centerIdx !== activeIdxRef.current) {
+        activeIdxRef.current = centerIdx;
+        setActiveIdx(centerIdx);
+        if (commitChange) {
+          const nextVal = items[centerIdx];
+          if (nextVal && nextVal !== selectedValueRef.current) {
+            onChangeRef.current(nextVal);
+          }
+        }
+      }
+    },
+    [applyCylinderProjection, items, maxScroll]
+  );
+
+  const stopAnimation = useCallback(() => {
+    if (rafIdRef.current !== null) {
+      cancelAnimationFrame(rafIdRef.current);
+      rafIdRef.current = null;
+    }
+  }, []);
+
+  const startAnimation = useCallback(() => {
+    if (rafIdRef.current !== null) return;
+    lastTimeRef.current = performance.now();
+
+    const tick = (now: number) => {
+      rafIdRef.current = null;
+      const dt = Math.min(0.033, Math.max(0.001, (now - lastTimeRef.current) / 1000));
+      lastTimeRef.current = now;
+      const ph = physicsRef.current;
+
+      if (ph.mode === 'coast') {
+        // Exponential deceleration mimicking native iOS UIPickerView friction + boundary rebound.
+        ph.pos += ph.vel * dt;
+        const outOfBounds = ph.pos < 0 || ph.pos > maxScroll;
+        const dragDecay = outOfBounds ? 11.0 : 3.2;
+        ph.vel *= Math.exp(-dragDecay * dt);
+
+        if (outOfBounds && Math.abs(ph.vel) < 160) {
+          ph.targetPos = ph.pos < 0 ? 0 : maxScroll;
+          ph.mode = 'snap';
+        } else if (!outOfBounds && Math.abs(ph.vel) < 95) {
+          const snappedIdx = Math.max(
+            0,
+            Math.min(items.length - 1, Math.round(ph.pos / TIME_ITEM_HEIGHT))
+          );
+          ph.targetPos = snappedIdx * TIME_ITEM_HEIGHT;
+          ph.mode = 'snap';
+        }
+        syncDomScrollTop(ph.pos, true);
+      } else if (ph.mode === 'snap') {
+        const [nextPos, nextVel] = stepDampedSpring(ph.pos, ph.vel, ph.targetPos, dt, 0.24, 0.86);
+        ph.pos = nextPos;
+        ph.vel = nextVel;
+        syncDomScrollTop(ph.pos, true);
+
+        if (Math.abs(ph.pos - ph.targetPos) < 0.15 && Math.abs(ph.vel) < 1.0) {
+          ph.pos = ph.targetPos;
+          ph.vel = 0;
+          ph.mode = 'idle';
+          isUserScrollingRef.current = false;
+          isProgrammaticScrollRef.current = false;
+          syncDomScrollTop(ph.pos, true);
+          return;
+        }
+      } else {
+        return;
+      }
+
+      rafIdRef.current = requestAnimationFrame(tick);
+    };
+
+    rafIdRef.current = requestAnimationFrame(tick);
+  }, [items.length, maxScroll, syncDomScrollTop]);
 
   useEffect(() => {
-    return () => {
-      if (scrollEndTimerRef.current) {
-        clearTimeout(scrollEndTimerRef.current);
-      }
-      if (rafIdRef.current !== null) {
-        cancelAnimationFrame(rafIdRef.current);
+    const container = containerRef.current;
+    if (!container) return;
+    const blockNativeTouchScroll = (e: TouchEvent) => {
+      if (e.cancelable) {
+        e.preventDefault();
       }
     };
-  }, []);
+    container.addEventListener('touchmove', blockNativeTouchScroll, { passive: false });
+    return () => {
+      container.removeEventListener('touchmove', blockNativeTouchScroll);
+      stopAnimation();
+    };
+  }, [stopAnimation]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -73,7 +193,12 @@ const TimeWheelColumn: React.FC<TimeWheelColumnProps> = ({
 
     if (isMountRef.current) {
       isMountRef.current = false;
+      activeIdxRef.current = selectedIndex;
       setActiveIdx(selectedIndex);
+      physicsRef.current.pos = targetTop;
+      physicsRef.current.targetPos = targetTop;
+      physicsRef.current.vel = 0;
+      physicsRef.current.mode = 'idle';
       container.scrollTop = targetTop;
       applyCylinderProjection(targetTop);
       requestAnimationFrame(() => {
@@ -85,125 +210,152 @@ const TimeWheelColumn: React.FC<TimeWheelColumnProps> = ({
       return;
     }
 
-    if (isUserScrollingRef.current) return;
+    if (isUserScrollingRef.current || isDraggingRef.current) return;
 
+    activeIdxRef.current = selectedIndex;
     setActiveIdx(selectedIndex);
 
-    if (Math.abs(container.scrollTop - targetTop) > 2) {
+    if (Math.abs(physicsRef.current.pos - targetTop) > 1.5) {
       isProgrammaticScrollRef.current = true;
-      if (typeof container.scrollTo === 'function') {
-        container.scrollTo({ top: targetTop, behavior: 'smooth' });
-      } else {
-        container.scrollTop = targetTop;
-        isProgrammaticScrollRef.current = false;
-      }
+      physicsRef.current.targetPos = targetTop;
+      physicsRef.current.mode = 'snap';
+      startAnimation();
+    } else {
+      physicsRef.current.pos = targetTop;
+      container.scrollTop = targetTop;
+      applyCylinderProjection(targetTop);
     }
-    applyCylinderProjection(targetTop);
-  }, [selectedIndex]);
+  }, [selectedIndex, applyCylinderProjection, startAnimation]);
 
-  useEffect(() => {
-    const container = containerRef.current;
-    if (!container) return;
-
-    const handleScrollEnd = () => {
-      if (scrollEndTimerRef.current) {
-        clearTimeout(scrollEndTimerRef.current);
-      }
-      isUserScrollingRef.current = false;
-      isProgrammaticScrollRef.current = false;
-      const finalIdx = Math.max(
-        0,
-        Math.min(items.length - 1, Math.round(container.scrollTop / TIME_ITEM_HEIGHT))
-      );
-      setActiveIdx(finalIdx);
-      const finalVal = items[finalIdx];
-      if (finalVal && finalVal !== selectedValue) {
-        onChange(finalVal);
-      }
-    };
-
-    container.addEventListener('scrollend', handleScrollEnd);
-    return () => {
-      container.removeEventListener('scrollend', handleScrollEnd);
-    };
-  }, [items, selectedValue, onChange]);
-
+  // Preserve native scroll event support for accessibility and JSDOM scroll tests.
   const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
-    if (!isProgrammaticScrollRef.current) {
-      isUserScrollingRef.current = true;
-    }
-
-    if (scrollEndTimerRef.current) {
-      clearTimeout(scrollEndTimerRef.current);
-    }
-    scrollEndTimerRef.current = setTimeout(() => {
-      isUserScrollingRef.current = false;
-      isProgrammaticScrollRef.current = false;
-      const c = containerRef.current;
-      if (c) {
-        const finalIdx = Math.max(
-          0,
-          Math.min(items.length - 1, Math.round(c.scrollTop / TIME_ITEM_HEIGHT))
-        );
-        setActiveIdx(finalIdx);
-        const finalVal = items[finalIdx];
-        if (finalVal && finalVal !== selectedValue) {
-          onChange(finalVal);
-        }
-      }
-    }, 120);
-
+    if (isDraggingRef.current || physicsRef.current.mode !== 'idle') return;
+    isUserScrollingRef.current = true;
     const scrollTop = e.currentTarget.scrollTop;
-    if (rafIdRef.current !== null) {
-      cancelAnimationFrame(rafIdRef.current);
-    }
-    rafIdRef.current = requestAnimationFrame(() => {
-      rafIdRef.current = null;
-      applyCylinderProjection(scrollTop);
-    });
-
-    if (isProgrammaticScrollRef.current) return;
+    physicsRef.current.pos = scrollTop;
+    physicsRef.current.targetPos = scrollTop;
+    applyCylinderProjection(scrollTop);
 
     const centerIdx = Math.max(
       0,
       Math.min(items.length - 1, Math.round(scrollTop / TIME_ITEM_HEIGHT))
     );
-    if (centerIdx !== activeIdx) {
+    if (centerIdx !== activeIdxRef.current) {
+      activeIdxRef.current = centerIdx;
       setActiveIdx(centerIdx);
       const targetVal = items[centerIdx];
-      if (targetVal && targetVal !== selectedValue) {
-        onChange(targetVal);
+      if (targetVal && targetVal !== selectedValueRef.current) {
+        onChangeRef.current(targetVal);
       }
     }
   };
 
-  const handlePointerDown = () => {
-    isProgrammaticScrollRef.current = false;
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    stopAnimation();
+    pointerIdRef.current = e.pointerId;
+    startYRef.current = e.clientY;
+    startPosRef.current = physicsRef.current.pos;
+    isDraggingRef.current = false;
+    suppressClickRef.current = false;
     isUserScrollingRef.current = true;
+    isProgrammaticScrollRef.current = false;
+    physicsRef.current.vel = 0;
+    velocityTrackerRef.current.reset(e.clientY, performance.now());
+    try {
+      containerRef.current?.setPointerCapture(e.pointerId);
+    } catch {
+      void 0;
+    }
   };
 
-  const handleWheel = () => {
-    isProgrammaticScrollRef.current = false;
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (pointerIdRef.current !== e.pointerId) return;
+    const dy = e.clientY - startYRef.current;
+    if (!isDraggingRef.current && Math.abs(dy) > 4) {
+      isDraggingRef.current = true;
+      suppressClickRef.current = true;
+      physicsRef.current.mode = 'drag';
+    }
+    if (!isDraggingRef.current) return;
+
+    velocityTrackerRef.current.push(e.clientY, performance.now());
+    const rawPos = startPosRef.current - dy;
+    let boundedPos = rawPos;
+    if (rawPos < 0) {
+      boundedPos = rubberBand(rawPos, 56, 0.42);
+    } else if (rawPos > maxScroll) {
+      boundedPos = maxScroll + rubberBand(rawPos - maxScroll, 56, 0.42);
+    }
+    physicsRef.current.pos = boundedPos;
+    syncDomScrollTop(boundedPos, true);
+  };
+
+  const finishPointer = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (pointerIdRef.current !== e.pointerId) return;
+    try {
+      if (containerRef.current?.hasPointerCapture(e.pointerId)) {
+        containerRef.current.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      void 0;
+    }
+    const wasDrag = isDraggingRef.current;
+    pointerIdRef.current = null;
+    isDraggingRef.current = false;
+
+    if (!wasDrag) {
+      isUserScrollingRef.current = false;
+      return;
+    }
+
+    const velPxPerSec = -velocityTrackerRef.current.getVelocity(performance.now()) * 1000;
+    const clampedVel = Math.max(-2400, Math.min(2400, velPxPerSec));
+    const ph = physicsRef.current;
+
+    if (Math.abs(clampedVel) > 110 && ph.pos >= 0 && ph.pos <= maxScroll) {
+      ph.vel = clampedVel;
+      ph.mode = 'coast';
+    } else {
+      const snappedIdx = Math.max(
+        0,
+        Math.min(items.length - 1, Math.round(ph.pos / TIME_ITEM_HEIGHT))
+      );
+      ph.targetPos = snappedIdx * TIME_ITEM_HEIGHT;
+      ph.vel = clampedVel * 0.25;
+      ph.mode = 'snap';
+    }
+    startAnimation();
+  };
+
+  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    e.preventDefault();
     isUserScrollingRef.current = true;
+    isProgrammaticScrollRef.current = false;
+    const ph = physicsRef.current;
+    const impulse = Math.max(-680, Math.min(680, e.deltaY * 5.2));
+    ph.vel = Math.max(-1800, Math.min(1800, ph.vel * 0.55 + impulse));
+    ph.mode = 'coast';
+    startAnimation();
   };
 
   const handleItemClick = (idx: number) => {
+    if (suppressClickRef.current) {
+      suppressClickRef.current = false;
+      return;
+    }
     const targetVal = items[idx];
     if (!targetVal) return;
     isUserScrollingRef.current = false;
     isProgrammaticScrollRef.current = true;
+    activeIdxRef.current = idx;
     setActiveIdx(idx);
     onChange(targetVal);
-    const container = containerRef.current;
-    if (container) {
-      const targetTop = idx * TIME_ITEM_HEIGHT;
-      if (typeof container.scrollTo === 'function') {
-        container.scrollTo({ top: targetTop, behavior: 'smooth' });
-      } else {
-        container.scrollTop = targetTop;
-        isProgrammaticScrollRef.current = false;
-      }
-    }
+
+    const targetTop = idx * TIME_ITEM_HEIGHT;
+    physicsRef.current.targetPos = targetTop;
+    physicsRef.current.vel = 0;
+    physicsRef.current.mode = 'snap';
+    startAnimation();
   };
 
   return (
@@ -211,8 +363,12 @@ const TimeWheelColumn: React.FC<TimeWheelColumnProps> = ({
       ref={containerRef}
       onScroll={handleScroll}
       onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={finishPointer}
+      onPointerCancel={finishPointer}
       onWheel={handleWheel}
-      className="no-scrollbar h-40 flex-1 snap-y snap-mandatory overflow-y-auto overscroll-contain select-none"
+      className="no-scrollbar h-40 flex-1 overflow-x-hidden overflow-y-auto select-none"
+      style={{ touchAction: 'none', WebkitTouchCallout: 'none', WebkitUserSelect: 'none' }}
     >
       <div className="pointer-events-none h-16 shrink-0" aria-hidden="true" />
       {items.map((item, idx) => {
@@ -228,7 +384,7 @@ const TimeWheelColumn: React.FC<TimeWheelColumnProps> = ({
             data-selected={isSelected}
             onClick={() => handleItemClick(idx)}
             className={cn(
-              'flex h-8 w-full cursor-pointer snap-center items-center justify-center font-mono transition-colors duration-100 will-change-transform',
+              'flex h-8 w-full cursor-pointer items-center justify-center font-mono transition-colors duration-100 will-change-transform',
               isSelected
                 ? 'text-[17px] font-bold text-(--ink-solid)'
                 : 'text-[15px] font-medium text-(--ink-secondary)'
@@ -283,7 +439,7 @@ export const TimeWheelPanel: React.FC<TimeWheelPanelProps> = ({
         />
 
         <div
-          className="flex size-full items-center"
+          className="flex size-full items-center overflow-hidden"
           style={{
             maskImage:
               'linear-gradient(to bottom, transparent 0%, black 26%, black 74%, transparent 100%)',
