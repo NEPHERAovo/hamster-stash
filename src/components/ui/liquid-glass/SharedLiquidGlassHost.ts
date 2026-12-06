@@ -70,13 +70,11 @@ const CONTROL_GLASS_FRAGMENT_SHADER = `
     vec2 clampedUV = clamp(uv, 0.002, 0.998);
     vec2 pSample = clampedUV * uCanvasSize;
     float dTrack = sdRoundBox(pSample - uTrackRect.xy, trackHalf, trackR);
-    float insideTrack = 1.0 - smoothstep(-0.5, 0.5, dTrack);
+    float insideTrack = 1.0 - smoothstep(-0.45, 0.45, dTrack);
 
     vec3 trackFill = uTrackColor.rgb;
     if (uMode > 0.5) {
-      float innerDepth = max(0.0, -dTrack);
-      float trackInnerShade = (1.0 - smoothstep(0.0, 5.5, innerDepth)) * (uDark > 0.5 ? 0.16 : 0.09);
-      trackFill *= 1.0 - trackInnerShade;
+      return mix(uPageColor, trackFill, insideTrack);
     }
 
     float edgeLine = 1.0 - smoothstep(0.1, 0.85, abs(dTrack));
@@ -137,7 +135,7 @@ const CONTROL_GLASS_FRAGMENT_SHADER = `
     float px = 1.0 / max(1.0, uDpr);
     float aa = 0.65 * px;
 
-    vec2 trackHalf = uTrackRect.zw + (uMode > 0.5 ? vec2(1.0, 0.4) : vec2(2.2, 1.0)) * uTrigger;
+    vec2 trackHalf = uTrackRect.zw + (uMode > 0.5 ? vec2(0.0, 0.0) : vec2(2.2, 1.0)) * uTrigger;
     float trackR = min(trackHalf.y, uTrackRadius);
     vec2 trackRel = p - uTrackRect.xy;
     float dTrack = sdRoundBox(trackRel, trackHalf, trackR);
@@ -146,24 +144,16 @@ const CONTROL_GLASS_FRAGMENT_SHADER = `
     vec2 trackGrad = sdRoundBoxGrad(trackRel, trackHalf, trackR);
 
     vec3 trackCol = uTrackColor.rgb;
-    if (uMode > 0.5) {
-      float trackGroove = (1.0 - smoothstep(0.0, 5.5, trackInward)) * (uDark > 0.5 ? 0.16 : 0.09);
-      trackCol *= 1.0 - trackGroove;
-    } else {
+    if (uMode < 0.5) {
       vec3 activeLift = uDark > 0.5 ? vec3(0.18, 0.195, 0.24) : vec3(0.985, 0.988, 0.996);
       trackCol = mix(trackCol, activeLift, 0.48 * uTrigger);
-    }
-
-    vec2 trackKeyDir = normalize(vec2(-0.74, -0.67));
-    float trackSpec = keyFillHighlight(trackInward, trackGrad, max(0.85, 2.6 * px), trackKeyDir, 0.48, 2.0);
-    trackCol = applySpecularBias(trackCol, trackSpec, uDark > 0.5 ? 0.70 : 0.35);
-    trackCol = clamp(trackCol + vec3(trackSpec * (uDark > 0.5 ? 0.12 : 0.10)), 0.0, 1.0);
-
-    float trackEdge = 1.0 - smoothstep(0.0, 1.35 * px, abs(dTrack));
-    vec3 trackEdgeCol = uDark > 0.5 ? vec3(0.74, 0.78, 0.88) : vec3(0.28, 0.30, 0.36);
-    trackCol = mix(trackCol, trackEdgeCol, trackEdge * (uDark > 0.5 ? 0.14 : 0.055));
-
-    if (uMode < 0.5) {
+      vec2 trackKeyDir = normalize(vec2(-0.74, -0.67));
+      float trackSpec = keyFillHighlight(trackInward, trackGrad, max(0.85, 2.6 * px), trackKeyDir, 0.48, 2.0);
+      trackCol = applySpecularBias(trackCol, trackSpec, uDark > 0.5 ? 0.70 : 0.35);
+      trackCol = clamp(trackCol + vec3(trackSpec * (uDark > 0.5 ? 0.12 : 0.10)), 0.0, 1.0);
+      float trackEdge = 1.0 - smoothstep(0.0, 1.35 * px, abs(dTrack));
+      vec3 trackEdgeCol = uDark > 0.5 ? vec3(0.74, 0.78, 0.88) : vec3(0.28, 0.30, 0.36);
+      trackCol = mix(trackCol, trackEdgeCol, trackEdge * (uDark > 0.5 ? 0.14 : 0.055));
       vec4 baseContent = texture2D(uContentTex, clamp(baseUV, 0.002, 0.998));
       trackCol = mix(trackCol, baseContent.rgb, baseContent.a);
     }
@@ -218,50 +208,68 @@ const CONTROL_GLASS_FRAGMENT_SHADER = `
     float restEdge = 1.0 - smoothstep(0.0, 1.35 * px, abs(dThumb));
     restCol = mix(restCol, uDark > 0.5 ? vec3(0.75, 0.80, 0.92) : vec3(0.30, 0.32, 0.38), restEdge * (uDark > 0.5 ? 0.18 : 0.085));
 
-    // Lifted Clear Liquid Glass lens (uTrigger -> 1): true outward backdrop/track refraction +
-    // inward convex content refraction + 7-tap spectral chromatic dispersion + razor Key/Fill specular arcs.
-    float bevelH = min(thumbHalf.y * 0.58, uMode > 0.5 ? 9.5 : 12.5);
-    float bgAmt = (uMode > 0.5 ? 6.8 : 7.5) * uTrigger;
-    vec2 bgCentreUV = baseUV + thumbGrad * glassProfile(thumbInward, bgAmt, bevelH) * invSize;
-    float bgAberr = glassProfile(thumbInward, (uMode > 0.5 ? 3.0 : 3.2) * uTrigger, bevelH * 0.85);
-    vec3 lensBg = sampleSpectralTrack(bgCentreUV, thumbGrad * bgAberr * invSize, trackHalf, trackR);
-
-    // Subtle grazing outer crystal reflection on outermost 1.4px lip.
-    float outerBlend = smoothstep(-1.5, -0.1, dThumb) * 0.18 * uTrigger;
-    if (outerBlend > 0.002) {
-      vec2 outerUV = baseUV - thumbGrad * glassProfile(thumbInward, 5.5 * uTrigger, 3.0) * invSize;
-      lensBg = mix(lensBg, sampleTrackSurface(outerUV, trackHalf, trackR), outerBlend);
-    }
-
-    vec3 lensCol = lensBg;
+    // Lifted Clear Liquid Glass lens (uTrigger -> 1):
+    // - SegToggle (uMode < 0.5): outward backdrop refraction + inward convex text refraction + spectral dispersion.
+    // - Switch (uMode > 0.5): iOS 26 overhanging crystal dome — slight radial interior lens compression
+    //   exposing clean white margins above/below/past the track, strong inward bezel refraction pulling
+    //   the live track along the curved top/bottom rims, and optical vibrancy/saturation boost.
+    vec3 lensCol;
     if (uMode < 0.5) {
-      // SegToggle foreground text/icon refraction: inward convex bevel bending + silky spectral dispersion.
+      float bevelH = min(thumbHalf.y * 0.58, 12.5);
+      float bgAmt = 7.5 * uTrigger;
+      vec2 bgCentreUV = baseUV + thumbGrad * glassProfile(thumbInward, bgAmt, bevelH) * invSize;
+      float bgAberr = glassProfile(thumbInward, 3.2 * uTrigger, bevelH * 0.85);
+      vec3 lensBg = sampleSpectralTrack(bgCentreUV, thumbGrad * bgAberr * invSize, trackHalf, trackR);
+
+      float outerBlend = smoothstep(-1.5, -0.1, dThumb) * 0.18 * uTrigger;
+      if (outerBlend > 0.002) {
+        vec2 outerUV = baseUV - thumbGrad * glassProfile(thumbInward, 5.5 * uTrigger, 3.0) * invSize;
+        lensBg = mix(lensBg, sampleTrackSurface(outerUV, trackHalf, trackR), outerBlend);
+      }
+
       float fgShift = glassProfile(thumbInward, 9.5 * uTrigger, min(thumbHalf.y * 0.60, 13.5));
       vec2 fgCentreUV = baseUV - thumbGrad * fgShift * invSize;
       float fgAberr = glassProfile(thumbInward, 3.6 * uTrigger, 9.5);
       float fgBlur = glassProfile(thumbInward, 1.3 * uTrigger, 10.0);
-      lensCol = compositeSpectralContent(lensCol, fgCentreUV, thumbGrad * fgAberr * invSize, thumbPerp * fgBlur * invSize);
-      // Keep interior crystal-clear yet luminous on SegToggle.
+      lensCol = compositeSpectralContent(lensBg, fgCentreUV, thumbGrad * fgAberr * invSize, thumbPerp * fgBlur * invSize);
       lensCol = mix(lensCol, uDark > 0.5 ? vec3(0.24, 0.27, 0.34) : vec3(0.995, 0.997, 1.0), 0.24 * uTrigger);
     } else {
-      // Switch lifted droplet: transparent refractive glass dome magnifying the live green/gray track behind it!
-      float centerSheen = (1.0 - smoothstep(0.0, thumbHalf.y * 0.9, thumbInward)) * 0.22;
-      lensCol = mix(lensCol, vec3(1.0), (0.14 + centerSheen) * uTrigger);
+      float swBevelH = min(thumbHalf.y * 0.48, 8.8);
+      // Slight interior radial magnification offset makes the track slim cleanly inside the center
+      // of the overhanging dome while exposing crisp margins above/below/past the track ends;
+      // damp it near the rim so the curved meniscus refraction cleanly pulls the track into the rim.
+      float centerWeight = smoothstep(0.0, swBevelH * 0.8, thumbInward);
+      vec2 interiorZoom = vec2(dropRel.x * 0.09, dropRel.y * 0.24) * centerWeight * uTrigger;
+      vec2 rawRimPull = -thumbGrad * glassProfile(thumbInward, 14.5 * uTrigger, swBevelH);
+      vec2 rimPull = vec2(rawRimPull.x * 0.52, rawRimPull.y * 0.88);
+      vec2 swCentreUV = baseUV + (interiorZoom + rimPull) * invSize;
+      float swAberr = glassProfile(thumbInward, 0.45 * uTrigger, swBevelH * 0.85);
+      lensCol = sampleSpectralTrack(swCentreUV, thumbGrad * swAberr * invSize, trackHalf, trackR);
+
+      // Vibrancy & saturation boost for the track color seen through the active liquid glass dome.
+      float luma = dot(lensCol, vec3(0.299, 0.587, 0.114));
+      float satBoost = 1.0 + 0.16 * uTrigger;
+      lensCol = clamp(mix(vec3(luma), lensCol, satBoost), 0.0, 1.0);
+      lensCol = clamp(lensCol * (1.0 + 0.04 * uTrigger) + vec3(0.01 * uTrigger), 0.0, 1.0);
+
+      // Subtle glossy meniscus highlight near inner rim without washing out the vibrant track color.
+      float rimFresnel = (1.0 - smoothstep(0.0, 4.2, thumbInward)) * (uDark > 0.5 ? 0.16 : 0.09) * uTrigger;
+      lensCol = mix(lensCol, vec3(1.0), rimFresnel);
     }
 
     // Physical curved meniscus rim thickness shading + diagonal Key/Fill specular arcs.
-    float wallRamp = smoothstep(-4.8, -0.2, dThumb);
-    lensCol *= 1.0 - wallRamp * wallRamp * (uDark > 0.5 ? 0.18 : 0.08) * uTrigger;
+    float wallRamp = smoothstep(uMode > 0.5 ? -3.4 : -4.8, -0.2, dThumb);
+    lensCol *= 1.0 - wallRamp * wallRamp * (uDark > 0.5 ? 0.16 : (uMode > 0.5 ? 0.065 : 0.08)) * uTrigger;
 
     float velTilt = clamp(uVelocity * 0.00025, -0.18, 0.18);
     vec2 dropKeyDir = normalize(vec2(-0.74 + velTilt, -0.67));
     float dropKeyFill = keyFillHighlight(thumbInward, thumbGrad, max(0.95, 2.9 * px), dropKeyDir, 0.38, 1.8) * uTrigger;
-    lensCol = applySpecularBias(lensCol, dropKeyFill, uDark > 0.5 ? 0.95 : 0.72);
-    lensCol = clamp(lensCol + vec3(dropKeyFill * (uDark > 0.5 ? 0.42 : 0.38)), 0.0, 1.0);
+    lensCol = applySpecularBias(lensCol, dropKeyFill, uDark > 0.5 ? 0.95 : 0.65);
+    lensCol = clamp(lensCol + vec3(dropKeyFill * (uDark > 0.5 ? 0.42 : (uMode > 0.5 ? 0.26 : 0.38))), 0.0, 1.0);
 
-    float dropEdge = (1.0 - smoothstep(0.0, 1.45 * px, abs(dThumb))) * uTrigger;
-    vec3 dropEdgeCol = uDark > 0.5 ? vec3(0.80, 0.85, 0.96) : vec3(0.22, 0.25, 0.32);
-    lensCol = mix(lensCol, dropEdgeCol, dropEdge * mix(0.16, 0.28, thumbSideWeight));
+    float dropEdge = (1.0 - smoothstep(0.0, 1.35 * px, abs(dThumb))) * uTrigger;
+    vec3 dropEdgeCol = uDark > 0.5 ? vec3(0.80, 0.85, 0.96) : vec3(0.24, 0.27, 0.34);
+    lensCol = mix(lensCol, dropEdgeCol, dropEdge * mix(uMode > 0.5 ? 0.20 : 0.16, uMode > 0.5 ? 0.30 : 0.28, thumbSideWeight));
 
     float lensBlend = smoothstep(0.04, 0.28, uTrigger);
     vec3 finalThumbCol = mix(restCol, lensCol, lensBlend);

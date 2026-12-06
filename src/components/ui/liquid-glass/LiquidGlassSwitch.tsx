@@ -6,13 +6,13 @@ import { stepDampedSpring } from './springPhysics';
 import { getSharedLiquidGlassHost } from './SharedLiquidGlassHost';
 import type { PaperSwitchProps } from '../PaperSwitch';
 
-const TRACK_W = 54;
-const TRACK_H = 30;
-const PAD_X = 10;
-const PAD_Y = 10;
-const REST_THUMB_HALF_W = 15;
+const TRACK_W = 62;
+const TRACK_H = 28;
+const PAD_X = 16;
+const PAD_Y = 14;
+const REST_THUMB_HALF_W = 19;
 const REST_THUMB_HALF_H = 12;
-const THUMB_INSET = 3;
+const THUMB_INSET = 2;
 
 export const LiquidGlassSwitch: React.FC<PaperSwitchProps> = ({
   checked,
@@ -66,26 +66,29 @@ export const LiquidGlassSwitch: React.FC<PaperSwitchProps> = ({
     const colorT = Math.max(0, Math.min(1, prog));
     const trig = Math.max(0, Math.min(1, s.trigger));
 
-    const offRgb: [number, number, number] = dark ? [0.18, 0.20, 0.26] : [0.82, 0.84, 0.87];
-    const onRgb: [number, number, number] = dark ? [0.20, 0.78, 0.48] : [0.13, 0.72, 0.42];
+    const offRgb: [number, number, number] = dark ? [0.22, 0.24, 0.29] : [0.84, 0.85, 0.88];
+    const onRgb: [number, number, number] = dark ? [0.19, 0.82, 0.38] : [0.215, 0.775, 0.355];
     const trackColor: [number, number, number, number] = [
       offRgb[0] + (onRgb[0] - offRgb[0]) * colorT,
       offRgb[1] + (onRgb[1] - offRgb[1]) * colorT,
       offRgb[2] + (onRgb[2] - offRgb[2]) * colorT,
-      0.98,
+      1.0,
     ];
     const pageColor: [number, number, number] = dark
-      ? [0.095, 0.10, 0.12]
-      : [0.975, 0.975, 0.985];
+      ? [0.095, 0.102, 0.125]
+      : [1.0, 1.0, 1.0];
 
-    const stretchX = s.deform >= 0 ? s.deform * 3.8 : s.deform * 2.5;
-    const narrowY = s.deform >= 0 ? s.deform * 1.8 : s.deform * 1.4;
-    const thumbHalfW = REST_THUMB_HALF_W + trig * 4.2 + stretchX;
-    const thumbHalfH = Math.max(10.5, REST_THUMB_HALF_H + trig * 3.0 - narrowY);
+    // Match iOS 26 SwiftUI Toggle active droplet: expands well beyond the 28px track height
+    // (~39.5px tall, ~54px wide) and overhangs past the track ends for live rim refraction.
+    const stretchX = s.deform >= 0 ? s.deform * 4.2 : s.deform * 2.4;
+    const narrowY = s.deform >= 0 ? s.deform * 2.0 : s.deform * 1.4;
+    const thumbHalfW = REST_THUMB_HALF_W + trig * 7.5 + stretchX;
+    const thumbHalfH = Math.max(11.0, REST_THUMB_HALF_H + trig * 7.6 - narrowY);
 
     const minCx = PAD_X + THUMB_INSET + REST_THUMB_HALF_W;
     const maxCx = PAD_X + TRACK_W - THUMB_INSET - REST_THUMB_HALF_W;
-    const thumbCx = minCx + (maxCx - minCx) * prog;
+    const edgeOutwardShift = (prog * 2 - 1) * 4.2 * trig;
+    const thumbCx = minCx + (maxCx - minCx) * prog + edgeOutwardShift;
 
     return host.renderTo(targetCanvas, {
       mode: 'switch',
@@ -309,7 +312,7 @@ export const LiquidGlassSwitch: React.FC<PaperSwitchProps> = ({
         }
       }}
       className={cn(
-        'relative inline-flex h-[30px] w-[54px] shrink-0 cursor-pointer items-center overflow-visible rounded-full border-0 bg-transparent select-none',
+        'relative inline-flex h-7 w-[62px] shrink-0 cursor-pointer items-center overflow-visible rounded-full border-0 bg-transparent select-none',
         !glActive && 'liquid-switch border',
         !glActive && (checked ? 'border-(--color-income) bg-(--color-income)' : 'border-(--rule-hairline) bg-(--paper-sunken)'),
         disabled && 'cursor-not-allowed opacity-40',
@@ -326,7 +329,7 @@ export const LiquidGlassSwitch: React.FC<PaperSwitchProps> = ({
         ref={canvasRef}
         aria-hidden="true"
         className={cn(
-          'pointer-events-none absolute -inset-[10px] z-10 h-[50px] w-[74px]',
+          'pointer-events-none absolute -inset-x-4 -inset-y-[14px] z-10 h-14 w-[94px]',
           !glActive && 'hidden'
         )}
       />
