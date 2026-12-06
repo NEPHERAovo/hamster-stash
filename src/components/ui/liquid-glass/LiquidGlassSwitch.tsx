@@ -1,0 +1,343 @@
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useThemeStore } from '../../../stores/useThemeStore';
+import { cn } from '../../../utils/cn';
+import { rubberBand } from '../../../utils/gesturePhysics';
+import { stepDampedSpring } from './springPhysics';
+import { getSharedLiquidGlassHost } from './SharedLiquidGlassHost';
+import type { PaperSwitchProps } from '../PaperSwitch';
+
+const TRACK_W = 54;
+const TRACK_H = 30;
+const PAD_X = 10;
+const PAD_Y = 10;
+const REST_THUMB_HALF_W = 15;
+const REST_THUMB_HALF_H = 12;
+const THUMB_INSET = 3;
+
+export const LiquidGlassSwitch: React.FC<PaperSwitchProps> = ({
+  checked,
+  onChange,
+  disabled = false,
+  title,
+  id,
+  className,
+  'aria-label': ariaLabel,
+}) => {
+  const isDark = useThemeStore((s) => s.isDark);
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const rafRef = useRef<number | null>(null);
+  const lastTimeRef = useRef(0);
+  const pointerIdRef = useRef<number | null>(null);
+  const startXRef = useRef(0);
+  const isDraggingRef = useRef(false);
+  const pressTargetRef = useRef(0);
+  const suppressClickRef = useRef(false);
+  const [glActive, setGlActive] = useState(false);
+
+  const isDarkRef = useRef(isDark);
+  isDarkRef.current = isDark;
+  const checkedRef = useRef(checked);
+  checkedRef.current = checked;
+
+  const springRef = useRef({
+    progress: checked ? 1 : 0,
+    progressV: 0,
+    targetProgress: checked ? 1 : 0,
+    trigger: 0,
+    triggerV: 0,
+    deform: 0,
+    deformV: 0,
+    flowSkew: 0,
+    flowSkewV: 0,
+  });
+
+  const renderFrame = useCallback(() => {
+    const targetCanvas = canvasRef.current;
+    if (!targetCanvas) return false;
+    const host = getSharedLiquidGlassHost();
+    if (!host) return false;
+
+    const dpr = Math.max(1.5, Math.min(window.devicePixelRatio || 1, 3));
+    const dark = isDarkRef.current;
+    const s = springRef.current;
+
+    const prog = Math.max(-0.15, Math.min(1.15, s.progress));
+    const colorT = Math.max(0, Math.min(1, prog));
+    const trig = Math.max(0, Math.min(1, s.trigger));
+
+    const offRgb: [number, number, number] = dark ? [0.18, 0.20, 0.26] : [0.82, 0.84, 0.87];
+    const onRgb: [number, number, number] = dark ? [0.20, 0.78, 0.48] : [0.13, 0.72, 0.42];
+    const trackColor: [number, number, number, number] = [
+      offRgb[0] + (onRgb[0] - offRgb[0]) * colorT,
+      offRgb[1] + (onRgb[1] - offRgb[1]) * colorT,
+      offRgb[2] + (onRgb[2] - offRgb[2]) * colorT,
+      0.98,
+    ];
+    const pageColor: [number, number, number] = dark
+      ? [0.095, 0.10, 0.12]
+      : [0.975, 0.975, 0.985];
+
+    const stretchX = s.deform >= 0 ? s.deform * 3.8 : s.deform * 2.5;
+    const narrowY = s.deform >= 0 ? s.deform * 1.8 : s.deform * 1.4;
+    const thumbHalfW = REST_THUMB_HALF_W + trig * 4.2 + stretchX;
+    const thumbHalfH = Math.max(10.5, REST_THUMB_HALF_H + trig * 3.0 - narrowY);
+
+    const minCx = PAD_X + THUMB_INSET + REST_THUMB_HALF_W;
+    const maxCx = PAD_X + TRACK_W - THUMB_INSET - REST_THUMB_HALF_W;
+    const thumbCx = minCx + (maxCx - minCx) * prog;
+
+    return host.renderTo(targetCanvas, {
+      mode: 'switch',
+      canvasW: TRACK_W + PAD_X * 2,
+      canvasH: TRACK_H + PAD_Y * 2,
+      dpr,
+      isDark: dark,
+      trackCx: PAD_X + TRACK_W * 0.5,
+      trackCy: PAD_Y + TRACK_H * 0.5,
+      trackHalfW: TRACK_W * 0.5,
+      trackHalfH: TRACK_H * 0.5,
+      trackRadius: TRACK_H * 0.5,
+      thumbCx,
+      thumbCy: PAD_Y + TRACK_H * 0.5,
+      thumbHalfW,
+      thumbHalfH,
+      thumbRadius: thumbHalfH,
+      trigger: trig,
+      deform: s.deform,
+      flowSkew: s.flowSkew,
+      velocityX: s.progressV * (maxCx - minCx),
+      trackColor,
+      pageColor,
+      contentCanvas: null,
+    });
+  }, []);
+
+  const stopLoop = useCallback(() => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+  }, []);
+
+  const runLoop = useCallback(() => {
+    if (rafRef.current !== null) return;
+    lastTimeRef.current = performance.now();
+
+    const tick = (now: number) => {
+      rafRef.current = null;
+      const dt = Math.min(0.033, Math.max(0.001, (now - lastTimeRef.current) / 1000));
+      lastTimeRef.current = now;
+      const s = springRef.current;
+
+      const prevV = s.progressV;
+      const resp = isDraggingRef.current ? 0.075 : 0.30;
+      const damp = isDraggingRef.current ? 0.86 : 0.70;
+      const [np, npv] = stepDampedSpring(s.progress, s.progressV, s.targetProgress, dt, resp, damp);
+      const accel = (npv - prevV) / dt;
+      s.progress = np;
+      s.progressV = npv;
+
+      const travel = Math.min(1.0, Math.abs(s.targetProgress - s.progress) * 2.2 + Math.abs(npv) * 0.25);
+      const rawTrig = Math.min(1.0, Math.max(pressTargetRef.current, isDraggingRef.current ? 1.0 : travel));
+      const [nt, ntv] = stepDampedSpring(
+        s.trigger,
+        s.triggerV,
+        rawTrig,
+        dt,
+        rawTrig > s.trigger ? 0.14 : 0.28,
+        0.84
+      );
+      s.trigger = Math.max(0, Math.min(1.06, nt));
+      s.triggerV = ntv;
+
+      const speedNorm = Math.tanh(Math.abs(npv) / 4.5);
+      const braking = Math.abs(npv) > 0.3 && accel * Math.sign(npv) < -6 ? 0.45 : 0;
+      const [nd, ndv] = stepDampedSpring(s.deform, s.deformV, (speedNorm - braking) * s.trigger, dt, 0.22, 0.45);
+      s.deform = Math.max(-0.5, Math.min(1.0, nd));
+      s.deformV = ndv;
+
+      const [nsk, nskv] = stepDampedSpring(s.flowSkew, s.flowSkewV, Math.tanh(npv / 4.5) * s.trigger, dt, 0.18, 0.65);
+      s.flowSkew = Math.max(-1.0, Math.min(1.0, nsk));
+      s.flowSkewV = nskv;
+
+      renderFrame();
+
+      const settled =
+        !isDraggingRef.current &&
+        pressTargetRef.current <= 0 &&
+        Math.abs(s.progress - s.targetProgress) < 0.002 &&
+        Math.abs(s.progressV) < 0.01 &&
+        s.trigger < 0.004 &&
+        Math.abs(s.deform) < 0.004;
+
+      if (settled) {
+        s.progress = s.targetProgress;
+        s.progressV = 0;
+        s.trigger = 0;
+        s.triggerV = 0;
+        s.deform = 0;
+        s.deformV = 0;
+        s.flowSkew = 0;
+        s.flowSkewV = 0;
+        renderFrame();
+        return;
+      }
+
+      rafRef.current = requestAnimationFrame(tick);
+    };
+
+    rafRef.current = requestAnimationFrame(tick);
+  }, [renderFrame]);
+
+  useLayoutEffect(() => {
+    const ok = renderFrame();
+    setGlActive(ok);
+  }, [isDark, renderFrame]);
+
+  useEffect(() => {
+    if (isDraggingRef.current) return;
+    const nextTarget = checked ? 1 : 0;
+    if (springRef.current.targetProgress !== nextTarget) {
+      springRef.current.targetProgress = nextTarget;
+      runLoop();
+    } else {
+      renderFrame();
+    }
+  }, [checked, renderFrame, runLoop]);
+
+  useEffect(() => {
+    const btn = btnRef.current;
+    if (!btn) return;
+    const handleTouchStart = (e: TouchEvent) => {
+      if (e.cancelable) {
+        e.preventDefault();
+      }
+    };
+    btn.addEventListener('touchstart', handleTouchStart, { passive: false });
+    return () => {
+      btn.removeEventListener('touchstart', handleTouchStart);
+      stopLoop();
+    };
+  }, [stopLoop]);
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (disabled) return;
+    pointerIdRef.current = e.pointerId;
+    startXRef.current = e.clientX;
+    isDraggingRef.current = false;
+    suppressClickRef.current = false;
+    pressTargetRef.current = 1.0;
+    try {
+      btnRef.current?.setPointerCapture(e.pointerId);
+    } catch {
+      void 0;
+    }
+    runLoop();
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (disabled || pointerIdRef.current !== e.pointerId) return;
+    const dx = e.clientX - startXRef.current;
+    if (!isDraggingRef.current && Math.abs(dx) > 4) {
+      isDraggingRef.current = true;
+      suppressClickRef.current = true;
+    }
+    if (!isDraggingRef.current) return;
+    const rect = btnRef.current?.getBoundingClientRect();
+    if (!rect || rect.width <= 0) return;
+    const rawRatio = (e.clientX - rect.left - THUMB_INSET - REST_THUMB_HALF_W) / (TRACK_W - (THUMB_INSET + REST_THUMB_HALF_W) * 2);
+    let bounded = rawRatio;
+    if (rawRatio < 0) {
+      bounded = rubberBand(rawRatio, 0.2, 0.5);
+    } else if (rawRatio > 1) {
+      bounded = 1 + rubberBand(rawRatio - 1, 0.2, 0.5);
+    }
+    springRef.current.targetProgress = bounded;
+    runLoop();
+  };
+
+  const finishPointer = (e: React.PointerEvent<HTMLButtonElement>, commit: boolean) => {
+    if (pointerIdRef.current !== e.pointerId) return;
+    try {
+      if (btnRef.current?.hasPointerCapture(e.pointerId)) {
+        btnRef.current.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      void 0;
+    }
+    const wasDrag = isDraggingRef.current;
+    pointerIdRef.current = null;
+    isDraggingRef.current = false;
+    pressTargetRef.current = 0;
+
+    if (commit) {
+      const nextChecked = wasDrag ? springRef.current.targetProgress >= 0.5 : !checkedRef.current;
+      springRef.current.targetProgress = nextChecked ? 1 : 0;
+      if (nextChecked !== checkedRef.current) {
+        suppressClickRef.current = true;
+        onChange(nextChecked);
+      }
+    } else {
+      springRef.current.targetProgress = checkedRef.current ? 1 : 0;
+    }
+    runLoop();
+  };
+
+  return (
+    <button
+      ref={btnRef}
+      id={id}
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={ariaLabel}
+      title={title || ariaLabel}
+      disabled={disabled}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={(e) => finishPointer(e, true)}
+      onPointerCancel={(e) => finishPointer(e, false)}
+      onContextMenu={(e) => e.preventDefault()}
+      onClick={() => {
+        if (suppressClickRef.current) {
+          suppressClickRef.current = false;
+          return;
+        }
+        if (!disabled) {
+          onChange(!checked);
+        }
+      }}
+      className={cn(
+        'relative inline-flex h-[30px] w-[54px] shrink-0 cursor-pointer items-center overflow-visible rounded-full border-0 bg-transparent select-none',
+        !glActive && 'liquid-switch border',
+        !glActive && (checked ? 'border-(--color-income) bg-(--color-income)' : 'border-(--rule-hairline) bg-(--paper-sunken)'),
+        disabled && 'cursor-not-allowed opacity-40',
+        className
+      )}
+      style={{
+        touchAction: 'none',
+        WebkitTouchCallout: 'none',
+        WebkitUserSelect: 'none',
+        userSelect: 'none',
+      }}
+    >
+      <canvas
+        ref={canvasRef}
+        aria-hidden="true"
+        className={cn(
+          'pointer-events-none absolute -inset-[10px] z-10 h-[50px] w-[74px]',
+          !glActive && 'hidden'
+        )}
+      />
+      {!glActive && (
+        <span
+          className={cn(
+            'liquid-switch-thumb pointer-events-none absolute top-1/2 block size-3.5 -translate-y-1/2 rounded-full bg-(--paper-sheet) shadow-2xs transition-all duration-200',
+            checked ? 'left-[18px]' : 'left-0.5'
+          )}
+        />
+      )}
+    </button>
+  );
+};
