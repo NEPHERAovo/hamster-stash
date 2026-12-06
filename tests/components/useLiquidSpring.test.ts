@@ -25,7 +25,7 @@ describe('useLiquidSpring', () => {
     const dt = 0.016;
     let finalState = result.current.step(dt, targetX, false, 0, 80, 58);
 
-    for (let i = 0; i < 30; i++) {
+    for (let i = 0; i < 85; i++) {
       act(() => {
         finalState = result.current.step(dt, targetX, false, 0, 80, 58);
       });
@@ -78,5 +78,69 @@ describe('useLiquidSpring', () => {
     const state = result.current.step(0.016, 200, false, 0, 80, 58);
     expect(state.dropletX).toBe(200);
     expect(state.dropletVelX).toBe(0);
+  });
+
+  it('elongates horizontally and gently narrows vertically during fast drag without over-squashing', () => {
+    const { result } = renderHook(() => useLiquidSpring());
+
+    act(() => {
+      result.current.step(0.016, 60, false, 1.0, 90, 58);
+    });
+
+    let pressedRest = result.current.step(0.016, 60, false, 1.0, 90, 58);
+    for (let i = 0; i < 16; i++) {
+      act(() => {
+        pressedRest = result.current.step(0.016, 60, false, 1.0, 90, 58);
+      });
+    }
+
+    let fastDrag = pressedRest;
+    for (let i = 1; i <= 6; i++) {
+      act(() => {
+        result.current.setDragPosition(60 + i * 24, 1400);
+        fastDrag = result.current.step(0.016, 200, true, 1.0, 90, 58);
+      });
+    }
+
+    expect(fastDrag.dropletVelX).toBeGreaterThan(500);
+    expect(fastDrag.dropHalfW).toBeGreaterThan(pressedRest.dropHalfW + 3);
+    expect(fastDrag.dropHalfH).toBeLessThan(pressedRest.dropHalfH);
+    expect(fastDrag.dropHalfH).toBeGreaterThanOrEqual(21);
+  });
+
+  it('triggers whole-dock expansion and tap-switch stretch/narrow/rebound followed by clean settling', () => {
+    const { result } = renderHook(() => useLiquidSpring());
+
+    act(() => {
+      result.current.step(0.016, 60, false, 0, 110, 58);
+    });
+
+    let peakDeform = 0;
+    let peakSkew = 0;
+    let peakExpand = 0;
+    let minDeform = 0;
+    let minGlideHalfH = 999;
+    let latest = result.current.step(0.016, 280, false, 1.0, 110, 58);
+
+    for (let i = 0; i < 105; i++) {
+      const press = i < 4 ? 1.0 : 0.0;
+      act(() => {
+        latest = result.current.step(0.016, 280, false, press, 110, 58);
+      });
+      peakDeform = Math.max(peakDeform, latest.deform);
+      minDeform = Math.min(minDeform, latest.deform);
+      peakSkew = Math.max(peakSkew, latest.flowSkew);
+      peakExpand = Math.max(peakExpand, latest.dockExpand);
+      if (i > 4 && i < 24) {
+        minGlideHalfH = Math.min(minGlideHalfH, latest.dropHalfH);
+      }
+    }
+
+    expect(peakExpand).toBeGreaterThan(0.5);
+    expect(peakDeform).toBeGreaterThan(0.55);
+    expect(peakSkew).toBeGreaterThan(0.45);
+    expect(minGlideHalfH).toBeLessThan(27);
+    expect(minDeform).toBeLessThan(-0.15);
+    expect(Math.abs(latest.dropletX - 280)).toBeLessThan(1.0);
   });
 });
