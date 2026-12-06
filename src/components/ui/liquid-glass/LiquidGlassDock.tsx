@@ -9,7 +9,7 @@ import {
   resolveTabLabel,
   resolveTabType,
 } from './drawDockTexture';
-import { paintBackdropStrip } from './backdropProxy';
+import { findVisibleScrollRoot, paintBackdropStrip } from './backdropProxy';
 import { useLiquidSpring } from './useLiquidSpring';
 import { getCategoryIcon } from '../../../utils/categoryIcons';
 import { VelocityTracker, rubberBand } from '../../../utils/gesturePhysics';
@@ -74,6 +74,21 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
   const lastPassiveBackdropRef = useRef(0);
   const backdropLumaRef = useRef(isDark ? 0.1 : 0.92);
   const cachedDockRectRef = useRef({ left: 0, top: 0, width: 0, height: 0 });
+  const backdropBandRef = useRef<{
+    scrollRoot: HTMLElement | null;
+    capturedScrollTop: number;
+    overscanTop: number;
+    bandHeight: number;
+    stripH: number;
+    valid: boolean;
+  }>({
+    scrollRoot: null,
+    capturedScrollTop: 0,
+    overscanTop: 0,
+    bandHeight: 1,
+    stripH: 1,
+    valid: false,
+  });
   const scheduleRenderRef = useRef<(() => void) | null>(null);
   const isRestoringContextRef = useRef(false);
   const velocityTrackerRef = useRef(new VelocityTracker(85));
@@ -270,34 +285,87 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
       const isScrollingBackdrop = now < scrollTrackUntilRef.current;
       const trackingBackdrop = isScrollingBackdrop || now < backdropTrackUntilRef.current;
       const backdropReady = isScrollingBackdrop || now >= backdropPauseUntilRef.current;
-      // Full native rAF (60/120fps) during active page scroll; light throttle only for passive post-tab settle.
-      const canSampleNow =
-        isScrollingBackdrop ||
-        backdropDirtyRef.current ||
-        now - lastPassiveBackdropRef.current >= 48;
-      if (
-        backdropCtx &&
+
+      const stripRect = {
+        left: rect.left - PAD_X,
+        top: rect.top - PAD_Y,
+        width: canvasW,
+        height: canvasH,
+      };
+      const band = backdropBandRef.current;
+      const activeScrollRoot =
+        !backdropDirtyRef.current && band.scrollRoot && band.scrollRoot.isConnected
+          ? band.scrollRoot
+          : findVisibleScrollRoot(stripRect, dockShell);
+      const currentScrollTop = activeScrollRoot ? activeScrollRoot.scrollTop : 0;
+      const scrollDeltaY = band.valid && band.scrollRoot === activeScrollRoot
+        ? currentScrollTop - band.capturedScrollTop
+        : 0;
+      const bandTopEdge = band.overscanTop + scrollDeltaY;
+      const bandOutOfBounds =
+        !band.valid ||
+        band.scrollRoot !== activeScrollRoot ||
+        band.stripH !== canvasH ||
+        bandTopEdge < 20 ||
+        bandTopEdge + canvasH > band.bandHeight - 20;
+
+      // Tall-band GPU UV scroll cache: most scroll frames shift UVs on GPU with zero DOM/2D repaint;
+      // only recapture the overscan band when scroll nears the band edge or DOM mutates.
+      const needsCapture =
         backdropReady &&
-        (backdropDirtyRef.current || trackingBackdrop) &&
-        canSampleNow
-      ) {
+        (backdropDirtyRef.current ||
+          bandOutOfBounds ||
+          (!isScrollingBackdrop && trackingBackdrop && now - lastPassiveBackdropRef.current >= 64));
+
+      if (backdropCtx && needsCapture) {
+        const rootRect = activeScrollRoot?.getBoundingClientRect();
+        const maxSafeTop = rootRect ? Math.max(0, stripRect.top - rootRect.top) : 160;
+        // Bias overscan ahead of active scroll velocity for longer zero-cost GPU UV scroll runs.
+        let rawTopPad = 150;
+        let rawBotPad = 160;
+        if (scrollDeltaY > 8) {
+          rawTopPad = 96;
+          rawBotPad = 240;
+        } else if (scrollDeltaY < -8) {
+          rawTopPad = 220;
+          rawBotPad = 96;
+        }
+        const overscanTop = Math.min(rawTopPad, maxSafeTop);
+        const overscanBot = rawBotPad;
+        const bandHeight = canvasH + overscanTop + overscanBot;
+
         const sample = paintBackdropStrip(
           backdropCanvas,
           backdropCtx,
           {
-            left: rect.left - PAD_X,
-            top: rect.top - PAD_Y,
+            left: stripRect.left,
+            top: stripRect.top - overscanTop,
             width: canvasW,
-            height: canvasH,
+            height: bandHeight,
           },
           currentIsDark,
           dockShell
         );
         backdropLumaRef.current = sample.luma;
         renderer.uploadBackdropCanvas(backdropCanvas);
+        band.scrollRoot = activeScrollRoot;
+        band.capturedScrollTop = currentScrollTop;
+        band.overscanTop = overscanTop;
+        band.bandHeight = bandHeight;
+        band.stripH = canvasH;
+        band.valid = true;
         backdropDirtyRef.current = false;
         lastPassiveBackdropRef.current = now;
       }
+
+      const liveScrollDelta =
+        band.valid && band.scrollRoot === activeScrollRoot
+          ? currentScrollTop - band.capturedScrollTop
+          : 0;
+      const backdropUvScaleY = band.valid ? canvasH / Math.max(1, band.bandHeight) : 1.0;
+      const backdropUvOffsetY = band.valid
+        ? (band.overscanTop + liveScrollDelta) / Math.max(1, band.bandHeight)
+        : 0.0;
 
       const activeIdx = Math.max(
         0,
@@ -345,6 +413,8 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
         velocityX: spring.dropletVelX,
         backdropLuma: backdropLumaRef.current,
         dockShiftX: spring.dockOffsetX,
+        backdropUvScaleY,
+        backdropUvOffsetY,
         refraction: 1.48,
         dispersion: 1.25,
         rimStrength: 0.92,
@@ -388,18 +458,16 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
         target === window ||
         (target instanceof HTMLElement && target.classList.contains('main-scroll-content'))
       ) {
-        backdropDirtyRef.current = true;
         scrollTrackUntilRef.current = performance.now() + 360;
         scheduleRender();
       }
     };
 
-    // Wake 90/120Hz backdrop tracking immediately on page touch drag before WebKit batches scroll events.
+    // Wake 90/120Hz GPU UV scroll tracking immediately on page touch drag (no forced DOM repaint).
     const handlePageTouchMove = (e: TouchEvent) => {
       const target = e.target;
       if (target instanceof Node && dockShell.contains(target)) return;
       scrollTrackUntilRef.current = performance.now() + 360;
-      backdropDirtyRef.current = true;
       scheduleRender();
     };
 

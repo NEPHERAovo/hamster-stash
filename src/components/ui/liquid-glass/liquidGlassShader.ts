@@ -59,6 +59,7 @@ export const FRAGMENT_SHADER_SOURCE = `
   uniform float uVelocity;
   uniform float uBackdropLuma;
   uniform float uDockShiftX;
+  uniform vec2 uBackdropUvTransform;
 
   uniform float uRefraction;
   uniform float uDispersion;
@@ -109,8 +110,13 @@ export const FRAGMENT_SHADER_SOURCE = `
     return src + dst * (1.0 - src.a);
   }
 
-  vec3 sampleLodBackdrop(vec2 uv, float lod) {
+  vec2 mapBackdropUV(vec2 uv) {
     vec2 c = clamp(uv, 0.002, 0.998);
+    return vec2(c.x, clamp(c.y * uBackdropUvTransform.x + uBackdropUvTransform.y, 0.002, 0.998));
+  }
+
+  vec3 sampleLodBackdrop(vec2 uv, float lod) {
+    vec2 c = mapBackdropUV(uv);
     if (lod <= 1.0) {
       return mix(texture2D(uBackdropTex, c).rgb, texture2D(uMidBlurTex, c).rgb, clamp(lod, 0.0, 1.0));
     }
@@ -118,7 +124,7 @@ export const FRAGMENT_SHADER_SOURCE = `
   }
 
   float sampleGpuLuma() {
-    vec3 avg = texture2D(uWideBlurTex, vec2(0.5, 0.5)).rgb;
+    vec3 avg = texture2D(uWideBlurTex, mapBackdropUV(vec2(0.5, 0.5))).rgb;
     float l = dot(avg, vec3(0.2126, 0.7152, 0.0722));
     return mix(uBackdropLuma, l, 0.85);
   }
@@ -168,10 +174,10 @@ export const FRAGMENT_SHADER_SOURCE = `
     float dDockSample = sdRoundBox(pSample - uDockRect.xy, dockHalfSize, dockR);
     float insideDock = 1.0 - smoothstep(-0.5, 0.5, dDockSample);
 
-    vec3 pageCol = texture2D(uBackdropTex, clampedUV).rgb;
+    vec3 pageCol = texture2D(uBackdropTex, mapBackdropUV(clampedUV)).rgb;
     float lod = mix(0.55, 1.85, smoothstep(0.0, 10.0, max(0.0, -dDockSample)));
     vec3 dockBackCol = sampleLodBackdrop(clampedUV, lod);
-    vec3 wideFill = texture2D(uWideBlurTex, clampedUV).rgb;
+    vec3 wideFill = texture2D(uWideBlurTex, mapBackdropUV(clampedUV)).rgb;
     vec3 dockSurface = shadeDockGlass(dockBackCol, wideFill, gpuLuma);
 
     float dockEdgeLine = 1.0 - smoothstep(0.12, 0.95, abs(dDockSample));
@@ -252,7 +258,6 @@ export const FRAGMENT_SHADER_SOURCE = `
     vec2 baseUV = vec2(gl_FragCoord.x / uResolution.x, (uResolution.y - gl_FragCoord.y) / uResolution.y);
     vec2 invSize = 1.0 / max(vec2(1.0), uCanvasSize);
     vec2 glyphShiftUV = vec2(-uDockShiftX * invSize.x, 0.0);
-    float gpuLuma = sampleGpuLuma();
     float refScale = uRefraction / 1.48;
     float dispScale = uDispersion / 1.25;
     float px = 1.0 / max(1.0, uDpr);
@@ -274,55 +279,6 @@ export const FRAGMENT_SHADER_SOURCE = `
     );
     float dockShadowAlpha = smoothstep(10.5, 0.0, dDockAmbient) * (uDark > 0.5 ? 0.18 : 0.024);
     vec3 shadowBase = uDark > 0.5 ? vec3(0.0, 0.0, 0.02) : vec3(0.05, 0.07, 0.14);
-
-    vec2 dockGrad = sdRoundBoxGrad(dockRel, dockHalfSize, dockR);
-    float dockSideWeight = pow(abs(dockGrad.x), 1.6);
-
-    float dockShift = glassProfile(dockInward, 7.5 * refScale, 12.0);
-    float dockAberr = glassProfile(dockInward, 1.3 * dispScale, 8.5);
-    vec2 dockCenterUV = baseUV + dockGrad * dockShift * invSize;
-    vec2 dockUvR = clamp(dockCenterUV + dockGrad * dockAberr * invSize, 0.002, 0.998);
-    vec2 dockUvG = clamp(dockCenterUV, 0.002, 0.998);
-    vec2 dockUvB = clamp(dockCenterUV - dockGrad * dockAberr * invSize, 0.002, 0.998);
-
-    // Continuous 3-level LOD defocus: crystal-sharp outer bevel seamlessly deepening into wide frosted blur.
-    float dockLod = mix(0.25, 1.95, smoothstep(0.0, 9.5, dockInward));
-    vec3 dockBackCol = vec3(
-      sampleLodBackdrop(dockUvR, dockLod).r,
-      sampleLodBackdrop(dockUvG, dockLod).g,
-      sampleLodBackdrop(dockUvB, dockLod).b
-    );
-    vec3 dockWideFill = texture2D(uWideBlurTex, dockUvG).rgb;
-    vec3 dockGlassCol = shadeDockGlass(dockBackCol, dockWideFill, gpuLuma);
-
-    // Subtle rim depth contrast + razor-thin Retina diagonal Key/Fill specular gleam.
-    float dockBevelDepth = (1.0 - smoothstep(0.0, 3.2, dockInward)) * (0.25 + 0.75 * dockSideWeight);
-    dockGlassCol *= 1.0 - dockBevelDepth * (uDark > 0.5 ? 0.08 : 0.028);
-
-    vec2 dockKeyDir = normalize(vec2(-0.74, -0.67));
-    float dockSpecH = max(0.85, 2.8 * px);
-    float dockKeyFill = keyFillHighlight(dockInward, dockGrad, dockSpecH, dockKeyDir, 0.50, 2.2);
-    dockGlassCol = applySpecularBias(
-      dockGlassCol,
-      dockKeyFill * uRimStrength,
-      uDark > 0.5 ? 0.85 : mix(0.42, 0.56, uDockGlow)
-    );
-    float dockSpecLift = dockKeyFill * uRimStrength * (uDark > 0.5 ? 0.16 : 0.14);
-    dockGlassCol = clamp(dockGlassCol + vec3(dockSpecLift), 0.0, 1.0);
-
-    // True Retina 1-physical-pixel glass hairline (whisper-thin top/bottom, crisp curved ends).
-    float dockEdge = 1.0 - smoothstep(0.0, 1.35 * px, abs(dDock));
-    vec3 dockEdgeCol = uDark > 0.5 ? vec3(0.76, 0.80, 0.90) : vec3(0.30, 0.32, 0.38);
-    float dockEdgeAlpha = uDark > 0.5
-      ? mix(0.08, 0.20, dockSideWeight)
-      : mix(0.022, 0.095, dockSideWeight);
-    dockGlassCol = mix(dockGlassCol, dockEdgeCol, dockEdge * dockEdgeAlpha);
-
-    // Synchronize inactive tab icons subtly with whole-TabBar elastic breathing expansion.
-    vec2 dockGlyphUV = clamp(baseUV - (dockRel * invSize) * (0.022 * uDockExpand) + glyphShiftUV, 0.002, 0.998);
-    vec4 inactiveGlyph = texture2D(uInactiveTex, dockGlyphUV);
-    vec3 dockFinalCol = mix(dockGlassCol, inactiveGlyph.rgb, inactiveGlyph.a);
-    float dockFinalAlpha = dockMask * (uDark > 0.5 ? 0.95 : 0.965);
 
     // Asymmetric hydrodynamic teardrop & waist-pinch SDF warp during motion / impact squash.
     vec2 dropRel = p - uDropletRect.xy;
@@ -353,8 +309,71 @@ export const FRAGMENT_SHADER_SOURCE = `
     );
     float dropShadowAlpha = smoothstep(10.5, 0.0, dDropShadow) * (uDark > 0.5 ? 0.22 : 0.036) * uTrigger;
 
+    // Early discard skips ~45% transparent padding pixels before any texture fetches.
+    float dockFinalAlpha = dockMask * (uDark > 0.5 ? 0.95 : 0.965);
     if (dropMask <= 0.001 && dockFinalAlpha <= 0.001 && dockShadowAlpha <= 0.001 && dropShadowAlpha <= 0.001) {
       discard;
+    }
+
+    float lensBlend = smoothstep(0.04, 0.24, uTrigger);
+    float gpuLuma = (dockFinalAlpha > 0.001 || dropMask > 0.001) ? sampleGpuLuma() : uBackdropLuma;
+    vec2 dockGlyphUV = clamp(baseUV - (dockRel * invSize) * (0.022 * uDockExpand) + glyphShiftUV, 0.002, 0.998);
+
+    vec3 dockGlassCol = vec3(0.0);
+    vec3 dockFinalCol = vec3(0.0);
+    if (dockFinalAlpha > 0.001 || (dropMask > 0.001 && lensBlend < 0.999)) {
+      vec2 dockGrad = sdRoundBoxGrad(dockRel, dockHalfSize, dockR);
+      float dockSideWeight = pow(abs(dockGrad.x), 1.6);
+
+      float dockShift = glassProfile(dockInward, 7.5 * refScale, 12.0);
+      float dockAberr = glassProfile(dockInward, 1.3 * dispScale, 8.5);
+      vec2 dockCenterUV = baseUV + dockGrad * dockShift * invSize;
+      vec2 dockUvG = clamp(dockCenterUV, 0.002, 0.998);
+
+      // Continuous 3-level LOD defocus with 1-tap fast path across the dispersion-free dock body.
+      float dockLod = mix(0.25, 1.95, smoothstep(0.0, 9.5, dockInward));
+      vec3 dockBackCol;
+      if (dockAberr < 0.05) {
+        dockBackCol = sampleLodBackdrop(dockUvG, dockLod);
+      } else {
+        vec2 dockUvR = clamp(dockCenterUV + dockGrad * dockAberr * invSize, 0.002, 0.998);
+        vec2 dockUvB = clamp(dockCenterUV - dockGrad * dockAberr * invSize, 0.002, 0.998);
+        dockBackCol = vec3(
+          sampleLodBackdrop(dockUvR, dockLod).r,
+          sampleLodBackdrop(dockUvG, dockLod).g,
+          sampleLodBackdrop(dockUvB, dockLod).b
+        );
+      }
+      vec3 dockWideFill = texture2D(uWideBlurTex, mapBackdropUV(dockUvG)).rgb;
+      dockGlassCol = shadeDockGlass(dockBackCol, dockWideFill, gpuLuma);
+
+      // Subtle rim depth contrast + razor-thin Retina diagonal Key/Fill specular gleam.
+      float dockBevelDepth = (1.0 - smoothstep(0.0, 3.2, dockInward)) * (0.25 + 0.75 * dockSideWeight);
+      dockGlassCol *= 1.0 - dockBevelDepth * (uDark > 0.5 ? 0.08 : 0.028);
+
+      vec2 dockKeyDir = normalize(vec2(-0.74, -0.67));
+      float dockSpecH = max(0.85, 2.8 * px);
+      float dockKeyFill = keyFillHighlight(dockInward, dockGrad, dockSpecH, dockKeyDir, 0.50, 2.2);
+      dockGlassCol = applySpecularBias(
+        dockGlassCol,
+        dockKeyFill * uRimStrength,
+        uDark > 0.5 ? 0.85 : mix(0.42, 0.56, uDockGlow)
+      );
+      float dockSpecLift = dockKeyFill * uRimStrength * (uDark > 0.5 ? 0.16 : 0.14);
+      dockGlassCol = clamp(dockGlassCol + vec3(dockSpecLift), 0.0, 1.0);
+
+      // True Retina 1-physical-pixel glass hairline (whisper-thin top/bottom, crisp curved ends).
+      float dockEdge = 1.0 - smoothstep(0.0, 1.35 * px, abs(dDock));
+      vec3 dockEdgeCol = uDark > 0.5 ? vec3(0.76, 0.80, 0.90) : vec3(0.30, 0.32, 0.38);
+      float dockEdgeAlpha = uDark > 0.5
+        ? mix(0.08, 0.20, dockSideWeight)
+        : mix(0.022, 0.095, dockSideWeight);
+      dockGlassCol = mix(dockGlassCol, dockEdgeCol, dockEdge * dockEdgeAlpha);
+
+      if (dockFinalAlpha > 0.001) {
+        vec4 inactiveGlyph = texture2D(uInactiveTex, dockGlyphUV);
+        dockFinalCol = mix(dockGlassCol, inactiveGlyph.rgb, inactiveGlyph.a);
+      }
     }
 
     // Exact premultiplied Porter-Duff source-over compositing prevents dark AA edge fringing.
@@ -368,7 +387,6 @@ export const FRAGMENT_SHADER_SOURCE = `
 
     // Only evaluate droplet shading & spectral lens fetches inside the droplet mask.
     if (dropMask > 0.001) {
-      float lensBlend = smoothstep(0.04, 0.24, uTrigger);
       vec3 finalDropCol;
 
       vec3 restPillCol = vec3(0.0);

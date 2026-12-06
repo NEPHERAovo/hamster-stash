@@ -29,6 +29,8 @@ export interface LiquidGlassFrameUniforms {
   velocityX: number;
   backdropLuma: number;
   dockShiftX: number;
+  backdropUvScaleY?: number;
+  backdropUvOffsetY?: number;
   refraction: number;
   dispersion: number;
   rimStrength: number;
@@ -51,6 +53,7 @@ const UNIFORM_NAMES = [
   'uVelocity',
   'uBackdropLuma',
   'uDockShiftX',
+  'uBackdropUvTransform',
   'uRefraction',
   'uDispersion',
   'uRimStrength',
@@ -353,6 +356,11 @@ export class LiquidGlassRenderer {
     gl.uniform1f(this.uniforms.uVelocity, u.velocityX);
     gl.uniform1f(this.uniforms.uBackdropLuma, u.backdropLuma);
     gl.uniform1f(this.uniforms.uDockShiftX, u.dockShiftX);
+    gl.uniform2f(
+      this.uniforms.uBackdropUvTransform,
+      u.backdropUvScaleY ?? 1.0,
+      u.backdropUvOffsetY ?? 0.0
+    );
 
     gl.uniform1f(this.uniforms.uRefraction, u.refraction);
     gl.uniform1f(this.uniforms.uDispersion, u.dispersion);

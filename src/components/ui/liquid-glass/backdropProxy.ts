@@ -9,10 +9,10 @@ export interface BackdropSampleResult {
   luma: number;
 }
 
-const MAX_TRAVERSE_NODES = 110;
-// Half CSS resolution cuts CoreGraphics 2D rasterization & texSubImage2D upload by 4x
-// while preserving crisp blurred backdrop refraction behind the frosted dock glass.
-const PROXY_SCALE = 0.5;
+const MAX_TRAVERSE_NODES = 140;
+// High-resolution backdrop sampling (1.25x CSS pixels) made fast by tall-band GPU UV scroll caching,
+// so scrolling shifts UVs on the GPU with zero per-frame DOM/CoreGraphics repaints.
+const PROXY_SCALE = 1.25;
 const PATH2D_CACHE_LIMIT = 128;
 const path2DCache = new Map<string, Path2D>();
 let sharedTextRange: Range | null = null;
@@ -96,7 +96,7 @@ function paintModernViewportBackground(
   ctx.fillRect(0, 0, strip.width, strip.height);
 }
 
-function findVisibleScrollRoot(strip: StripRect, excludeEl: HTMLElement | null): HTMLElement | null {
+export function findVisibleScrollRoot(strip: StripRect, excludeEl: HTMLElement | null): HTMLElement | null {
   if (typeof document === 'undefined') return null;
 
   const candidates = document.querySelectorAll<HTMLElement>('.main-scroll-content');
