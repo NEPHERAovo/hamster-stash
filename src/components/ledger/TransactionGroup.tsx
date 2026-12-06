@@ -26,6 +26,8 @@ export interface TransactionGroupProps {
   contained?: boolean;
   isLoading?: boolean;
   showFullDate?: boolean;
+  periodKey?: string;
+  periodDirection?: 'prev' | 'next' | null;
 }
 
 export const TransactionGroup: React.FC<TransactionGroupProps> = ({
@@ -40,6 +42,8 @@ export const TransactionGroup: React.FC<TransactionGroupProps> = ({
   contained = false,
   isLoading,
   showFullDate = false,
+  periodKey,
+  periodDirection = null,
 }) => {
   const isInitialLoaded = useLedgerStore((s) => s.isInitialLoaded);
   const effectiveLoading = isLoading !== undefined ? isLoading : !isInitialLoaded;
@@ -66,6 +70,10 @@ export const TransactionGroup: React.FC<TransactionGroupProps> = ({
   }, [dataSource, catMap]);
 
   const [filter, setFilter] = useState<'all' | 'reimbursable' | 'major'>('all');
+  const [filterAnimState, setFilterAnimState] = useState<{ periodKey: string | undefined; active: boolean }>({
+    periodKey,
+    active: false,
+  });
   const [searchQuery, setSearchQuery] = useState('');
   const [dismissedFreshId, setDismissedFreshId] = useState<string | null>(null);
   if (!externalFreshTxId && dismissedFreshId !== null) {
@@ -74,7 +82,7 @@ export const TransactionGroup: React.FC<TransactionGroupProps> = ({
   const sentinelRef = useRef<HTMLDivElement>(null);
 
   const isSearching = searchQuery.trim().length > 0;
-  const scopeKey = `${isSearching ? 'search' : 'list'}:${filter}:${searchQuery.trim()}`;
+  const scopeKey = `${periodKey ?? ''}:${isSearching ? 'search' : 'list'}:${filter}:${searchQuery.trim()}`;
   const [pagination, setPagination] = useState<{ key: string; count: number }>({
     key: scopeKey,
     count: pageSize,
@@ -264,6 +272,7 @@ export const TransactionGroup: React.FC<TransactionGroupProps> = ({
                   onClearFreshTx?.();
                 }
                 setFilter(val as 'all' | 'reimbursable' | 'major');
+                setFilterAnimState({ periodKey, active: true });
               }}
               size="sm"
               fullWidth={false}
@@ -272,53 +281,75 @@ export const TransactionGroup: React.FC<TransactionGroupProps> = ({
         </div>
       </div>
 
-      {sortedDates.length === 0 ? (
-        renderEmptyOrLoading()
-      ) : (
-        <section key={effectiveFilter} className="filter-fade-enter relative mt-2 pb-4" id="ledgerSurface">
-          {uiStyle === 'modern' ? (
-            <ModernTransactionGroup
-              visibleDates={visibleDates}
-              groups={groups}
-              offsetMap={offsetMap}
-              expenseNoteMap={expenseNoteMap}
-              catMap={catMap}
-              acctMap={acctMap}
-              activeFreshId={activeFreshId}
-              contained={contained}
-              isSearching={isSearching || showFullDate}
-              onSelectTransaction={onSelectTransaction}
-            />
-          ) : (
-            <PaperTransactionGroup
-              visibleDates={visibleDates}
-              groups={groups}
-              offsetMap={offsetMap}
-              expenseNoteMap={expenseNoteMap}
-              catMap={catMap}
-              acctMap={acctMap}
-              activeFreshId={activeFreshId}
-              contained={contained}
-              isSearching={isSearching || showFullDate}
-              onSelectTransaction={onSelectTransaction}
-            />
-          )}
+      {(() => {
+        const useFilterAnim = filterAnimState.active && filterAnimState.periodKey === periodKey;
+        let surfaceAnimClass = '';
+        if (useFilterAnim) {
+          surfaceAnimClass = 'filter-fade-enter';
+        } else if (periodDirection === 'next') {
+          surfaceAnimClass = 'period-shift-next';
+        } else if (periodDirection === 'prev') {
+          surfaceAnimClass = 'period-shift-prev';
+        }
+        const surfaceKey = useFilterAnim ? `${periodKey ?? 'static'}-${effectiveFilter}` : (periodKey ?? effectiveFilter);
 
-          <div ref={sentinelRef} className="mt-2 flex h-6 items-center justify-center">
-            {hasMore ? (
-              <span className="text-[11px] text-(--ink-faint) opacity-60">
-                正在加载更多流水...
-              </span>
+        if (sortedDates.length === 0) {
+          if (periodDirection && periodKey && !useFilterAnim) {
+            return (
+              <div key={periodKey} className={surfaceAnimClass || undefined}>
+                {renderEmptyOrLoading()}
+              </div>
+            );
+          }
+          return renderEmptyOrLoading();
+        }
+
+        return (
+          <section key={surfaceKey} className={cn(surfaceAnimClass, 'relative mt-2 pb-4')} id="ledgerSurface">
+            {uiStyle === 'modern' ? (
+              <ModernTransactionGroup
+                visibleDates={visibleDates}
+                groups={groups}
+                offsetMap={offsetMap}
+                expenseNoteMap={expenseNoteMap}
+                catMap={catMap}
+                acctMap={acctMap}
+                activeFreshId={activeFreshId}
+                contained={contained}
+                isSearching={isSearching || showFullDate}
+                onSelectTransaction={onSelectTransaction}
+              />
             ) : (
-              sortedDates.length > 0 && (
-                <span className="font-mono text-[10px] tracking-wider text-(--ink-tertiary)/50">
-                  已加载全部 {transactions.length} 笔流水
-                </span>
-              )
+              <PaperTransactionGroup
+                visibleDates={visibleDates}
+                groups={groups}
+                offsetMap={offsetMap}
+                expenseNoteMap={expenseNoteMap}
+                catMap={catMap}
+                acctMap={acctMap}
+                activeFreshId={activeFreshId}
+                contained={contained}
+                isSearching={isSearching || showFullDate}
+                onSelectTransaction={onSelectTransaction}
+              />
             )}
-          </div>
-        </section>
-      )}
+
+            <div ref={sentinelRef} className="mt-2 flex h-6 items-center justify-center">
+              {hasMore ? (
+                <span className="text-[11px] text-(--ink-faint) opacity-60">
+                  正在加载更多流水...
+                </span>
+              ) : (
+                sortedDates.length > 0 && (
+                  <span className="font-mono text-[10px] tracking-wider text-(--ink-tertiary)/50">
+                    已加载全部 {transactions.length} 笔流水
+                  </span>
+                )
+              )}
+            </div>
+          </section>
+        );
+      })()}
     </div>
   );
 };

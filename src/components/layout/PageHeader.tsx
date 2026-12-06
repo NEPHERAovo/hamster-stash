@@ -17,6 +17,8 @@ export interface PageHeaderProps {
   onNextMonth?: () => void;
   showBackToToday?: boolean;
   onBackToToday?: () => void;
+  titleTransitionKey?: string;
+  titleTransitionDirection?: 'prev' | 'next' | null;
   centerTitle?: boolean;
   onDoubleClick?: (e: React.MouseEvent<HTMLElement>) => void;
   className?: string;
@@ -34,6 +36,8 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
   onNextMonth,
   showBackToToday = false,
   onBackToToday,
+  titleTransitionKey,
+  titleTransitionDirection = null,
   centerTitle = false,
   onDoubleClick,
   className,
@@ -41,6 +45,12 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
   const uiStyle = useThemeStore((s) => s.uiStyle);
   const resolvedTitle = uiStyle === 'modern' && modernTitle ? modernTitle : title;
   const lastTapRef = React.useRef(0);
+  let titleAnimClass = '';
+  if (titleTransitionDirection === 'next') {
+    titleAnimClass = 'period-title-next';
+  } else if (titleTransitionDirection === 'prev') {
+    titleAnimClass = 'period-title-prev';
+  }
 
   const handleDoubleClick = (e: React.MouseEvent<HTMLElement>) => {
     const target = e.target as HTMLElement | null;
@@ -104,7 +114,9 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
                 </div>
               )}
               <h1 className="font-serif text-2xl leading-none tracking-tight text-(--ink-solid) not-italic sm:text-[28px]">
-                {resolvedTitle}
+                <span key={titleTransitionKey ?? resolvedTitle} className={cn('inline-block', titleAnimClass)}>
+                  {resolvedTitle}
+                </span>
               </h1>
               {subtitle && (
                 <p className="mt-0.5 font-mono text-[10px] text-(--ink-tertiary)">{subtitle}</p>

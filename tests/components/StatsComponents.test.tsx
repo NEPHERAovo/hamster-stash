@@ -542,8 +542,13 @@ describe('Modular Stats & UI Components', () => {
 
     fireEvent.click(screen.getByLabelText('上一期'));
     const nextTransitionEl = scrollBody?.querySelector('.tab-page-enter');
-    expect(nextTransitionEl).toBeInTheDocument();
-    expect(nextTransitionEl).not.toBe(initialTransitionEl);
+    expect(nextTransitionEl).toBe(initialTransitionEl);
+    expect(dateBar?.querySelector('.period-title-prev')).toBeInTheDocument();
+    expect(scrollBody?.querySelector('.period-shift-prev')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText('下一期'));
+    expect(dateBar?.querySelector('.period-title-next')).toBeInTheDocument();
+    expect(scrollBody?.querySelector('.period-shift-next')).toBeInTheDocument();
   });
 
   it('refreshes open CategoryDetailSubPage live when a transaction changes category', () => {

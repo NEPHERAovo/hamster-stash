@@ -11,6 +11,7 @@ import { PaperIconButton } from '../ui/PaperIconButton';
 export interface BalanceSummaryCardProps {
   summary: MonthSummary;
   monthStr?: string;
+  periodDirection?: 'prev' | 'next' | null;
   isBudgetEnabled?: boolean;
   monthlyBudgetCents?: number | null;
   cashflowOverview?: FutureCashflowOverview | null;
@@ -22,6 +23,8 @@ export interface BalanceSummaryCardProps {
 
 export const BalanceSummaryCard: React.FC<BalanceSummaryCardProps> = ({
   summary,
+  monthStr,
+  periodDirection = null,
   isBudgetEnabled = false,
   monthlyBudgetCents,
   cashflowOverview,
@@ -66,34 +69,39 @@ export const BalanceSummaryCard: React.FC<BalanceSummaryCardProps> = ({
         </span>
       </div>
 
-      <div className="mb-2.5 font-mono text-2xl leading-tight font-bold tracking-tight text-(--ink-solid) tabular-nums sm:text-3xl">
-        ¥ {centsToYuan(summary.totalExpense)}
-      </div>
-
-      <div className="summary-card-divider flex items-center border-(--rule-strong) pt-2 font-mono text-[11px] tabular-nums rule-dashed-t">
-        <div className="flex items-end gap-1 leading-none">
-          <span className="text-[10px] text-(--ink-tertiary)">收入</span>
-          <span className="font-semibold text-(--color-income)">
-            +{centsToYuan(summary.totalIncome)}
-          </span>
+      <div
+        key={periodDirection ? monthStr : undefined}
+        className={periodDirection ? 'period-fade-in' : undefined}
+      >
+        <div className="mb-2.5 font-mono text-2xl leading-tight font-bold tracking-tight text-(--ink-solid) tabular-nums sm:text-3xl">
+          ¥ {centsToYuan(summary.totalExpense)}
         </div>
 
-        <span className="px-2 text-xs leading-none text-(--ink-faint) select-none">–</span>
+        <div className="summary-card-divider flex items-center border-(--rule-strong) pt-2 font-mono text-[11px] tabular-nums rule-dashed-t">
+          <div className="flex items-end gap-1 leading-none">
+            <span className="text-[10px] text-(--ink-tertiary)">收入</span>
+            <span className="font-semibold text-(--color-income)">
+              +{centsToYuan(summary.totalIncome)}
+            </span>
+          </div>
 
-        <div className="flex items-end gap-1 leading-none">
-          <span className="text-[10px] text-(--ink-tertiary)">支出</span>
-          <span className="font-semibold text-(--color-expense)">
-            {centsToYuan(summary.totalExpense)}
-          </span>
-        </div>
+          <span className="px-2 text-xs leading-none text-(--ink-faint) select-none">–</span>
 
-        <span className="px-2 text-xs leading-none text-(--ink-faint) select-none">=</span>
+          <div className="flex items-end gap-1 leading-none">
+            <span className="text-[10px] text-(--ink-tertiary)">支出</span>
+            <span className="font-semibold text-(--color-expense)">
+              {centsToYuan(summary.totalExpense)}
+            </span>
+          </div>
 
-        <div className="flex items-end gap-1 leading-none">
-          <span className="text-[10px] text-(--ink-tertiary)">结余</span>
-          <span className={cn('font-bold', isSurplus ? 'text-(--color-income)' : 'text-(--color-expense)')}>
-            {isSurplus ? '+' : ''}{centsToYuan(summary.netBalance)}
-          </span>
+          <span className="px-2 text-xs leading-none text-(--ink-faint) select-none">=</span>
+
+          <div className="flex items-end gap-1 leading-none">
+            <span className="text-[10px] text-(--ink-tertiary)">结余</span>
+            <span className={cn('font-bold', isSurplus ? 'text-(--color-income)' : 'text-(--color-expense)')}>
+              {isSurplus ? '+' : ''}{centsToYuan(summary.netBalance)}
+            </span>
+          </div>
         </div>
       </div>
 

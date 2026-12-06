@@ -88,6 +88,7 @@ export function App() {
   const [statsMode, setStatsMode] = useState<PeriodMode>('month');
   const [activeCategoryDrilldown, setActiveCategoryDrilldown] = useState<CategoryDrilldownData | null>(null);
   const [isLedgerBudgetOpen, setIsLedgerBudgetOpen] = useState(false);
+  const [ledgerMonthDir, setLedgerMonthDir] = useState<'prev' | 'next' | null>(null);
 
   useEffect(() => {
     if (!freshTxId) return;
@@ -142,15 +143,20 @@ export function App() {
   const isCurrentNaturalMonth = currentMonth === todayMonth;
   const hasPluginSubPage = Boolean(usePluginUIStore((s) => s.activeSubPage));
 
-  const stepMonth = (offset: number) => {
+  const navigateToMonth = (targetMonth: string) => {
     setFreshTxId(null);
-    const nextMonth = stepYearMonth(currentMonth, offset);
-    setCurrentMonth(nextMonth);
+    if (targetMonth !== currentMonth) {
+      setLedgerMonthDir(targetMonth > currentMonth ? 'next' : 'prev');
+    }
+    setCurrentMonth(targetMonth);
+  };
+
+  const stepMonth = (offset: number) => {
+    navigateToMonth(stepYearMonth(currentMonth, offset));
   };
 
   const jumpToCurrentMonth = () => {
-    setFreshTxId(null);
-    setCurrentMonth(todayMonth);
+    navigateToMonth(todayMonth);
   };
 
   const MONTH_NAMES = [
@@ -440,6 +446,8 @@ export function App() {
         <PageHeader
           title={paperMonthTitle}
           modernTitle={modernMonthTitle}
+          titleTransitionKey={currentMonth}
+          titleTransitionDirection={ledgerMonthDir}
           showMonthStep={true}
           onPrevMonth={() => stepMonth(-1)}
           onNextMonth={() => stepMonth(1)}
@@ -529,7 +537,7 @@ export function App() {
           </div>
         </div>
       )}
-      <div key={currentTab === 'ledger' ? `${currentTab}-${currentMonth}` : currentTab} className="tab-header-enter w-full">
+      <div key={currentTab} className="tab-header-enter w-full">
         {renderHeader()}
       </div>
 
@@ -542,7 +550,7 @@ export function App() {
         }
       >
         <div
-          key={currentTab === 'ledger' ? `${currentTab}-${currentMonth}` : currentTab}
+          key={currentTab}
           className={
             currentTab === 'stats'
               ? 'flex min-h-0 w-full flex-1 flex-col'
@@ -555,14 +563,12 @@ export function App() {
                 <BalanceSummaryCard
                   summary={displayMonthSummary}
                   monthStr={currentMonth}
+                  periodDirection={ledgerMonthDir}
                   isBudgetEnabled={isBudgetEnabled}
                   monthlyBudgetCents={ledgerMonthlyBudgetCents}
                   cashflowOverview={cashflowOverview}
                   isCurrentOrFutureMonth={currentMonth >= todayMonth}
-                  onJumpToMonth={(targetMonth) => {
-                    setFreshTxId(null);
-                    setCurrentMonth(targetMonth);
-                  }}
+                  onJumpToMonth={navigateToMonth}
                   onEditBudget={() => setIsLedgerBudgetOpen(true)}
                 />
               </div>
@@ -577,6 +583,8 @@ export function App() {
                   freshTxId={freshTxId}
                   onClearFreshTx={() => setFreshTxId(null)}
                   onSelectTransaction={handleSelectTransaction}
+                  periodKey={currentMonth}
+                  periodDirection={ledgerMonthDir}
                 />
               </div>
             </div>
@@ -806,6 +814,7 @@ export function App() {
           if (tab === currentTab) {
             scrollActiveTabToTop('smooth');
           } else {
+            setLedgerMonthDir(null);
             startTransition(() => {
               setCurrentTab(tab);
             });

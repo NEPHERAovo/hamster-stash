@@ -145,7 +145,15 @@ export const StatsView: React.FC<StatsViewProps> = ({
     return getMonthPeriod(currentDate.format('YYYY-MM'));
   }, [mode, currentDate, customRange]);
 
+  const [periodTransition, setPeriodTransition] = useState<{ mode: PeriodMode; dir: 'prev' | 'next' | null }>({
+    mode,
+    dir: null,
+  });
+  const isModeSwitch = periodTransition.mode !== mode;
+  const activePeriodDir = isModeSwitch ? null : periodTransition.dir;
+
   const handlePrevPeriod = () => {
+    setPeriodTransition({ mode, dir: 'prev' });
     if (mode === 'custom') {
       const s = parseLocalDate(customRange.start);
       const e = parseLocalDate(customRange.end);
@@ -162,6 +170,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
   };
 
   const handleNextPeriod = () => {
+    setPeriodTransition({ mode, dir: 'next' });
     if (mode === 'custom') {
       const s = parseLocalDate(customRange.start);
       const e = parseLocalDate(customRange.end);
@@ -484,6 +493,18 @@ export const StatsView: React.FC<StatsViewProps> = ({
     };
   }, [internalDrilldown, categories, donutItems, periodTransactions]);
 
+  let periodTitleAnim = '';
+  let periodBodyAnim = '';
+  if (activePeriodDir === 'next') {
+    periodTitleAnim = 'period-title-next';
+    periodBodyAnim = 'period-shift-next';
+  } else if (activePeriodDir === 'prev') {
+    periodTitleAnim = 'period-title-prev';
+    periodBodyAnim = 'period-shift-prev';
+  } else if (isModeSwitch) {
+    periodBodyAnim = 'filter-fade-enter';
+  }
+
   return (
     <div className="flex size-full min-h-0 flex-col">
       {!controlledMode && (
@@ -518,21 +539,26 @@ export const StatsView: React.FC<StatsViewProps> = ({
           className="group h-auto max-w-[calc(100%-88px)] min-w-0 gap-1.5 border-0 px-2.5 py-1 font-normal hover:bg-(--paper-sunken)/70"
           title="点击选择日期"
         >
-          <span className="truncate font-serif text-lg tracking-tight text-(--ink-solid) not-italic sm:text-xl">
-            {paperPeriodTitle === modernPeriodTitle ? (
-              paperPeriodTitle
-            ) : (
-              <>
-                <span className="skin-paper-only">{paperPeriodTitle}</span>
-                <span className="skin-modern-only">{modernPeriodTitle}</span>
-              </>
+          <span
+            key={`${mode}-${periodInfo.key}`}
+            className={cn('inline-flex min-w-0 items-center gap-1.5', periodTitleAnim)}
+          >
+            <span className="truncate font-serif text-lg tracking-tight text-(--ink-solid) not-italic sm:text-xl">
+              {paperPeriodTitle === modernPeriodTitle ? (
+                paperPeriodTitle
+              ) : (
+                <>
+                  <span className="skin-paper-only">{paperPeriodTitle}</span>
+                  <span className="skin-modern-only">{modernPeriodTitle}</span>
+                </>
+              )}
+            </span>
+            {weekBadge && (
+              <span className="shrink-0 rounded-(--badge-radius) bg-(--paper-sunken) px-1.5 py-0.5 font-mono text-[10px] text-(--ink-secondary)">
+                {weekBadge}
+              </span>
             )}
           </span>
-          {weekBadge && (
-            <span className="shrink-0 rounded-(--badge-radius) bg-(--paper-sunken) px-1.5 py-0.5 font-mono text-[10px] text-(--ink-secondary)">
-              {weekBadge}
-            </span>
-          )}
           <CaretDownIcon className="size-3.5 shrink-0 text-(--ink-tertiary) transition-transform group-hover:text-(--ink-primary)" />
         </PaperButton>
 
@@ -545,7 +571,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
       </div>
 
       <div className="main-scroll-content flex min-h-0 flex-1 flex-col gap-3.5 overflow-x-hidden overflow-y-auto overscroll-contain px-4 pt-3.5">
-        <div key={`${mode}-${periodInfo.key}`} className="tab-page-enter flex flex-col gap-3.5">
+        <div className="tab-page-enter flex flex-col gap-3.5">
         <div className="tab-stagger-1 flex flex-col gap-2">
         <PaperCard
           rounded="md"
@@ -570,6 +596,8 @@ export const StatsView: React.FC<StatsViewProps> = ({
               />
             </div>
           </div>
+
+          <div key={`${mode}-${periodInfo.key}`} className={cn('space-y-3.5', periodBodyAnim)}>
 
           {isBudgetEnabled &&
             mode === 'month' &&
@@ -751,6 +779,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
               </div>
             </>
           )}
+          </div>
         </PaperCard>
       </div>
 
@@ -783,7 +812,6 @@ export const StatsView: React.FC<StatsViewProps> = ({
         </div>
 
         <TransactionGroup
-          key={periodInfo.key}
           transactions={periodTransactions}
           categories={categories}
           accounts={accounts}
@@ -791,6 +819,8 @@ export const StatsView: React.FC<StatsViewProps> = ({
           pageSize={12}
           contained
           showFullDate={mode !== 'month'}
+          periodKey={`${mode}-${periodInfo.key}`}
+          periodDirection={activePeriodDir}
         />
       </div>
       </div>
@@ -822,19 +852,27 @@ export const StatsView: React.FC<StatsViewProps> = ({
         mode={datePickerMode}
         value={datePickerValue}
         onChange={(val) => {
+          let parsed = parseLocalDate(val);
           if (mode === 'month') {
-            const d = parseLocalDate(`${val}-01`);
-            if (d.isValid()) setCurrentDate(d);
+            parsed = parseLocalDate(`${val}-01`);
           } else if (mode === 'year') {
-            const d = parseLocalDate(`${val}-01-01`);
-            if (d.isValid()) setCurrentDate(d);
-          } else {
-            const d = parseLocalDate(val);
-            if (d.isValid()) setCurrentDate(d);
+            parsed = parseLocalDate(`${val}-01-01`);
+          }
+          if (parsed.isValid()) {
+            const nextStart = parsed.format('YYYY-MM-DD');
+            setPeriodTransition({
+              mode,
+              dir: nextStart >= periodInfo.start ? 'next' : 'prev',
+            });
+            setCurrentDate(parsed);
           }
         }}
         rangeValue={customRange}
         onRangeChange={(range) => {
+          setPeriodTransition({
+            mode,
+            dir: range.start >= customRange.start ? 'next' : 'prev',
+          });
           setCustomRange(range);
         }}
       />
