@@ -51,11 +51,15 @@ export const PaperInput = React.forwardRef<HTMLInputElement, PaperInputProps>(
     };
 
     const hasValue = value !== undefined && value !== null && value !== '';
+    const isSearchField = enterKeyHint === 'search';
 
     return (
       <div
+        data-search={isSearchField ? 'true' : undefined}
+        data-has-value={hasValue ? 'true' : undefined}
         className={cn(
           'relative flex items-center rounded-(--input-radius) border transition-all duration-200',
+          isSearchField && 'liquid-search-field',
           variantStyles[variant],
           sizeStyles[size],
           disabled && 'cursor-not-allowed opacity-50',
@@ -63,7 +67,12 @@ export const PaperInput = React.forwardRef<HTMLInputElement, PaperInputProps>(
         )}
       >
         {leftIcon && (
-          <span className="mr-2 flex shrink-0 items-center text-(--ink-tertiary)">
+          <span
+            className={cn(
+              'mr-2 flex shrink-0 items-center text-(--ink-tertiary) transition-colors duration-200',
+              isSearchField && 'liquid-search-icon'
+            )}
+          >
             {leftIcon}
           </span>
         )}
@@ -85,8 +94,9 @@ export const PaperInput = React.forwardRef<HTMLInputElement, PaperInputProps>(
         {clearable && hasValue && onClear && !disabled && (
           <button
             type="button"
+            aria-label="清除搜索"
             onClick={onClear}
-            className="ml-1 shrink-0 cursor-pointer rounded-full p-0.5 text-(--ink-tertiary) transition-colors hover:bg-(--paper-sunken) hover:text-(--ink-primary)"
+            className="liquid-search-clear ml-1 shrink-0 cursor-pointer rounded-full p-0.5 text-(--ink-tertiary) transition-all duration-150 hover:bg-(--paper-sunken) hover:text-(--ink-primary) active:scale-90"
           >
             <X className="size-3.5 stroke-2" />
           </button>

@@ -26,7 +26,7 @@ export const Toast: React.FC = () => {
     <div className="pointer-events-none fixed inset-x-0 top-0 z-350 flex justify-center px-4 pt-[calc(env(safe-area-inset-top,0px)+12px)]">
       <div
         className={cn(
-          'flex max-w-[88vw] items-center gap-2 rounded-full px-3.5 py-2 text-xs font-medium shadow-[0_4px_16px_rgba(0,0,0,0.14)] backdrop-blur-md select-none sm:max-w-90',
+          'liquid-toast-pill flex max-w-[88vw] items-center gap-2 rounded-full px-3.5 py-2 text-xs font-medium shadow-[0_4px_16px_rgba(0,0,0,0.14)] backdrop-blur-md select-none sm:max-w-90',
           'bg-(--ink-solid)/90 text-(--paper-sheet)',
           'animate-[toastSlideDown_0.22s_cubic-bezier(0.16,1,0.3,1)_forwards]'
         )}

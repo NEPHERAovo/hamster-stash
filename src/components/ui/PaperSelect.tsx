@@ -324,7 +324,7 @@ export const PaperSelect = React.forwardRef<HTMLSelectElement, PaperSelectProps>
                 maxHeight: `${maxListHeight}px`,
               }}
               className={cn(
-                'paper-card fixed z-100 overflow-y-auto rounded-(--radius-sm) border border-(--rule-hairline) bg-(--paper-sheet) p-1 shadow-xl select-none',
+                'paper-card liquid-select-menu fixed z-100 overflow-y-auto rounded-(--radius-sm) border border-(--rule-hairline) bg-(--paper-sheet) p-1 shadow-xl select-none',
                 placement === 'top' ? 'bottom-full' : 'top-full'
               )}
             >

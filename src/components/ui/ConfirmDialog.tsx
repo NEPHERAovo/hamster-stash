@@ -54,7 +54,7 @@ export const ConfirmDialog: React.FC = () => {
 
       <div
         className={cn(
-          'relative z-10 w-full max-w-85 scale-100 p-5 shadow-2xl transition-all duration-200',
+          'liquid-alert-card relative z-10 w-full max-w-85 scale-100 p-5 shadow-2xl transition-all duration-200',
           'paper-card rounded-(--radius-lg) border border-(--rule-hairline) bg-(--paper-sheet)'
         )}
       >
