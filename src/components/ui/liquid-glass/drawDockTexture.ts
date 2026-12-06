@@ -209,9 +209,7 @@ export function drawTabIcon(
   ctx.restore();
 }
 
-export function uploadLayerTexture(
-  gl: WebGLRenderingContext,
-  tex: WebGLTexture,
+export function paintLayerCanvas(
   offCanvas: HTMLCanvasElement,
   offCtx: CanvasRenderingContext2D,
   tabs: DockTabItem[],
@@ -268,6 +266,36 @@ export function uploadLayerTexture(
   });
 
   offCtx.restore();
+}
+
+export function uploadLayerTexture(
+  gl: WebGLRenderingContext,
+  tex: WebGLTexture,
+  offCanvas: HTMLCanvasElement,
+  offCtx: CanvasRenderingContext2D,
+  tabs: DockTabItem[],
+  canvasW: number,
+  canvasH: number,
+  padX: number,
+  padY: number,
+  dockW: number,
+  dpr: number,
+  inkColor: string,
+  svgIconPaths?: string[][]
+): void {
+  paintLayerCanvas(
+    offCanvas,
+    offCtx,
+    tabs,
+    canvasW,
+    canvasH,
+    padX,
+    padY,
+    dockW,
+    dpr,
+    inkColor,
+    svgIconPaths
+  );
 
   gl.bindTexture(gl.TEXTURE_2D, tex);
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);

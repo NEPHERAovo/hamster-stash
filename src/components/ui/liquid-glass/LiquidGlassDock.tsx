@@ -2,6 +2,7 @@ import React, { startTransition, useEffect, useRef, useState } from 'react';
 import { useThemeStore } from '../../../stores/useThemeStore';
 import { LiquidGlassRenderer } from './LiquidGlassRenderer';
 import {
+  paintLayerCanvas,
   uploadLayerTexture,
   extractSvgPathData,
   type DockTabItem,
@@ -10,6 +11,7 @@ import {
   resolveTabType,
 } from './drawDockTexture';
 import { findVisibleScrollRoot, paintBackdropStrip } from './backdropProxy';
+import type { DockWorkerInMessage, DockWorkerOutMessage } from './liquidGlassDock.worker';
 import { useLiquidSpring } from './useLiquidSpring';
 import { getCategoryIcon } from '../../../utils/categoryIcons';
 import { VelocityTracker, rubberBand } from '../../../utils/gesturePhysics';
@@ -25,6 +27,7 @@ export interface LiquidGlassDockProps {
 const SIDE_PAD = 6;
 const PAD_X = 18;
 const PAD_Y = 20;
+const transferredCanvases = new WeakSet<HTMLCanvasElement>();
 
 const FALLBACK_ICON_MAP: Record<string, string> = {
   ledger: 'book-open',
@@ -49,6 +52,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
   const activeSvgRef = useRef<HTMLDivElement>(null);
   const [isGlFallback, setIsGlFallback] = useState(false);
   const [glEpoch, setGlEpoch] = useState(0);
+  const [canvasEpoch, setCanvasEpoch] = useState(0);
 
   const tabsRef = useRef(tabs);
   tabsRef.current = tabs;
@@ -90,6 +94,8 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
     valid: false,
   });
   const scheduleRenderRef = useRef<(() => void) | null>(null);
+  const workerRef = useRef<Worker | null>(null);
+  const workerDisabledRef = useRef(false);
   const isRestoringContextRef = useRef(false);
   const velocityTrackerRef = useRef(new VelocityTracker(85));
 
@@ -148,6 +154,403 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
     const canvas = canvasRef.current;
     const dockShell = dockShellRef.current;
     if (!canvas || !dockShell) return;
+
+    const canUseWorker =
+      !workerDisabledRef.current &&
+      typeof Worker !== 'undefined' &&
+      typeof OffscreenCanvas !== 'undefined' &&
+      typeof createImageBitmap === 'function' &&
+      typeof canvas.transferControlToOffscreen === 'function';
+
+    if (canUseWorker) {
+      if (transferredCanvases.has(canvas)) {
+        setCanvasEpoch((prev) => prev + 1);
+        return;
+      }
+
+      let offscreen: OffscreenCanvas;
+      let worker: Worker;
+      try {
+        offscreen = canvas.transferControlToOffscreen();
+        transferredCanvases.add(canvas);
+        worker = new Worker(new URL('./liquidGlassDock.worker.ts', import.meta.url), {
+          type: 'module',
+        });
+      } catch {
+        workerDisabledRef.current = true;
+        setCanvasEpoch((prev) => prev + 1);
+        return;
+      }
+
+      workerRef.current = worker;
+      let isDestroyed = false;
+      let pumpRafId: number | null = null;
+      let lastCanvasW = 0;
+      let lastCanvasH = 0;
+      let textureUploadPending = false;
+      let backdropUploadPending = false;
+      let workerReady = false;
+
+      const inactiveCanvas = document.createElement('canvas');
+      const inactiveCtx = inactiveCanvas.getContext('2d');
+      const activeCanvas = document.createElement('canvas');
+      const activeCtx = activeCanvas.getContext('2d');
+      const backdropCanvas = document.createElement('canvas');
+      const backdropCtx = backdropCanvas.getContext('2d');
+
+      const postToWorker = (msg: DockWorkerInMessage, transfer?: Transferable[]) => {
+        if (isDestroyed) return;
+        if (transfer && transfer.length > 0) {
+          worker.postMessage(msg, transfer);
+        } else {
+          worker.postMessage(msg);
+        }
+      };
+
+      const resolveActiveIndex = () => {
+        const currentTabs = tabsRef.current;
+        return Math.max(
+          0,
+          currentTabs.findIndex((t) => isTabActive(t, visualActiveTabRef.current))
+        );
+      };
+
+      const syncWorkerConfig = () => {
+        if (!workerReady || isDestroyed) return;
+        let rect = cachedDockRectRef.current;
+        if (rect.width <= 0 || rect.height <= 0) {
+          const measured = dockShell.getBoundingClientRect();
+          rect = { left: measured.left, top: measured.top, width: measured.width, height: measured.height };
+          cachedDockRectRef.current = rect;
+        }
+        if (rect.width <= 0 || rect.height <= 0) return;
+
+        const dpr = Math.max(1.5, Math.min(window.devicePixelRatio || 1, 3));
+        postToWorker({
+          type: 'config',
+          dockW: rect.width,
+          dockH: rect.height,
+          dpr,
+          isDark: isDarkRef.current,
+          tabCount: tabsRef.current.length,
+          activeIdx: resolveActiveIndex(),
+          isPointerDown: isPointerDownRef.current,
+          isDragging: isDraggingRef.current,
+          pressTarget: pressTargetRef.current,
+        });
+      };
+
+      const syncWorkerTextures = () => {
+        if (!workerReady || isDestroyed || textureUploadPending || !inactiveCtx || !activeCtx) return;
+        const rect = cachedDockRectRef.current;
+        if (rect.width <= 0 || rect.height <= 0) return;
+
+        const dockW = rect.width;
+        const dockH = rect.height;
+        const canvasW = dockW + PAD_X * 2;
+        const canvasH = dockH + PAD_Y * 2;
+        if (!texturesDirtyRef.current && canvasW === lastCanvasW && canvasH === lastCanvasH) return;
+
+        const dpr = Math.max(1.5, Math.min(window.devicePixelRatio || 1, 3));
+        const currentTabs = tabsRef.current;
+        const currentIsDark = isDarkRef.current;
+        const inactiveColor = currentIsDark ? '#E8ECF8' : '#1A1E29';
+        const activeColor = currentIsDark ? '#589BFF' : '#007AFF';
+        const inactivePaths = extractSvgPathData(inactiveSvgRef.current);
+        const activePaths = extractSvgPathData(activeSvgRef.current);
+
+        paintLayerCanvas(
+          inactiveCanvas,
+          inactiveCtx,
+          currentTabs,
+          canvasW,
+          canvasH,
+          PAD_X,
+          PAD_Y,
+          dockW,
+          dpr,
+          inactiveColor,
+          inactivePaths
+        );
+        paintLayerCanvas(
+          activeCanvas,
+          activeCtx,
+          currentTabs,
+          canvasW,
+          canvasH,
+          PAD_X,
+          PAD_Y,
+          dockW,
+          dpr,
+          activeColor,
+          activePaths
+        );
+
+        lastCanvasW = canvasW;
+        lastCanvasH = canvasH;
+        texturesDirtyRef.current = false;
+        textureUploadPending = true;
+
+        void Promise.all([createImageBitmap(inactiveCanvas), createImageBitmap(activeCanvas)])
+          .then(([inactiveBmp, activeBmp]) => {
+            textureUploadPending = false;
+            if (isDestroyed) {
+              inactiveBmp.close();
+              activeBmp.close();
+              return;
+            }
+            postToWorker(
+              { type: 'textures', inactive: inactiveBmp, active: activeBmp },
+              [inactiveBmp, activeBmp]
+            );
+            if (texturesDirtyRef.current) {
+              syncWorkerTextures();
+            }
+          })
+          .catch(() => {
+            textureUploadPending = false;
+          });
+      };
+
+      const pumpBackdrop = (now: number) => {
+        pumpRafId = null;
+        if (isDestroyed || !workerReady) return;
+        const rect = cachedDockRectRef.current;
+        if (rect.width <= 0 || rect.height <= 0) return;
+
+        const canvasW = rect.width + PAD_X * 2;
+        const canvasH = rect.height + PAD_Y * 2;
+        const isScrollingBackdrop = now < scrollTrackUntilRef.current;
+        const trackingBackdrop = isScrollingBackdrop || now < backdropTrackUntilRef.current;
+        const backdropReady = isScrollingBackdrop || now >= backdropPauseUntilRef.current;
+
+        const stripRect = {
+          left: rect.left - PAD_X,
+          top: rect.top - PAD_Y,
+          width: canvasW,
+          height: canvasH,
+        };
+        const band = backdropBandRef.current;
+        const activeScrollRoot =
+          !backdropDirtyRef.current && band.scrollRoot && band.scrollRoot.isConnected
+            ? band.scrollRoot
+            : findVisibleScrollRoot(stripRect, dockShell);
+        const currentScrollTop = activeScrollRoot ? activeScrollRoot.scrollTop : 0;
+        const scrollDeltaY =
+          band.valid && band.scrollRoot === activeScrollRoot
+            ? currentScrollTop - band.capturedScrollTop
+            : 0;
+        const bandTopEdge = band.overscanTop + scrollDeltaY;
+        const bandOutOfBounds =
+          !band.valid ||
+          band.scrollRoot !== activeScrollRoot ||
+          band.stripH !== canvasH ||
+          bandTopEdge < 20 ||
+          bandTopEdge + canvasH > band.bandHeight - 20;
+
+        const needsCapture =
+          backdropReady &&
+          !backdropUploadPending &&
+          (backdropDirtyRef.current ||
+            bandOutOfBounds ||
+            (!isScrollingBackdrop && trackingBackdrop && now - lastPassiveBackdropRef.current >= 64));
+
+        if (backdropCtx && needsCapture) {
+          const rootRect = activeScrollRoot?.getBoundingClientRect();
+          const maxSafeTop = rootRect ? Math.max(0, stripRect.top - rootRect.top) : 160;
+          let rawTopPad = 150;
+          let rawBotPad = 160;
+          if (scrollDeltaY > 8) {
+            rawTopPad = 96;
+            rawBotPad = 240;
+          } else if (scrollDeltaY < -8) {
+            rawTopPad = 220;
+            rawBotPad = 96;
+          }
+          const overscanTop = Math.min(rawTopPad, maxSafeTop);
+          const overscanBot = rawBotPad;
+          const bandHeight = canvasH + overscanTop + overscanBot;
+
+          const sample = paintBackdropStrip(
+            backdropCanvas,
+            backdropCtx,
+            {
+              left: stripRect.left,
+              top: stripRect.top - overscanTop,
+              width: canvasW,
+              height: bandHeight,
+            },
+            isDarkRef.current,
+            dockShell
+          );
+          backdropLumaRef.current = sample.luma;
+          band.scrollRoot = activeScrollRoot;
+          band.capturedScrollTop = currentScrollTop;
+          band.overscanTop = overscanTop;
+          band.bandHeight = bandHeight;
+          band.stripH = canvasH;
+          band.valid = true;
+          backdropDirtyRef.current = false;
+          lastPassiveBackdropRef.current = now;
+          backdropUploadPending = true;
+
+          const scaleY = canvasH / Math.max(1, bandHeight);
+          const offsetY = overscanTop / Math.max(1, bandHeight);
+          void createImageBitmap(backdropCanvas)
+            .then((bitmap) => {
+              backdropUploadPending = false;
+              if (isDestroyed) {
+                bitmap.close();
+                return;
+              }
+              postToWorker(
+                { type: 'backdrop', bitmap, luma: sample.luma, scaleY, offsetY },
+                [bitmap]
+              );
+            })
+            .catch(() => {
+              backdropUploadPending = false;
+            });
+        } else if (band.valid) {
+          const scaleY = canvasH / Math.max(1, band.bandHeight);
+          const offsetY = (band.overscanTop + scrollDeltaY) / Math.max(1, band.bandHeight);
+          postToWorker({
+            type: 'scrollUv',
+            scaleY,
+            offsetY,
+            scrolling: isScrollingBackdrop,
+          });
+        }
+
+        if (!isDestroyed && (trackingBackdrop || backdropDirtyRef.current)) {
+          pumpRafId = requestAnimationFrame(pumpBackdrop);
+        }
+      };
+
+      const scheduleWorkerSync = () => {
+        if (isDestroyed) return;
+        syncWorkerConfig();
+        syncWorkerTextures();
+        if (pumpRafId === null && workerReady) {
+          pumpRafId = requestAnimationFrame(pumpBackdrop);
+        }
+      };
+
+      scheduleRenderRef.current = scheduleWorkerSync;
+
+      worker.onmessage = (e: MessageEvent<DockWorkerOutMessage>) => {
+        if (isDestroyed) return;
+        const msg = e.data;
+        if (msg.type === 'ready') {
+          workerReady = true;
+          setIsGlFallback(false);
+          scheduleWorkerSync();
+        } else if (msg.type === 'init-failed') {
+          workerDisabledRef.current = true;
+          setCanvasEpoch((prev) => prev + 1);
+        } else if (msg.type === 'context-lost') {
+          setIsGlFallback(true);
+        } else if (msg.type === 'context-restored') {
+          setIsGlFallback(false);
+          setCanvasEpoch((prev) => prev + 1);
+        } else if (msg.type === 'boost' && boosterRef.current) {
+          boosterRef.current.dataset.active = msg.active ? 'true' : 'false';
+        }
+      };
+
+      worker.onerror = () => {
+        if (isDestroyed) return;
+        workerDisabledRef.current = true;
+        setCanvasEpoch((prev) => prev + 1);
+      };
+
+      postToWorker({ type: 'init', canvas: offscreen }, [offscreen]);
+
+      const handleScroll = (e: Event) => {
+        const target = e.target;
+        if (
+          target === document ||
+          target === window ||
+          (target instanceof HTMLElement && target.classList.contains('main-scroll-content'))
+        ) {
+          scrollTrackUntilRef.current = performance.now() + 360;
+          if (pumpRafId === null && workerReady) {
+            pumpRafId = requestAnimationFrame(pumpBackdrop);
+          }
+        }
+      };
+
+      const handlePageTouchMove = (e: TouchEvent) => {
+        const target = e.target;
+        if (target instanceof Node && dockShell.contains(target)) return;
+        scrollTrackUntilRef.current = performance.now() + 360;
+        if (pumpRafId === null && workerReady) {
+          pumpRafId = requestAnimationFrame(pumpBackdrop);
+        }
+      };
+
+      const handleVisibilityChange = () => {
+        const hidden = document.visibilityState === 'hidden';
+        postToWorker({ type: 'visibility', hidden });
+        if (!hidden) {
+          texturesDirtyRef.current = true;
+          backdropDirtyRef.current = true;
+          scheduleWorkerSync();
+        } else if (pumpRafId !== null) {
+          cancelAnimationFrame(pumpRafId);
+          pumpRafId = null;
+        }
+      };
+
+      let mutationObserver: MutationObserver | null = null;
+      let mutationTimer: number | null = null;
+      if (typeof MutationObserver !== 'undefined') {
+        const observeTarget = document.getElementById('root') || document.body;
+        mutationObserver = new MutationObserver(() => {
+          if (mutationTimer !== null) {
+            window.clearTimeout(mutationTimer);
+          }
+          mutationTimer = window.setTimeout(() => {
+            mutationTimer = null;
+            backdropDirtyRef.current = true;
+            if (pumpRafId === null && workerReady) {
+              pumpRafId = requestAnimationFrame(pumpBackdrop);
+            }
+          }, 150);
+        });
+        mutationObserver.observe(observeTarget, { childList: true, subtree: true });
+      }
+
+      const handleTouchStart = (e: TouchEvent) => {
+        if (e.cancelable) {
+          e.preventDefault();
+        }
+      };
+
+      dockShell.addEventListener('touchstart', handleTouchStart, { passive: false });
+      document.addEventListener('scroll', handleScroll, { passive: true, capture: true });
+      document.addEventListener('touchmove', handlePageTouchMove, { passive: true });
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+
+      return () => {
+        isDestroyed = true;
+        workerRef.current = null;
+        scheduleRenderRef.current = null;
+        if (mutationTimer !== null) {
+          window.clearTimeout(mutationTimer);
+        }
+        mutationObserver?.disconnect();
+        dockShell.removeEventListener('touchstart', handleTouchStart);
+        document.removeEventListener('scroll', handleScroll, true);
+        document.removeEventListener('touchmove', handlePageTouchMove);
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+        if (pumpRafId !== null) {
+          cancelAnimationFrame(pumpRafId);
+        }
+        worker.postMessage({ type: 'dispose' } satisfies DockWorkerInMessage);
+        worker.terminate();
+      };
+    }
 
     let isDestroyed = false;
     let animationFrameId: number | null = null;
@@ -530,7 +933,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
       }
       renderer.dispose(!isRestoringContextRef.current && !canvas.isConnected);
     };
-  }, [glEpoch]);
+  }, [glEpoch, canvasEpoch]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     const dockShell = dockShellRef.current;
@@ -613,15 +1016,27 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
 
       setDragPosition(boundedX, velPxPerSec, edgePushX);
 
+      let nextIdx = 0;
       if (currentTabs.length > 0) {
         const clampedX = Math.max(SIDE_PAD, Math.min(rect.width - SIDE_PAD - 0.001, rawLocalX));
         const tabIdx = Math.floor((clampedX - SIDE_PAD) / colW);
+        nextIdx = tabIdx;
         const selectedTab = currentTabs[tabIdx];
         if (selectedTab) {
           visualActiveTabRef.current = selectedTab.id || selectedTab.path || '';
         }
       }
-      scheduleRenderRef.current?.();
+      if (workerRef.current) {
+        workerRef.current.postMessage({
+          type: 'drag',
+          x: boundedX,
+          velocityX: velPxPerSec,
+          edgePushX,
+          activeIdx: nextIdx,
+        } satisfies DockWorkerInMessage);
+      } else {
+        scheduleRenderRef.current?.();
+      }
     }
   };
 
@@ -738,6 +1153,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
       </div>
 
       <canvas
+        key={canvasEpoch}
         ref={canvasRef}
         id="droplet-canvas"
         className={cn(

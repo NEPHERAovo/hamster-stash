@@ -82,12 +82,15 @@ interface BlurPipeline {
   height: number;
 }
 
+export type LiquidCanvasLike = HTMLCanvasElement | OffscreenCanvas;
+export type LiquidTextureSource = HTMLCanvasElement | ImageBitmap;
+
 export class LiquidGlassRenderer {
   public readonly gl: WebGLRenderingContext;
   public readonly inactiveTex: WebGLTexture;
   public readonly activeTex: WebGLTexture;
   public readonly backdropTex: WebGLTexture;
-  private readonly canvas: HTMLCanvasElement;
+  private readonly canvas: LiquidCanvasLike;
   private readonly program: WebGLProgram;
   private readonly mainAPos: number;
   private readonly buffer: WebGLBuffer | null;
@@ -98,7 +101,7 @@ export class LiquidGlassRenderer {
   private backdropTexH = 0;
 
   private constructor(
-    canvas: HTMLCanvasElement,
+    canvas: LiquidCanvasLike,
     gl: WebGLRenderingContext,
     program: WebGLProgram
   ) {
@@ -261,7 +264,7 @@ export class LiquidGlassRenderer {
     this.hasBlurredBackdrop = true;
   }
 
-  public static create(canvas: HTMLCanvasElement): LiquidGlassRenderer | null {
+  public static create(canvas: LiquidCanvasLike): LiquidGlassRenderer | null {
     // Analytical SDF anti-aliasing renders on a full-screen quad; disable hardware MSAA/depth/stencil
     // to eliminate 4x MSAA resolve bandwidth overhead on mobile GPUs.
     const attrs: WebGLContextAttributes = {
@@ -277,7 +280,7 @@ export class LiquidGlassRenderer {
     try {
       gl =
         (canvas.getContext('webgl2', attrs) as WebGLRenderingContext | null) ||
-        canvas.getContext('webgl', attrs);
+        (canvas.getContext('webgl', attrs) as WebGLRenderingContext | null);
     } catch {
       gl = null;
     }
@@ -305,26 +308,35 @@ export class LiquidGlassRenderer {
     return false;
   }
 
-  public uploadBackdropCanvas(backdropCanvas: HTMLCanvasElement): void {
+  public uploadGlyphSource(target: 'inactive' | 'active', source: LiquidTextureSource): void {
+    const gl = this.gl;
+    if (gl.isContextLost()) return;
+    gl.activeTexture(target === 'inactive' ? gl.TEXTURE0 : gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, target === 'inactive' ? this.inactiveTex : this.activeTex);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+  }
+
+  public uploadBackdropCanvas(backdropSource: LiquidTextureSource): void {
     const gl = this.gl;
     if (gl.isContextLost()) return;
     gl.activeTexture(gl.TEXTURE2);
     gl.bindTexture(gl.TEXTURE_2D, this.backdropTex);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     if (
-      this.backdropTexW === backdropCanvas.width &&
-      this.backdropTexH === backdropCanvas.height &&
+      this.backdropTexW === backdropSource.width &&
+      this.backdropTexH === backdropSource.height &&
       typeof gl.texSubImage2D === 'function'
     ) {
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, backdropCanvas);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, backdropSource);
     } else {
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, backdropCanvas);
-      this.backdropTexW = backdropCanvas.width;
-      this.backdropTexH = backdropCanvas.height;
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, backdropSource);
+      this.backdropTexW = backdropSource.width;
+      this.backdropTexH = backdropSource.height;
     }
 
-    if (this.blur && backdropCanvas.width > 1 && backdropCanvas.height > 1) {
-      this.runSeparableBlur(this.blur, backdropCanvas.width, backdropCanvas.height);
+    if (this.blur && backdropSource.width > 1 && backdropSource.height > 1) {
+      this.runSeparableBlur(this.blur, backdropSource.width, backdropSource.height);
     }
   }
 
