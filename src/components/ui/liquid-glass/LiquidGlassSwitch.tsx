@@ -87,7 +87,7 @@ export const LiquidGlassSwitch: React.FC<PaperSwitchProps> = ({
 
     const minCx = PAD_X + THUMB_INSET + REST_THUMB_HALF_W;
     const maxCx = PAD_X + TRACK_W - THUMB_INSET - REST_THUMB_HALF_W;
-    const edgeOutwardShift = (prog * 2 - 1) * 4.2 * trig;
+    const edgeOutwardShift = (prog * 2 - 1) * 5.0 * trig;
     const thumbCx = minCx + (maxCx - minCx) * prog + edgeOutwardShift;
 
     return host.renderTo(targetCanvas, {

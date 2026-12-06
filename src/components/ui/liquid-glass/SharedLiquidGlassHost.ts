@@ -234,23 +234,23 @@ const CONTROL_GLASS_FRAGMENT_SHADER = `
       lensCol = compositeSpectralContent(lensBg, fgCentreUV, thumbGrad * fgAberr * invSize, thumbPerp * fgBlur * invSize);
       lensCol = mix(lensCol, uDark > 0.5 ? vec3(0.24, 0.27, 0.34) : vec3(0.995, 0.997, 1.0), 0.24 * uTrigger);
     } else {
-      float swBevelH = min(thumbHalf.y * 0.48, 8.8);
+      float swBevelH = min(thumbHalf.y * 0.30, 5.0);
       // Slight interior radial magnification offset makes the track slim cleanly inside the center
       // of the overhanging dome while exposing crisp margins above/below/past the track ends;
-      // damp it near the rim so the curved meniscus refraction cleanly pulls the track into the rim.
-      float centerWeight = smoothstep(0.0, swBevelH * 0.8, thumbInward);
-      vec2 interiorZoom = vec2(dropRel.x * 0.09, dropRel.y * 0.24) * centerWeight * uTrigger;
-      vec2 rawRimPull = -thumbGrad * glassProfile(thumbInward, 14.5 * uTrigger, swBevelH);
-      vec2 rimPull = vec2(rawRimPull.x * 0.52, rawRimPull.y * 0.88);
+      // narrow steep bevel pulls only a razor-thin meniscus along the top/bottom left rim.
+      float centerWeight = smoothstep(0.0, swBevelH * 0.85, thumbInward);
+      vec2 interiorZoom = vec2(dropRel.x * 0.08, dropRel.y * 0.24) * centerWeight * uTrigger;
+      vec2 rawRimPull = -thumbGrad * glassProfile(thumbInward, 9.2 * uTrigger, swBevelH);
+      vec2 rimPull = vec2(rawRimPull.x * 0.34, rawRimPull.y * 0.96);
       vec2 swCentreUV = baseUV + (interiorZoom + rimPull) * invSize;
-      float swAberr = glassProfile(thumbInward, 0.45 * uTrigger, swBevelH * 0.85);
+      float swAberr = glassProfile(thumbInward, 0.32 * uTrigger, swBevelH * 0.85);
       lensCol = sampleSpectralTrack(swCentreUV, thumbGrad * swAberr * invSize, trackHalf, trackR);
 
-      // Vibrancy & saturation boost for the track color seen through the active liquid glass dome.
+      // Refined vibrancy & saturation boost for the track color seen through the active liquid glass dome.
       float luma = dot(lensCol, vec3(0.299, 0.587, 0.114));
-      float satBoost = 1.0 + 0.16 * uTrigger;
+      float satBoost = 1.0 + 0.10 * uTrigger;
       lensCol = clamp(mix(vec3(luma), lensCol, satBoost), 0.0, 1.0);
-      lensCol = clamp(lensCol * (1.0 + 0.04 * uTrigger) + vec3(0.01 * uTrigger), 0.0, 1.0);
+      lensCol = clamp(lensCol * (1.0 + 0.03 * uTrigger) + vec3(0.008 * uTrigger), 0.0, 1.0);
 
       // Subtle glossy meniscus highlight near inner rim without washing out the vibrant track color.
       float rimFresnel = (1.0 - smoothstep(0.0, 4.2, thumbInward)) * (uDark > 0.5 ? 0.16 : 0.09) * uTrigger;
