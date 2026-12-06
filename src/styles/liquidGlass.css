@@ -390,6 +390,21 @@
   animation: periodFadeIn 170ms ease-out both;
 }
 
+/* Dedicated GPU layer isolation for WebGL TabBar and scroll viewport on iOS WebKit */
+[data-ui-style="modern"] #dock-shell {
+  transform: translate3d(0, 0, 0);
+  contain: layout style;
+}
+
+[data-ui-style="modern"] #droplet-canvas {
+  transform: translate3d(0, 0, 0);
+  will-change: transform;
+}
+
+[data-ui-style="modern"] .main-scroll-content {
+  contain: layout style;
+}
+
 @media (prefers-reduced-motion: reduce) {
   [data-ui-style="modern"] .liquid-select-menu,
   [data-ui-style="modern"] .liquid-alert-card,
