@@ -19,11 +19,14 @@ function paintSegmentedContent<T extends string | number>(
   dpr: number,
   isDark: boolean
 ): void {
-  const trackRect = trackEl.getBoundingClientRect();
-  if (trackRect.width <= 0 || trackRect.height <= 0) return;
+  // Measure in untransformed layout coordinates so ancestor CSS entrance rotations
+  // (e.g. modernDropCascade rotateZ) never skew or stagger painted text baselines.
+  const trackW = trackEl.offsetWidth;
+  const trackH = trackEl.offsetHeight;
+  if (trackW <= 0 || trackH <= 0) return;
 
-  const canvasW = trackRect.width + PAD_X * 2;
-  const canvasH = trackRect.height + PAD_Y * 2;
+  const canvasW = trackW + PAD_X * 2;
+  const canvasH = trackH + PAD_Y * 2;
   const pxW = Math.max(1, Math.round(canvasW * dpr));
   const pxH = Math.max(1, Math.round(canvasH * dpr));
 
@@ -40,6 +43,7 @@ function paintSegmentedContent<T extends string | number>(
   const fontFamily =
     '"Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif';
   const inkColor = isDark ? '#F5F6F8' : '#111318';
+  const cy = PAD_Y + trackH * 0.5;
 
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'center';
@@ -48,11 +52,10 @@ function paintSegmentedContent<T extends string | number>(
     const opt = options[i];
     const btn = btnEls[i];
     if (!opt || !btn) continue;
-    const br = btn.getBoundingClientRect();
-    if (br.width <= 0) continue;
+    const btnW = btn.offsetWidth;
+    if (btnW <= 0) continue;
 
-    const cx = PAD_X + (br.left - trackRect.left) + br.width * 0.5;
-    const cy = PAD_Y + (br.top - trackRect.top) + br.height * 0.5;
+    const cx = PAD_X + btn.offsetLeft + btnW * 0.5;
 
     ctx.font = `600 ${fontSize}px ${fontFamily}`;
     const labelW = ctx.measureText(opt.label).width;
@@ -167,8 +170,9 @@ export function LiquidGlassSegToggle<T extends string | number>({
     const host = getSharedLiquidGlassHost();
     if (!host) return false;
 
-    const rect = track.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return false;
+    const trackW = track.offsetWidth;
+    const trackH = track.offsetHeight;
+    if (trackW <= 0 || trackH <= 0) return false;
 
     const dpr = Math.max(1.5, Math.min(window.devicePixelRatio || 1, 3));
     const dark = isDarkRef.current;
@@ -196,7 +200,7 @@ export function LiquidGlassSegToggle<T extends string | number>({
 
     const s = springRef.current;
     const pad = sizeRef.current === 'xs' ? 2 : 3;
-    const baseHalfH = Math.max(10, rect.height * 0.5 - pad);
+    const baseHalfH = Math.max(10, trackH * 0.5 - pad);
     const stretchX = s.deform >= 0 ? s.deform * 7.5 : s.deform * 5.0;
     const narrowY = s.deform >= 0 ? s.deform * 3.2 : s.deform * 2.4;
     const thumbHalfH = Math.max(
@@ -217,17 +221,17 @@ export function LiquidGlassSegToggle<T extends string | number>({
 
     return host.renderTo(targetCanvas, {
       mode: 'segmented',
-      canvasW: rect.width + PAD_X * 2,
-      canvasH: rect.height + PAD_Y * 2,
+      canvasW: trackW + PAD_X * 2,
+      canvasH: trackH + PAD_Y * 2,
       dpr,
       isDark: dark,
-      trackCx: PAD_X + rect.width * 0.5,
-      trackCy: PAD_Y + rect.height * 0.5,
-      trackHalfW: rect.width * 0.5,
-      trackHalfH: rect.height * 0.5,
-      trackRadius: rect.height * 0.5,
+      trackCx: PAD_X + trackW * 0.5,
+      trackCy: PAD_Y + trackH * 0.5,
+      trackHalfW: trackW * 0.5,
+      trackHalfH: trackH * 0.5,
+      trackRadius: trackH * 0.5,
       thumbCx: PAD_X + s.x + s.w * 0.5,
-      thumbCy: PAD_Y + rect.height * 0.5,
+      thumbCy: PAD_Y + trackH * 0.5,
       thumbHalfW,
       thumbHalfH,
       thumbRadius: thumbHalfH,
@@ -337,12 +341,11 @@ export function LiquidGlassSegToggle<T extends string | number>({
       const track = trackRef.current;
       const btn = btnRefs.current[idx];
       if (!track || !btn) return;
-      const trackRect = track.getBoundingClientRect();
-      const btnRect = btn.getBoundingClientRect();
-      if (trackRect.width <= 0 || btnRect.width <= 0) return;
+      const trackW = track.offsetWidth;
+      const nextW = btn.offsetWidth;
+      if (trackW <= 0 || nextW <= 0) return;
 
-      const nextX = btnRect.left - trackRect.left;
-      const nextW = btnRect.width;
+      const nextX = btn.offsetLeft;
       const s = springRef.current;
       s.targetX = nextX;
       s.targetW = nextW;
@@ -379,6 +382,17 @@ export function LiquidGlassSegToggle<T extends string | number>({
     };
     track.addEventListener('touchstart', handleTouchStart, { passive: false });
 
+    let cancelled = false;
+    if (typeof document !== 'undefined' && document.fonts?.ready) {
+      document.fonts.ready.then(() => {
+        if (cancelled) return;
+        contentDirtyRef.current = true;
+        if (!isDraggingRef.current) {
+          measureAndSync(activeIdxRef.current, true);
+        }
+      });
+    }
+
     let ro: ResizeObserver | null = null;
     if (typeof ResizeObserver !== 'undefined') {
       ro = new ResizeObserver(() => {
@@ -391,19 +405,44 @@ export function LiquidGlassSegToggle<T extends string | number>({
     }
 
     return () => {
+      cancelled = true;
       track.removeEventListener('touchstart', handleTouchStart);
       ro?.disconnect();
       stopLoop();
     };
   }, [measureAndSync, stopLoop]);
 
+  const resolveLocalX = (clientX: number): number => {
+    const track = trackRef.current;
+    if (!track) return 0;
+    const rect = track.getBoundingClientRect();
+    const trackW = track.offsetWidth;
+    if (rect.width <= 0 || trackW <= 0) return 0;
+    return ((clientX - rect.left) / rect.width) * trackW;
+  };
+
   const resolveIndexFromClientX = (clientX: number): number => {
     const track = trackRef.current;
     if (!track || options.length === 0) return activeIdx;
-    const rect = track.getBoundingClientRect();
-    if (rect.width <= 0) return activeIdx;
-    const rel = Math.max(0, Math.min(rect.width - 0.01, clientX - rect.left));
-    return Math.min(options.length - 1, Math.floor((rel / rect.width) * options.length));
+    const trackW = track.offsetWidth;
+    if (trackW <= 0) return activeIdx;
+    const localX = Math.max(0, Math.min(trackW, resolveLocalX(clientX)));
+    let bestIdx = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < options.length; i++) {
+      const btn = btnRefs.current[i];
+      if (!btn || btn.offsetWidth <= 0) continue;
+      if (localX >= btn.offsetLeft && localX <= btn.offsetLeft + btn.offsetWidth) {
+        return i;
+      }
+      const center = btn.offsetLeft + btn.offsetWidth * 0.5;
+      const dist = Math.abs(localX - center);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestIdx = i;
+      }
+    }
+    return bestIdx;
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -434,15 +473,22 @@ export function LiquidGlassSegToggle<T extends string | number>({
     }
     if (!isDraggingRef.current) return;
 
-    const rect = track.getBoundingClientRect();
-    if (rect.width <= 0) return;
+    const trackW = track.offsetWidth;
+    if (trackW <= 0) return;
     velocityTrackerRef.current.push(e.clientX, performance.now());
 
+    const localX = resolveLocalX(e.clientX);
+    const hoveredIdx = resolveIndexFromClientX(e.clientX);
+    const hoveredBtn = btnRefs.current[hoveredIdx];
     const s = springRef.current;
+    if (hoveredBtn && hoveredBtn.offsetWidth > 0) {
+      s.targetW = hoveredBtn.offsetWidth;
+    }
+
     const pad = size === 'xs' ? 2 : 4;
     const minX = pad;
-    const maxX = Math.max(minX, rect.width - pad - s.targetW);
-    const rawX = e.clientX - rect.left - s.targetW * 0.5;
+    const maxX = Math.max(minX, trackW - pad - s.targetW);
+    const rawX = localX - s.targetW * 0.5;
     let bounded = rawX;
     if (rawX < minX) {
       bounded = minX + rubberBand(rawX - minX, 22, 0.35);
@@ -451,12 +497,6 @@ export function LiquidGlassSegToggle<T extends string | number>({
     }
     s.targetX = bounded;
     runLoop();
-
-    const hoveredIdx = resolveIndexFromClientX(e.clientX);
-    const hovered = options[hoveredIdx];
-    if (hovered && hovered.value !== value) {
-      onChange(hovered.value);
-    }
   };
 
   const finishPointer = (e: React.PointerEvent<HTMLDivElement>, commit: boolean) => {
@@ -504,8 +544,10 @@ export function LiquidGlassSegToggle<T extends string | number>({
       onPointerCancel={(e) => finishPointer(e, false)}
       onContextMenu={(e) => e.preventDefault()}
       className={cn(
-        'relative inline-flex cursor-pointer items-center overflow-visible rounded-(--toggle-radius) select-none',
-        !glActive && 'seg-toggle-track border border-(--rule-hairline) bg-(--toggle-bg)',
+        'relative inline-flex cursor-pointer items-center overflow-visible rounded-(--toggle-radius) border select-none',
+        glActive
+          ? 'border-transparent'
+          : 'seg-toggle-track border-(--rule-hairline) bg-(--toggle-bg)',
         size === 'xs' ? 'p-0.5' : 'p-1',
         fullWidth && 'w-full',
         className
