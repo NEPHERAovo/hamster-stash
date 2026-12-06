@@ -172,14 +172,14 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
     const backdropCanvas = document.createElement('canvas');
     const backdropCtx = backdropCanvas.getContext('2d');
 
-    let lastTime = performance.now();
+    let lastTime = 0;
     let lastCanvasW = 0;
     let lastCanvasH = 0;
 
     const scheduleRender = () => {
       if (isDestroyed || animationFrameId !== null) return;
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-      lastTime = performance.now();
+      lastTime = 0;
       animationFrameId = requestAnimationFrame(render);
     };
 
@@ -189,7 +189,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
       animationFrameId = null;
       if (isDestroyed || !canvas || !dockShell || renderer.gl.isContextLost()) return;
 
-      const dt = Math.min(0.033, Math.max(0.001, (now - lastTime) / 1000));
+      const dt = lastTime === 0 ? 1 / 120 : Math.min(0.033, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
 
       let rect = cachedDockRectRef.current;
@@ -370,6 +370,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
         const boost =
           isPointerDownRef.current ||
           isDraggingRef.current ||
+          isScrollingBackdrop ||
           Math.abs(spring.dropletVelX) >= 0.5 ||
           spring.smoothTrigger >= 0.002;
         boosterRef.current.dataset.active = boost ? 'true' : 'false';
@@ -388,9 +389,18 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
         (target instanceof HTMLElement && target.classList.contains('main-scroll-content'))
       ) {
         backdropDirtyRef.current = true;
-        scrollTrackUntilRef.current = performance.now() + 260;
+        scrollTrackUntilRef.current = performance.now() + 360;
         scheduleRender();
       }
+    };
+
+    // Wake 90/120Hz backdrop tracking immediately on page touch drag before WebKit batches scroll events.
+    const handlePageTouchMove = (e: TouchEvent) => {
+      const target = e.target;
+      if (target instanceof Node && dockShell.contains(target)) return;
+      scrollTrackUntilRef.current = performance.now() + 360;
+      backdropDirtyRef.current = true;
+      scheduleRender();
     };
 
     const handleVisibilityChange = () => {
@@ -430,6 +440,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
 
     dockShell.addEventListener('touchstart', handleTouchStart, { passive: false });
     document.addEventListener('scroll', handleScroll, { passive: true, capture: true });
+    document.addEventListener('touchmove', handlePageTouchMove, { passive: true });
     document.addEventListener('visibilitychange', handleVisibilityChange);
     scheduleRender();
 
@@ -442,6 +453,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
       mutationObserver?.disconnect();
       dockShell.removeEventListener('touchstart', handleTouchStart);
       document.removeEventListener('scroll', handleScroll, true);
+      document.removeEventListener('touchmove', handlePageTouchMove);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       canvas.removeEventListener('webglcontextlost', handleContextLost);
       canvas.removeEventListener('webglcontextrestored', handleContextRestored);

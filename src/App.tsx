@@ -814,8 +814,8 @@ export function App() {
           if (tab === currentTab) {
             scrollActiveTabToTop('smooth');
           } else {
-            setLedgerMonthDir(null);
             startTransition(() => {
+              setLedgerMonthDir(null);
               setCurrentTab(tab);
             });
             scrollActiveTabToTop('instant');

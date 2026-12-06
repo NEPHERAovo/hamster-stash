@@ -91,6 +91,8 @@ export class LiquidGlassRenderer {
   private readonly uniforms: Record<UniformName, WebGLUniformLocation | null>;
   private blur: BlurPipeline | null = null;
   private hasBlurredBackdrop = false;
+  private backdropTexW = 0;
+  private backdropTexH = 0;
 
   private constructor(
     canvas: HTMLCanvasElement,
@@ -203,8 +205,11 @@ export class LiquidGlassRenderer {
     return true;
   }
 
-  private runSeparableBlur(blur: BlurPipeline, w: number, h: number): void {
+  private runSeparableBlur(blur: BlurPipeline, srcW: number, srcH: number): void {
     const gl = this.gl;
+    // Half-resolution blur FBOs cut GPU fill cost by 4x while yielding an even silkier frosted pyramid.
+    const w = Math.max(2, Math.round(srcW * 0.5));
+    const h = Math.max(2, Math.round(srcH * 0.5));
     if (!this.ensureBlurSize(blur, w, h)) {
       this.hasBlurredBackdrop = false;
       return;
@@ -220,32 +225,32 @@ export class LiquidGlassRenderer {
     gl.viewport(0, 0, w, h);
     gl.uniform2f(blur.uResolution, w, h);
 
-    // Pass 1 -> texB: medium frosted blur (~3.5px effective sigma) for rim-to-body LOD transition.
+    // Pass 1 -> texB: medium frosted blur for rim-to-body LOD transition.
     gl.bindFramebuffer(gl.FRAMEBUFFER, blur.fboA);
     gl.activeTexture(gl.TEXTURE2);
     gl.bindTexture(gl.TEXTURE_2D, this.backdropTex);
     gl.uniform1i(blur.uSourceTex, 2);
-    gl.uniform2f(blur.uDirection, 1.25, 0.0);
+    gl.uniform2f(blur.uDirection, 0.95, 0.0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, blur.fboB);
     gl.activeTexture(gl.TEXTURE3);
     gl.bindTexture(gl.TEXTURE_2D, blur.texA);
     gl.uniform1i(blur.uSourceTex, 3);
-    gl.uniform2f(blur.uDirection, 0.0, 1.25);
+    gl.uniform2f(blur.uDirection, 0.0, 0.95);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
-    // Pass 2 -> texC: wide silky frosted blur (~11px effective sigma) for blur_fill & platter core.
+    // Pass 2 -> texC: wide silky frosted blur for blur_fill & platter core.
     gl.bindFramebuffer(gl.FRAMEBUFFER, blur.fboA);
     gl.bindTexture(gl.TEXTURE_2D, blur.texB);
     gl.uniform1i(blur.uSourceTex, 3);
-    gl.uniform2f(blur.uDirection, 2.6, 0.0);
+    gl.uniform2f(blur.uDirection, 1.95, 0.0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, blur.fboC);
     gl.bindTexture(gl.TEXTURE_2D, blur.texA);
     gl.uniform1i(blur.uSourceTex, 3);
-    gl.uniform2f(blur.uDirection, 0.0, 2.6);
+    gl.uniform2f(blur.uDirection, 0.0, 1.95);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -254,10 +259,15 @@ export class LiquidGlassRenderer {
   }
 
   public static create(canvas: HTMLCanvasElement): LiquidGlassRenderer | null {
+    // Analytical SDF anti-aliasing renders on a full-screen quad; disable hardware MSAA/depth/stencil
+    // to eliminate 4x MSAA resolve bandwidth overhead on mobile GPUs.
     const attrs: WebGLContextAttributes = {
       alpha: true,
-      antialias: true,
+      antialias: false,
+      depth: false,
+      stencil: false,
       premultipliedAlpha: true,
+      powerPreference: 'high-performance',
     };
 
     let gl: WebGLRenderingContext | null;
@@ -298,7 +308,17 @@ export class LiquidGlassRenderer {
     gl.activeTexture(gl.TEXTURE2);
     gl.bindTexture(gl.TEXTURE_2D, this.backdropTex);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, backdropCanvas);
+    if (
+      this.backdropTexW === backdropCanvas.width &&
+      this.backdropTexH === backdropCanvas.height &&
+      typeof gl.texSubImage2D === 'function'
+    ) {
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, backdropCanvas);
+    } else {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, backdropCanvas);
+      this.backdropTexW = backdropCanvas.width;
+      this.backdropTexH = backdropCanvas.height;
+    }
 
     if (this.blur && backdropCanvas.width > 1 && backdropCanvas.height > 1) {
       this.runSeparableBlur(this.blur, backdropCanvas.width, backdropCanvas.height);

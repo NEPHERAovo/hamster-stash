@@ -371,9 +371,12 @@ class SharedLiquidGlassHost {
     const canvas = document.createElement('canvas');
     const attrs: WebGLContextAttributes = {
       alpha: true,
-      antialias: true,
+      antialias: false,
+      depth: false,
+      stencil: false,
       premultipliedAlpha: true,
       preserveDrawingBuffer: true,
+      powerPreference: 'high-performance',
     };
     let gl: WebGLRenderingContext | null;
     try {

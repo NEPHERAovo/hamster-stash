@@ -118,10 +118,7 @@ export const FRAGMENT_SHADER_SOURCE = `
   }
 
   float sampleGpuLuma() {
-    vec3 c0 = texture2D(uWideBlurTex, vec2(0.25, 0.5)).rgb;
-    vec3 c1 = texture2D(uWideBlurTex, vec2(0.50, 0.5)).rgb;
-    vec3 c2 = texture2D(uWideBlurTex, vec2(0.75, 0.5)).rgb;
-    vec3 avg = (c0 + c1 + c2) * 0.3333;
+    vec3 avg = texture2D(uWideBlurTex, vec2(0.5, 0.5)).rgb;
     float l = dot(avg, vec3(0.2126, 0.7152, 0.0722));
     return mix(uBackdropLuma, l, 0.85);
   }
@@ -190,28 +187,33 @@ export const FRAGMENT_SHADER_SOURCE = `
     float dockR,
     float gpuLuma
   ) {
-    vec3 s0 = sampleBackdropUnderLens(centreUV + aberrOffsetUV * 1.0, dockHalfSize, dockR, gpuLuma);
-    vec3 s1 = sampleBackdropUnderLens(centreUV + aberrOffsetUV * 0.6667, dockHalfSize, dockR, gpuLuma);
-    vec3 s2 = sampleBackdropUnderLens(centreUV + aberrOffsetUV * 0.3333, dockHalfSize, dockR, gpuLuma);
-    vec3 s3 = sampleBackdropUnderLens(centreUV, dockHalfSize, dockR, gpuLuma);
-    vec3 s4 = sampleBackdropUnderLens(centreUV - aberrOffsetUV * 0.3333, dockHalfSize, dockR, gpuLuma);
-    vec3 s5 = sampleBackdropUnderLens(centreUV - aberrOffsetUV * 0.6667, dockHalfSize, dockR, gpuLuma);
-    vec3 s6 = sampleBackdropUnderLens(centreUV - aberrOffsetUV * 1.0, dockHalfSize, dockR, gpuLuma);
+    // Fast-path flat interior where dispersion is negligible (1 lookup instead of 5).
+    if (dot(aberrOffsetUV, aberrOffsetUV) < 1e-7) {
+      return sampleBackdropUnderLens(centreUV, dockHalfSize, dockR, gpuLuma);
+    }
+    vec3 s0 = sampleBackdropUnderLens(centreUV + aberrOffsetUV, dockHalfSize, dockR, gpuLuma);
+    vec3 s1 = sampleBackdropUnderLens(centreUV + aberrOffsetUV * 0.5, dockHalfSize, dockR, gpuLuma);
+    vec3 s2 = sampleBackdropUnderLens(centreUV, dockHalfSize, dockR, gpuLuma);
+    vec3 s3 = sampleBackdropUnderLens(centreUV - aberrOffsetUV * 0.5, dockHalfSize, dockR, gpuLuma);
+    vec3 s4 = sampleBackdropUnderLens(centreUV - aberrOffsetUV, dockHalfSize, dockR, gpuLuma);
 
-    float r = (s0.r * 1.0 + s1.r * 0.6667 + s2.r * 0.3333) * 0.5;
-    float g = (s1.g * 0.3333 + s2.g * 0.6667 + s3.g * 1.0 + s4.g * 0.6667 + s5.g * 0.3333) * 0.333333;
-    float b = (s4.b * 0.3333 + s5.b * 0.6667 + s6.b * 1.0) * 0.5;
+    float r = (s0.r * 0.60 + s1.r * 0.40);
+    float g = (s1.g * 0.25 + s2.g * 0.50 + s3.g * 0.25);
+    float b = (s3.b * 0.40 + s4.b * 0.60);
     return vec3(r, g, b);
   }
 
   vec4 sampleSoftGlyphTap(vec2 uv, vec2 perpBlurUV) {
+    if (dot(perpBlurUV, perpBlurUV) < 1e-7) {
+      return texture2D(uActiveTex, clamp(uv, 0.002, 0.998));
+    }
     vec4 a = texture2D(uActiveTex, clamp(uv + perpBlurUV, 0.002, 0.998));
     vec4 b = texture2D(uActiveTex, clamp(uv - perpBlurUV, 0.002, 0.998));
     return (a + b) * 0.5;
   }
 
-  // Tight box-filtered 7-tap spectral dispersion confined to the steep curved meniscus wall:
-  // keeps center glyphs crystal-sharp and avoids disjoint neon pink/cyan RGB glitch bands.
+  // Tight box-filtered 5-tap spectral dispersion confined to the steep curved meniscus wall,
+  // with a 1-tap fast path across the flat droplet center for 90/120fps mobile throughput.
   vec3 compositeSpectralGlyph(
     vec3 bgCol,
     vec2 centreUV,
@@ -220,21 +222,23 @@ export const FRAGMENT_SHADER_SOURCE = `
     vec2 glyphShiftUV
   ) {
     vec2 baseG = centreUV + glyphShiftUV;
-    vec4 t0 = sampleSoftGlyphTap(baseG + aberrOffsetUV * 1.0, blurPerpUV * 0.9);
-    vec4 t1 = sampleSoftGlyphTap(baseG + aberrOffsetUV * 0.6667, blurPerpUV * 0.7);
-    vec4 t2 = sampleSoftGlyphTap(baseG + aberrOffsetUV * 0.3333, blurPerpUV * 0.45);
-    vec4 t3 = sampleSoftGlyphTap(baseG, blurPerpUV * 0.25);
-    vec4 t4 = sampleSoftGlyphTap(baseG - aberrOffsetUV * 0.3333, blurPerpUV * 0.45);
-    vec4 t5 = sampleSoftGlyphTap(baseG - aberrOffsetUV * 0.6667, blurPerpUV * 0.7);
-    vec4 t6 = sampleSoftGlyphTap(baseG - aberrOffsetUV * 1.0, blurPerpUV * 0.9);
+    if (dot(aberrOffsetUV, aberrOffsetUV) < 1e-7 && dot(blurPerpUV, blurPerpUV) < 1e-7) {
+      vec4 t = texture2D(uActiveTex, clamp(baseG, 0.002, 0.998));
+      return mix(bgCol, t.rgb, t.a);
+    }
+    vec4 t0 = sampleSoftGlyphTap(baseG + aberrOffsetUV, blurPerpUV * 0.85);
+    vec4 t1 = sampleSoftGlyphTap(baseG + aberrOffsetUV * 0.5, blurPerpUV * 0.55);
+    vec4 t2 = sampleSoftGlyphTap(baseG, blurPerpUV * 0.25);
+    vec4 t3 = sampleSoftGlyphTap(baseG - aberrOffsetUV * 0.5, blurPerpUV * 0.55);
+    vec4 t4 = sampleSoftGlyphTap(baseG - aberrOffsetUV, blurPerpUV * 0.85);
 
-    float rA = (t0.a * 1.0 + t1.a * 0.6667 + t2.a * 0.3333) * 0.5;
-    float gA = (t1.a * 0.3333 + t2.a * 0.6667 + t3.a * 1.0 + t4.a * 0.6667 + t5.a * 0.3333) * 0.333333;
-    float bA = (t4.a * 0.3333 + t5.a * 0.6667 + t6.a * 1.0) * 0.5;
+    float rA = t0.a * 0.60 + t1.a * 0.40;
+    float gA = t1.a * 0.25 + t2.a * 0.50 + t3.a * 0.25;
+    float bA = t3.a * 0.40 + t4.a * 0.60;
 
-    float rC = (t0.r * t0.a * 1.0 + t1.r * t1.a * 0.6667 + t2.r * t2.a * 0.3333) * 0.5;
-    float gC = (t1.g * t1.a * 0.3333 + t2.g * t2.a * 0.6667 + t3.g * t3.a * 1.0 + t4.g * t4.a * 0.6667 + t5.g * t5.a * 0.3333) * 0.333333;
-    float bC = (t4.b * t4.a * 0.3333 + t5.b * t5.a * 0.6667 + t6.b * t6.a * 1.0) * 0.5;
+    float rC = t0.r * t0.a * 0.60 + t1.r * t1.a * 0.40;
+    float gC = t1.g * t1.a * 0.25 + t2.g * t2.a * 0.50 + t3.g * t3.a * 0.25;
+    float bC = t3.b * t3.a * 0.40 + t4.b * t4.a * 0.60;
 
     return vec3(
       bgCol.r * (1.0 - rA) + rC,
@@ -353,85 +357,98 @@ export const FRAGMENT_SHADER_SOURCE = `
       discard;
     }
 
-    vec2 dropGrad = sdRoundBoxGrad(dropRelW, dropHalfWarp, dropR);
-    vec2 dropPerp = vec2(-dropGrad.y, dropGrad.x);
-    float dropSideWeight = pow(abs(dropGrad.x), 1.4);
-
-    vec3 restPillCol = uDark > 0.5
-      ? mix(dockGlassCol, vec3(0.95, 0.97, 1.0), 0.15)
-      : mix(dockGlassCol, vec3(0.0, 0.0, 0.02), 0.072);
-    vec4 activeGlyphRest = texture2D(uActiveTex, dockGlyphUV);
-    restPillCol = mix(restPillCol, activeGlyphRest.rgb, activeGlyphRest.a);
-
-    // Layer 1 (Background/Dock under droplet): outward glassProfile preserves the protruding outer
-    // backdrop cap and refracts the dock edge smoothly inward.
-    float bgBevelH = min(dropHalfWarp.y * 0.46, 16.5);
-    vec2 bgShiftPx = vec2(
-      glassProfile(dropInward, 9.5 * refScale * uTrigger, bgBevelH),
-      glassProfile(dropInward, 8.2 * refScale * uTrigger, bgBevelH)
-    );
-    vec2 bgCentreUV = baseUV + dropGrad * bgShiftPx * invSize;
-    float bgAberr = glassProfile(dropInward, 3.6 * dispScale * uTrigger, 11.0);
-    vec3 bgCol = sampleSpectralBackdrop(bgCentreUV, dropGrad * bgAberr * invSize, dockHalfSize, dockR, gpuLuma);
-
-    // Subtle grazing crystal lip on outermost 1.6px only (never creates a wide flat white band).
-    float outerBlend = smoothstep(-1.7, -0.1, dDrop) * 0.14 * uTrigger;
-    if (outerBlend > 0.002) {
-      float outerShiftPx = glassProfile(dropInward, 7.5 * refScale * uTrigger, 3.5);
-      vec2 outerUV = baseUV - dropGrad * outerShiftPx * invSize;
-      vec3 outerCol = sampleBackdropUnderLens(outerUV, dockHalfSize, dockR, gpuLuma);
-      bgCol = mix(bgCol, outerCol, outerBlend);
-    }
-
-    // Layer 2 (Foreground glyphs): inward-anchored convex glass dome (zero artificial outward center push)
-    // with radial inward bevel bending and tight box-filtered spectral dispersion on the steep curved rim.
-    float fgBevelH = min(dropHalfWarp.y * 0.52, 17.5);
-    float fgShiftPx = glassProfile(dropInward, 14.5 * refScale * uTrigger, fgBevelH);
-    vec2 fgCentreUV = baseUV - dropGrad * fgShiftPx * invSize;
-    float fgAberrAmp = glassProfile(dropInward, 4.2 * dispScale * uTrigger, 10.5);
-    float fgBlurPx = glassProfile(dropInward, 1.8 * uTrigger, 11.5);
-    vec3 lensCol = compositeSpectralGlyph(
-      bgCol,
-      fgCentreUV,
-      dropGrad * fgAberrAmp * invSize,
-      dropPerp * fgBlurPx * invSize,
-      glyphShiftUV
-    );
-
-    // Physical glass meniscus edge-bleed darkening along curved outer wall provides contrast for specular arcs.
-    float wallRamp = smoothstep(-5.8, -0.25, dDrop);
-    float wallShade = wallRamp * wallRamp * (uDark > 0.5 ? 0.17 : 0.068) * uTrigger;
-    lensCol *= 1.0 - wallShade;
-
-    // Razor-sharp directional Key/Fill specular arcs on diagonal curved shoulders (no flat wide white stripe).
-    float velTilt = clamp(uVelocity * 0.00022, -0.18, 0.18);
-    vec2 dropKeyDir = normalize(vec2(-0.74 + velTilt, -0.67));
-    float dropSpecH = max(0.95, 3.0 * px);
-    float dropKeyFill = keyFillHighlight(dropInward, dropGrad, dropSpecH, dropKeyDir, 0.42, 1.9) * uTrigger;
-    lensCol = applySpecularBias(lensCol, dropKeyFill * uRimStrength, uDark > 0.5 ? 0.95 : 0.65);
-    vec3 gleamTint = uDark > 0.5 ? vec3(0.88, 0.94, 1.0) : vec3(1.0, 1.0, 1.0);
-    lensCol = clamp(lensCol + gleamTint * dropKeyFill * (uDark > 0.5 ? 0.36 : 0.32) * uRimStrength, 0.0, 1.0);
-
-    // True Retina 1.4-physical-pixel continuous 360-degree glass hairline.
-    float dropEdge = (1.0 - smoothstep(0.0, 1.45 * px, abs(dDrop))) * uTrigger;
-    vec3 dropEdgeCol = uDark > 0.5 ? vec3(0.76, 0.82, 0.94) : vec3(0.24, 0.26, 0.32);
-    float dropEdgeAlpha = uDark > 0.5
-      ? mix(0.20, 0.34, dropSideWeight)
-      : mix(0.14, 0.24, dropSideWeight);
-    lensCol = mix(lensCol, dropEdgeCol, dropEdge * dropEdgeAlpha);
-
-    float lensBlend = smoothstep(0.04, 0.24, uTrigger);
-    vec3 finalDropCol = mix(restPillCol, lensCol, lensBlend);
-    float dropAlpha = mix(uDark > 0.5 ? 0.955 : 0.975, 0.992, lensBlend);
-
     // Exact premultiplied Porter-Duff source-over compositing prevents dark AA edge fringing.
     vec4 outPremul = vec4(shadowBase * dockShadowAlpha, dockShadowAlpha);
-    outPremul = overPremul(vec4(dockFinalCol * dockFinalAlpha, dockFinalAlpha), outPremul);
+    if (dockFinalAlpha > 0.001) {
+      outPremul = overPremul(vec4(dockFinalCol * dockFinalAlpha, dockFinalAlpha), outPremul);
+    }
     if (dropShadowAlpha > 0.001) {
       outPremul = overPremul(vec4(shadowBase * dropShadowAlpha, dropShadowAlpha), outPremul);
     }
-    float dropLayerAlpha = dropMask * dropAlpha;
-    if (dropLayerAlpha > 0.001) {
+
+    // Only evaluate droplet shading & spectral lens fetches inside the droplet mask.
+    if (dropMask > 0.001) {
+      float lensBlend = smoothstep(0.04, 0.24, uTrigger);
+      vec3 finalDropCol;
+
+      vec3 restPillCol = vec3(0.0);
+      if (lensBlend < 0.999) {
+        restPillCol = uDark > 0.5
+          ? mix(dockGlassCol, vec3(0.95, 0.97, 1.0), 0.15)
+          : mix(dockGlassCol, vec3(0.0, 0.0, 0.02), 0.072);
+        vec4 activeGlyphRest = texture2D(uActiveTex, dockGlyphUV);
+        restPillCol = mix(restPillCol, activeGlyphRest.rgb, activeGlyphRest.a);
+      }
+
+      if (lensBlend > 0.001) {
+        vec2 dropGrad = sdRoundBoxGrad(dropRelW, dropHalfWarp, dropR);
+        vec2 dropPerp = vec2(-dropGrad.y, dropGrad.x);
+        float dropSideWeight = pow(abs(dropGrad.x), 1.4);
+
+        // Layer 1 (Background/Dock under droplet): outward glassProfile preserves the protruding outer
+        // backdrop cap and refracts the dock edge smoothly inward.
+        float bgBevelH = min(dropHalfWarp.y * 0.46, 16.5);
+        vec2 bgShiftPx = vec2(
+          glassProfile(dropInward, 9.5 * refScale * uTrigger, bgBevelH),
+          glassProfile(dropInward, 8.2 * refScale * uTrigger, bgBevelH)
+        );
+        vec2 bgCentreUV = baseUV + dropGrad * bgShiftPx * invSize;
+        float bgAberr = glassProfile(dropInward, 3.6 * dispScale * uTrigger, 11.0);
+        vec3 bgCol = sampleSpectralBackdrop(bgCentreUV, dropGrad * bgAberr * invSize, dockHalfSize, dockR, gpuLuma);
+
+        // Subtle grazing crystal lip on outermost 1.6px only (never creates a wide flat white band).
+        float outerBlend = smoothstep(-1.7, -0.1, dDrop) * 0.14 * uTrigger;
+        if (outerBlend > 0.002) {
+          float outerShiftPx = glassProfile(dropInward, 7.5 * refScale * uTrigger, 3.5);
+          vec2 outerUV = baseUV - dropGrad * outerShiftPx * invSize;
+          vec3 outerCol = sampleBackdropUnderLens(outerUV, dockHalfSize, dockR, gpuLuma);
+          bgCol = mix(bgCol, outerCol, outerBlend);
+        }
+
+        // Layer 2 (Foreground glyphs): inward-anchored convex glass dome (zero artificial outward center push)
+        // with radial inward bevel bending and tight box-filtered spectral dispersion on the steep curved rim.
+        float fgBevelH = min(dropHalfWarp.y * 0.52, 17.5);
+        float fgShiftPx = glassProfile(dropInward, 14.5 * refScale * uTrigger, fgBevelH);
+        vec2 fgCentreUV = baseUV - dropGrad * fgShiftPx * invSize;
+        float fgAberrAmp = glassProfile(dropInward, 4.2 * dispScale * uTrigger, 10.5);
+        float fgBlurPx = glassProfile(dropInward, 1.8 * uTrigger, 11.5);
+        vec3 lensCol = compositeSpectralGlyph(
+          bgCol,
+          fgCentreUV,
+          dropGrad * fgAberrAmp * invSize,
+          dropPerp * fgBlurPx * invSize,
+          glyphShiftUV
+        );
+
+        // Physical glass meniscus edge-bleed darkening along curved outer wall provides contrast for specular arcs.
+        float wallRamp = smoothstep(-5.8, -0.25, dDrop);
+        float wallShade = wallRamp * wallRamp * (uDark > 0.5 ? 0.17 : 0.068) * uTrigger;
+        lensCol *= 1.0 - wallShade;
+
+        // Razor-sharp directional Key/Fill specular arcs on diagonal curved shoulders (no flat wide white stripe).
+        float velTilt = clamp(uVelocity * 0.00022, -0.18, 0.18);
+        vec2 dropKeyDir = normalize(vec2(-0.74 + velTilt, -0.67));
+        float dropSpecH = max(0.95, 3.0 * px);
+        float dropKeyFill = keyFillHighlight(dropInward, dropGrad, dropSpecH, dropKeyDir, 0.42, 1.9) * uTrigger;
+        lensCol = applySpecularBias(lensCol, dropKeyFill * uRimStrength, uDark > 0.5 ? 0.95 : 0.65);
+        vec3 gleamTint = uDark > 0.5 ? vec3(0.88, 0.94, 1.0) : vec3(1.0, 1.0, 1.0);
+        lensCol = clamp(lensCol + gleamTint * dropKeyFill * (uDark > 0.5 ? 0.36 : 0.32) * uRimStrength, 0.0, 1.0);
+
+        // True Retina 1.4-physical-pixel continuous 360-degree glass hairline.
+        float dropEdge = (1.0 - smoothstep(0.0, 1.45 * px, abs(dDrop))) * uTrigger;
+        vec3 dropEdgeCol = uDark > 0.5 ? vec3(0.76, 0.82, 0.94) : vec3(0.24, 0.26, 0.32);
+        float dropEdgeAlpha = uDark > 0.5
+          ? mix(0.20, 0.34, dropSideWeight)
+          : mix(0.14, 0.24, dropSideWeight);
+        lensCol = mix(lensCol, dropEdgeCol, dropEdge * dropEdgeAlpha);
+
+        finalDropCol = mix(restPillCol, lensCol, lensBlend);
+      } else {
+        finalDropCol = restPillCol;
+      }
+
+      float dropAlpha = mix(uDark > 0.5 ? 0.955 : 0.975, 0.992, lensBlend);
+      float dropLayerAlpha = dropMask * dropAlpha;
       outPremul = overPremul(vec4(finalDropCol * dropLayerAlpha, dropLayerAlpha), outPremul);
     }
 
