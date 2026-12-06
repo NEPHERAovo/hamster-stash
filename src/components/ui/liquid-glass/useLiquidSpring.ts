@@ -80,8 +80,8 @@ export function useLiquidSpring() {
         s.dropletVelX,
         targetX,
         dt,
-        0.56,
-        0.68
+        0.68,
+        0.78
       );
       s.dropletX = nextX;
       s.dropletVelX = nextV;
@@ -95,7 +95,7 @@ export function useLiquidSpring() {
     const accelX = (s.dropletVelX - prevVelX) / Math.max(0.001, dt);
     s.prevVelX = s.dropletVelX;
 
-    const pressRate = pressTarget > s.pressAmount ? 30 : 18;
+    const pressRate = pressTarget > s.pressAmount ? 30 : 22;
     s.pressAmount += (pressTarget - s.pressAmount) * Math.min(1, dt * pressRate);
 
     const distToTarget = isDragging
@@ -107,14 +107,14 @@ export function useLiquidSpring() {
     const travelEnergy = isDragging ? 1.0 : Math.max(velEnergy, distEnergy * 0.95, reboundEnergy);
 
     const rawTrigger = Math.min(1.0, Math.max(s.pressAmount, travelEnergy));
-    const triggerResponse = rawTrigger > s.smoothTrigger ? 0.16 : 0.30;
+    const triggerResponse = rawTrigger > s.smoothTrigger ? 0.14 : 0.18;
     const [nextTrigger, nextTriggerVel] = stepDampedSpring(
       s.smoothTrigger,
       s.triggerVel,
       rawTrigger,
       dt,
       triggerResponse,
-      0.86
+      0.88
     );
     s.smoothTrigger = Math.max(0, Math.min(1.1, nextTrigger));
     s.triggerVel = nextTriggerVel;
@@ -130,7 +130,7 @@ export function useLiquidSpring() {
       s.dockGlowVel,
       glowTarget,
       dt,
-      glowTarget > s.dockGlow ? 0.42 : 0.36,
+      glowTarget > s.dockGlow ? 0.34 : 0.20,
       0.94
     );
     s.dockGlow = Math.max(0, Math.min(1.0, nextGlow));
@@ -140,15 +140,15 @@ export function useLiquidSpring() {
       s.dockGlowVel = 0;
     }
 
-    // Lively underdamped whole-TabBar breathing expansion on press/drag.
+    // Lively underdamped whole-TabBar breathing expansion on press/drag with crisp rebound.
     const expandTarget = Math.min(1.0, Math.max(pressTarget, travelEnergy * 0.70));
     const [nextExpand, nextExpandVel] = stepDampedSpring(
       s.dockExpand,
       s.dockExpandVel,
       expandTarget,
       dt,
-      expandTarget > s.dockExpand ? 0.28 : 0.38,
-      0.60
+      expandTarget > s.dockExpand ? 0.24 : 0.21,
+      expandTarget > s.dockExpand ? 0.62 : 0.72
     );
     s.dockExpand = Math.max(-0.08, Math.min(1.22, nextExpand));
     s.dockExpandVel = nextExpandVel;
@@ -159,11 +159,11 @@ export function useLiquidSpring() {
 
     // Two-phase viscoelastic droplet deformation:
     // - Launch/glide stretches horizontally and visibly pinches vertically (volume-conserving).
-    // - Braking deceleration injects strong negative squash impulse for visible jelly compression + rebound.
-    const speedNorm = Math.tanh(Math.abs(s.dropletVelX) / 280);
-    const launchStretch = !isDragging ? Math.min(0.85, distEnergy * 0.92) : 0;
-    const isBraking = Math.abs(s.dropletVelX) > 15 && accelX * Math.sign(s.dropletVelX) < -150;
-    const brakingSignal = isBraking ? Math.tanh(Math.abs(accelX) / 1500) * 0.78 : 0;
+    // - Braking deceleration injects negative squash impulse with a crisp, snappy elastic rebound.
+    const speedNorm = Math.tanh(Math.abs(s.dropletVelX) / 260);
+    const launchStretch = !isDragging ? Math.min(0.88, distEnergy * 0.96) : 0;
+    const isBraking = Math.abs(s.dropletVelX) > 15 && accelX * Math.sign(s.dropletVelX) < -120;
+    const brakingSignal = isBraking ? Math.tanh(Math.abs(accelX) / 1300) * 0.85 : 0;
     const targetDeform =
       (Math.max(speedNorm, launchStretch) - brakingSignal) *
       Math.min(1.0, Math.max(s.smoothTrigger, distEnergy));
@@ -172,8 +172,8 @@ export function useLiquidSpring() {
       s.deformVel,
       targetDeform,
       dt,
-      0.25,
-      0.42
+      0.165,
+      0.52
     );
     s.deform = Math.max(-0.62, Math.min(1.0, nextDeform));
     s.deformVel = nextDeformVel;
@@ -188,14 +188,14 @@ export function useLiquidSpring() {
     }
 
     // Signed hydrodynamic flow skew drives asymmetric teardrop trailing taper in GLSL.
-    const targetSkew = Math.tanh(s.dropletVelX / 270) * Math.min(1.0, Math.max(s.smoothTrigger, velEnergy));
+    const targetSkew = Math.tanh(s.dropletVelX / 250) * Math.min(1.0, Math.max(s.smoothTrigger, velEnergy));
     const [nextSkew, nextSkewVel] = stepDampedSpring(
       s.flowSkew,
       s.flowSkewVel,
       targetSkew,
       dt,
-      0.28,
-      0.60
+      0.20,
+      0.66
     );
     s.flowSkew = Math.max(-1.0, Math.min(1.0, nextSkew));
     s.flowSkewVel = nextSkewVel;

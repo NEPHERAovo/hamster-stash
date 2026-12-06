@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef, useMemo } from 'react';
+import { startTransition, useEffect, useState, useRef, useMemo } from 'react';
 import { GearIcon as Settings, PencilSimpleIcon as Pencil } from '@phosphor-icons/react';
 import {
   AppShell,
@@ -806,7 +806,9 @@ export function App() {
           if (tab === currentTab) {
             scrollActiveTabToTop('smooth');
           } else {
-            setCurrentTab(tab);
+            startTransition(() => {
+              setCurrentTab(tab);
+            });
             scrollActiveTabToTop('instant');
           }
         }}
