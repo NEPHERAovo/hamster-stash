@@ -176,13 +176,18 @@ const CONTROL_GLASS_FRAGMENT_SHADER = `
     float thumbMask = 1.0 - smoothstep(-aa, aa, dThumb);
     float thumbInward = max(0.0, -dThumb);
 
+    float shadowSpread = uMode > 0.5 ? mix(3.8, 4.2, uTrigger) : mix(4.5, 8.5, uTrigger);
+    vec2 shadowShrink = uMode > 0.5 ? vec2(2.2, 1.2) : vec2(0.8, 0.4);
     float dThumbShadow = sdRoundBox(
-      dropRel - vec2(0.0, mix(1.4, 2.4, uTrigger)),
-      max(vec2(1.5), thumbHalf - vec2(0.8, 0.4)),
-      max(1.0, thumbR - 0.6)
+      dropRel - vec2(0.0, uMode > 0.5 ? mix(1.2, 1.8, uTrigger) : mix(1.4, 2.4, uTrigger)),
+      max(vec2(1.5), thumbHalf - shadowShrink),
+      max(1.0, thumbR - 1.2)
     );
-    float thumbShadowAlpha = smoothstep(mix(4.5, 8.5, uTrigger), 0.0, dThumbShadow)
-      * mix(uDark > 0.5 ? 0.24 : 0.075, uDark > 0.5 ? 0.30 : 0.065, uTrigger);
+    float shadowFalloff = smoothstep(shadowSpread, 0.0, dThumbShadow);
+    float shadowGain = uMode > 0.5
+      ? mix(uDark > 0.5 ? 0.18 : 0.055, uDark > 0.5 ? 0.10 : 0.016, uTrigger)
+      : mix(uDark > 0.5 ? 0.24 : 0.075, uDark > 0.5 ? 0.30 : 0.065, uTrigger);
+    float thumbShadowAlpha = shadowFalloff * shadowFalloff * shadowGain;
     vec3 shadowBase = uDark > 0.5 ? vec3(0.0, 0.0, 0.02) : vec3(0.05, 0.07, 0.14);
 
     if (thumbMask <= 0.001 && trackAlpha <= 0.001 && thumbShadowAlpha <= 0.001) {
