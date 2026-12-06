@@ -27,14 +27,13 @@
   --lg-shadow-lens: 0 8px 22px -4px rgba(0, 0, 0, 0.56), 0 1px 4px rgba(0, 0, 0, 0.36);
 }
 
-/* 3D Cylindrical UIPickerView Glass Wheel */
+/* 3D Cylindrical UIPickerView Glass Wheel (no nested backdrop-filter over moving items for 60/120fps iOS scroll) */
 [data-ui-style="modern"] .time-wheel-shell {
   border-radius: 20px;
   border-color: var(--lg-rim-border);
   background: var(--lg-surface-rest);
   box-shadow: var(--lg-rim-specular);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  contain: layout paint;
 }
 
 [data-ui-style="modern"] .time-wheel-lens {
@@ -43,8 +42,6 @@
   border: 0.5px solid var(--lg-rim-border);
   background: var(--lg-pill-rest);
   box-shadow: var(--lg-rim-specular-strong), var(--lg-shadow-lens);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
 }
 
 /* Liquid Glass Segmented Control (UISegmentedControl) */
