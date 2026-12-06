@@ -1,0 +1,375 @@
+export interface StripRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+export interface BackdropSampleResult {
+  luma: number;
+}
+
+const MAX_TRAVERSE_NODES = 220;
+const PROXY_SCALE = 1.0;
+
+function parseCssAlpha(color: string): number {
+  if (!color || color === 'transparent' || color === 'rgba(0, 0, 0, 0)') {
+    return 0;
+  }
+  const slashMatch = /\/\s*([\d.]+)(%?)\s*\)$/.exec(color);
+  if (slashMatch) {
+    const val = Number(slashMatch[1]);
+    return slashMatch[2] === '%' ? val / 100 : val;
+  }
+  const rgbaMatch = /rgba\(\s*[\d.]+\s*,\s*[\d.]+\s*,\s*[\d.]+\s*,\s*([\d.]+)\s*\)/.exec(color);
+  if (rgbaMatch) {
+    return Number(rgbaMatch[1]);
+  }
+  return 1;
+}
+
+function drawRoundedRectPath(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+): void {
+  const radius = Math.max(0, Math.min(r, w * 0.5, h * 0.5));
+  ctx.beginPath();
+  if (ctx.roundRect) {
+    ctx.roundRect(x, y, w, h, radius);
+  } else {
+    ctx.moveTo(x + radius, y);
+    ctx.lineTo(x + w - radius, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
+    ctx.lineTo(x + w, y + h - radius);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+    ctx.lineTo(x + radius, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
+    ctx.lineTo(x, y + radius);
+    ctx.quadraticCurveTo(x, y, x + radius, y);
+    ctx.closePath();
+  }
+}
+
+function paintModernViewportBackground(
+  ctx: CanvasRenderingContext2D,
+  strip: StripRect,
+  isDark: boolean
+): void {
+  const vw = typeof window !== 'undefined' ? window.innerWidth || 390 : 390;
+  const vh = typeof window !== 'undefined' ? window.innerHeight || 844 : 844;
+  const cx = vw * 0.2 - strip.left;
+  const cy = -strip.top;
+  const outerRadius = Math.hypot(vw, vh) * 0.65;
+
+  const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(1, outerRadius));
+  if (isDark) {
+    grad.addColorStop(0, '#161B30');
+    grad.addColorStop(0.55, '#090A0D');
+    grad.addColorStop(1, '#090A0D');
+  } else {
+    grad.addColorStop(0, '#E4ECFF');
+    grad.addColorStop(0.55, '#F4F3F8');
+    grad.addColorStop(1, '#F4F3F8');
+  }
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, strip.width, strip.height);
+}
+
+function findVisibleScrollRoot(strip: StripRect, excludeEl: HTMLElement | null): HTMLElement | null {
+  if (typeof document === 'undefined') return null;
+
+  const candidates = document.querySelectorAll<HTMLElement>('.main-scroll-content');
+  let best: HTMLElement | null = null;
+  let bestArea = 0;
+
+  for (const el of candidates) {
+    if (excludeEl && (el === excludeEl || excludeEl.contains(el))) continue;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) continue;
+
+    const ix = Math.max(0, Math.min(rect.right, strip.left + strip.width) - Math.max(rect.left, strip.left));
+    const iy = Math.max(0, Math.min(rect.bottom, strip.top + strip.height) - Math.max(rect.top, strip.top));
+    const area = ix * iy;
+    if (area > bestArea) {
+      bestArea = area;
+      best = el;
+    }
+  }
+
+  return best ?? document.getElementById('root');
+}
+
+function paintSvgElement(
+  ctx: CanvasRenderingContext2D,
+  svg: SVGSVGElement,
+  strip: StripRect
+): void {
+  const rect = svg.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return;
+
+  const style = window.getComputedStyle(svg);
+  const inkColor = style.color || style.stroke || '#111318';
+
+  if (rect.width <= 44 && rect.height <= 44) {
+    const viewBox = svg.getAttribute('viewBox');
+    const paths = svg.querySelectorAll('path');
+    if (paths.length > 0 && typeof Path2D !== 'undefined') {
+      const vbParts = viewBox ? viewBox.trim().split(/[\s,]+/).map(Number) : [0, 0, 256, 256];
+      const vbW = vbParts[2] > 0 ? vbParts[2] : 256;
+      const vbH = vbParts[3] > 0 ? vbParts[3] : 256;
+      ctx.save();
+      ctx.translate(rect.left - strip.left, rect.top - strip.top);
+      ctx.scale(rect.width / vbW, rect.height / vbH);
+      ctx.fillStyle = inkColor;
+      for (const p of paths) {
+        const d = p.getAttribute('d');
+        if (d) ctx.fill(new Path2D(d));
+      }
+      ctx.restore();
+      return;
+    }
+
+    const cx = rect.left - strip.left + rect.width * 0.5;
+    const cy = rect.top - strip.top + rect.height * 0.5;
+    ctx.fillStyle = inkColor;
+    ctx.beginPath();
+    ctx.arc(cx, cy, Math.min(rect.width, rect.height) * 0.34, 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
+
+  const shapes = svg.querySelectorAll<SVGGeometryElement>('rect, circle, path');
+  let count = 0;
+  for (const shape of shapes) {
+    if (count++ > 32) break;
+    const sRect = shape.getBoundingClientRect();
+    if (
+      sRect.width <= 0 ||
+      sRect.height <= 0 ||
+      sRect.bottom < strip.top ||
+      sRect.top > strip.top + strip.height ||
+      sRect.right < strip.left ||
+      sRect.left > strip.left + strip.width
+    ) {
+      continue;
+    }
+    const shapeStyle = window.getComputedStyle(shape);
+    const fill = shapeStyle.fill;
+    const stroke = shapeStyle.stroke;
+    const hasFill = fill && fill !== 'none' && parseCssAlpha(fill) > 0.05;
+    const hasStroke = stroke && stroke !== 'none' && parseCssAlpha(stroke) > 0.05;
+    if (!hasFill && !hasStroke) continue;
+
+    ctx.fillStyle = hasFill ? fill : stroke;
+    drawRoundedRectPath(
+      ctx,
+      sRect.left - strip.left,
+      sRect.top - strip.top,
+      sRect.width,
+      sRect.height,
+      Math.min(sRect.width, sRect.height) * 0.25
+    );
+    ctx.fill();
+  }
+}
+
+function paintTextNode(
+  ctx: CanvasRenderingContext2D,
+  range: Range | null,
+  textNode: Text,
+  parentRect: DOMRect,
+  style: CSSStyleDeclaration,
+  strip: StripRect,
+  isDark: boolean
+): void {
+  const value = textNode.nodeValue?.trim();
+  if (!value) return;
+
+  const fontSize = parseFloat(style.fontSize) || 13;
+  const fontWeight = style.fontWeight || '500';
+  ctx.fillStyle = style.color || (isDark ? '#F5F6F8' : '#111318');
+  ctx.font = `${fontWeight} ${fontSize}px -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif`;
+  ctx.textBaseline = 'middle';
+
+  if (range) {
+    try {
+      range.selectNodeContents(textNode);
+      const tRect = range.getBoundingClientRect();
+      if (tRect.width > 0 && tRect.height > 0) {
+        if (
+          tRect.bottom < strip.top ||
+          tRect.top > strip.top + strip.height ||
+          tRect.right < strip.left ||
+          tRect.left > strip.left + strip.width
+        ) {
+          return;
+        }
+        ctx.textAlign = 'left';
+        ctx.fillText(value, tRect.left - strip.left, tRect.top - strip.top + tRect.height * 0.5, tRect.width + 2);
+        return;
+      }
+    } catch {
+      void 0;
+    }
+  }
+
+  const x = parentRect.left - strip.left;
+  const y = parentRect.top - strip.top;
+  const padLeft = parseFloat(style.paddingLeft) || 0;
+  const padRight = parseFloat(style.paddingRight) || 0;
+  const textAlign = style.textAlign;
+
+  let textX = x + padLeft;
+  if (textAlign === 'right' || textAlign === 'end') {
+    ctx.textAlign = 'right';
+    textX = x + parentRect.width - padRight;
+  } else if (textAlign === 'center') {
+    ctx.textAlign = 'center';
+    textX = x + parentRect.width * 0.5;
+  } else {
+    ctx.textAlign = 'left';
+  }
+  ctx.fillText(value, textX, y + parentRect.height * 0.5, Math.max(10, parentRect.width - padLeft - padRight));
+}
+
+export function paintBackdropStrip(
+  canvas: HTMLCanvasElement,
+  ctx: CanvasRenderingContext2D,
+  strip: StripRect,
+  isDark: boolean,
+  excludeEl: HTMLElement | null
+): BackdropSampleResult {
+  const pixelW = Math.max(2, Math.round(strip.width * PROXY_SCALE));
+  const pixelH = Math.max(2, Math.round(strip.height * PROXY_SCALE));
+
+  if (canvas.width !== pixelW || canvas.height !== pixelH) {
+    canvas.width = pixelW;
+    canvas.height = pixelH;
+  }
+
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, pixelW, pixelH);
+  ctx.scale(PROXY_SCALE, PROXY_SCALE);
+
+  paintModernViewportBackground(ctx, strip, isDark);
+
+  const root = findVisibleScrollRoot(strip, excludeEl);
+  const textRange = typeof document !== 'undefined' && typeof document.createRange === 'function'
+    ? document.createRange()
+    : null;
+
+  if (root && typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
+    const stripRight = strip.left + strip.width;
+    const stripBottom = strip.top + strip.height;
+    let visited = 0;
+
+    const walk = (el: Element): void => {
+      if (visited >= MAX_TRAVERSE_NODES) return;
+      if (excludeEl && (el === excludeEl || excludeEl.contains(el))) return;
+      if (el.id === 'dock-shell' || el.classList.contains('floating-action-dock')) return;
+
+      const rect = el.getBoundingClientRect();
+      if (
+        rect.width <= 0 ||
+        rect.height <= 0 ||
+        rect.bottom < strip.top ||
+        rect.top > stripBottom ||
+        rect.right < strip.left ||
+        rect.left > stripRight
+      ) {
+        return;
+      }
+
+      visited++;
+
+      if (el instanceof SVGSVGElement) {
+        paintSvgElement(ctx, el, strip);
+        return;
+      }
+
+      if (el instanceof HTMLElement) {
+        const style = window.getComputedStyle(el);
+        const opacity = style.opacity === '' ? 1 : Number(style.opacity);
+        if (style.visibility === 'hidden' || style.display === 'none' || opacity <= 0.02) {
+          return;
+        }
+
+        const x = rect.left - strip.left;
+        const y = rect.top - strip.top;
+        const radius = parseFloat(style.borderTopLeftRadius) || 0;
+        const bgAlpha = parseCssAlpha(style.backgroundColor);
+        const shouldClip = /hidden|clip|auto|scroll/.test(`${style.overflowX} ${style.overflowY}`);
+        const isImg = el instanceof HTMLImageElement && el.complete && el.naturalWidth > 0;
+
+        ctx.save();
+        if (opacity < 0.995) {
+          ctx.globalAlpha *= opacity;
+        }
+
+        if (shouldClip || isImg) {
+          drawRoundedRectPath(ctx, x, y, rect.width, rect.height, radius);
+          if (bgAlpha > 0.02) {
+            ctx.fillStyle = style.backgroundColor;
+            ctx.fill();
+            if (style.boxShadow && style.boxShadow !== 'none' && rect.width > 120) {
+              ctx.strokeStyle = isDark ? 'rgba(255, 255, 255, 0.07)' : 'rgba(17, 19, 24, 0.06)';
+              ctx.lineWidth = 1;
+              ctx.stroke();
+            }
+          }
+          if (typeof ctx.clip === 'function') {
+            ctx.clip();
+          }
+        } else if (bgAlpha > 0.02) {
+          ctx.fillStyle = style.backgroundColor;
+          drawRoundedRectPath(ctx, x, y, rect.width, rect.height, radius);
+          ctx.fill();
+        }
+
+        if (isImg) {
+          try {
+            ctx.drawImage(el, x, y, rect.width, rect.height);
+          } catch {
+            void 0;
+          }
+        }
+
+        const borderBottomW = parseFloat(style.borderBottomWidth) || 0;
+        if (borderBottomW > 0 && parseCssAlpha(style.borderBottomColor) > 0.02) {
+          ctx.fillStyle = style.borderBottomColor;
+          ctx.fillRect(x, y + rect.height - borderBottomW, rect.width, borderBottomW);
+        }
+
+        for (let node = el.firstChild; node; node = node.nextSibling) {
+          if (node.nodeType === Node.TEXT_NODE) {
+            paintTextNode(ctx, textRange, node as Text, rect, style, strip, isDark);
+          } else if (node instanceof Element) {
+            walk(node);
+            if (visited >= MAX_TRAVERSE_NODES) break;
+          }
+        }
+
+        ctx.restore();
+        return;
+      }
+
+      for (let child = el.firstElementChild; child; child = child.nextElementSibling) {
+        walk(child);
+        if (visited >= MAX_TRAVERSE_NODES) break;
+      }
+    };
+
+    walk(root);
+  }
+
+  ctx.restore();
+
+  // Avoid getImageData() GPU-to-CPU stalls during 60/120Hz scrolling;
+  // backdrop luminance is sampled directly on the GPU inside the fragment shader.
+  return { luma: isDark ? 0.1 : 0.92 };
+}
