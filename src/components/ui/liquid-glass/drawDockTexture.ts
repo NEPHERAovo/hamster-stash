@@ -81,6 +81,42 @@ export function resolveTabLabel(tab: DockTabItem): string {
   return tab.id || tab.path || '';
 }
 
+export function extractSvgPathData(container: HTMLElement | null): string[][] {
+  if (!container) return [];
+  const svgs = container.querySelectorAll('svg');
+  const result: string[][] = [];
+  for (const svg of svgs) {
+    const paths: string[] = [];
+    for (const pathEl of svg.querySelectorAll('path')) {
+      const d = pathEl.getAttribute('d');
+      if (d) paths.push(d);
+    }
+    result.push(paths);
+  }
+  return result;
+}
+
+function drawPhosphorPaths(
+  ctx: CanvasRenderingContext2D,
+  paths: string[],
+  cx: number,
+  cy: number,
+  size: number,
+  color: string
+): boolean {
+  if (paths.length === 0 || typeof Path2D === 'undefined') return false;
+  const scale = size / 256;
+  ctx.save();
+  ctx.translate(cx - size * 0.5, cy - size * 0.5);
+  ctx.scale(scale, scale);
+  ctx.fillStyle = color;
+  for (const d of paths) {
+    ctx.fill(new Path2D(d));
+  }
+  ctx.restore();
+  return true;
+}
+
 export function drawTabIcon(
   ctx: CanvasRenderingContext2D,
   type: DockTabType,
@@ -185,7 +221,8 @@ export function uploadLayerTexture(
   padY: number,
   dockW: number,
   dpr: number,
-  inkColor: string
+  inkColor: string,
+  svgIconPaths?: string[][]
 ): void {
   const texW = Math.max(1, Math.round(canvasW * dpr));
   const texH = Math.max(1, Math.round(canvasH * dpr));
@@ -196,6 +233,7 @@ export function uploadLayerTexture(
   }
 
   offCtx.save();
+  offCtx.setTransform(1, 0, 0, 1, 0, 0);
   offCtx.clearRect(0, 0, texW, texH);
   offCtx.scale(dpr, dpr);
 
@@ -215,7 +253,11 @@ export function uploadLayerTexture(
     const label = resolveTabLabel(tab);
 
     const iconY = Math.round((padY + dockH * 0.35) * dpr) / dpr;
-    drawTabIcon(offCtx, tabType, cx, iconY, inkColor);
+    const paths = tabType === 'generic' ? svgIconPaths?.[i] : undefined;
+    const drewSvg = paths ? drawPhosphorPaths(offCtx, paths, cx, iconY, 20, inkColor) : false;
+    if (!drewSvg) {
+      drawTabIcon(offCtx, tabType, cx, iconY, inkColor);
+    }
 
     const labelY = Math.round((padY + dockH * 0.72) * dpr) / dpr;
     offCtx.font = '600 11px -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif';

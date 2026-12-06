@@ -5,6 +5,36 @@ export const VERTEX_SHADER_SOURCE = `
   }
 `;
 
+export const SEPARABLE_BLUR_FRAGMENT_SHADER_SOURCE = `
+  #ifdef GL_FRAGMENT_PRECISION_HIGH
+  precision highp float;
+  #else
+  precision mediump float;
+  #endif
+
+  uniform sampler2D uSourceTex;
+  uniform vec2 uResolution;
+  uniform vec2 uDirection;
+
+  void main() {
+    vec2 uv = gl_FragCoord.xy / max(vec2(1.0), uResolution);
+    vec2 stepUV = uDirection / max(vec2(1.0), uResolution);
+
+    vec4 sum = texture2D(uSourceTex, clamp(uv, 0.002, 0.998)) * 0.227027;
+    sum += texture2D(uSourceTex, clamp(uv + stepUV * 1.384615, 0.002, 0.998)) * 0.316216;
+    sum += texture2D(uSourceTex, clamp(uv - stepUV * 1.384615, 0.002, 0.998)) * 0.316216;
+    sum += texture2D(uSourceTex, clamp(uv + stepUV * 3.230769, 0.002, 0.998)) * 0.070270;
+    sum += texture2D(uSourceTex, clamp(uv - stepUV * 3.230769, 0.002, 0.998)) * 0.070270;
+    gl_FragColor = sum;
+  }
+`;
+
+// Multi-level Liquid Glass optical pipeline:
+// - 3-level continuous LOD blur pyramid (sharp / midBlur / wideBlur) with blur_fill (darken/lighten)
+//   so resting TabBar shows a cool smoky-gray frosted veil that illuminates cleanly to white on press.
+// - Hydrodynamic teardrop/waist-pinch SDF deformation driven by uDeform & uFlowSkew.
+// - Inward-anchored foreground glassProfile refraction with tight box-filtered spectral dispersion
+//   and razor-sharp angular Key/Fill specular highlights (no wide flat white edge band).
 export const FRAGMENT_SHADER_SOURCE = `
   #ifdef GL_FRAGMENT_PRECISION_HIGH
   precision highp float;
@@ -22,6 +52,13 @@ export const FRAGMENT_SHADER_SOURCE = `
   uniform float uDockRadius;
   uniform float uDropletRadius;
   uniform float uTrigger;
+  uniform float uDockGlow;
+  uniform float uDockExpand;
+  uniform float uDeform;
+  uniform float uFlowSkew;
+  uniform float uVelocity;
+  uniform float uBackdropLuma;
+  uniform float uDockShiftX;
 
   uniform float uRefraction;
   uniform float uDispersion;
@@ -29,183 +66,377 @@ export const FRAGMENT_SHADER_SOURCE = `
 
   uniform sampler2D uInactiveTex;
   uniform sampler2D uActiveTex;
+  uniform sampler2D uBackdropTex;
+  uniform sampler2D uMidBlurTex;
+  uniform sampler2D uWideBlurTex;
 
   float sdRoundBox(vec2 p, vec2 b, float r) {
     vec2 q = abs(p) - b + r;
     return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
   }
 
-  vec3 sampleUnderGlass(vec2 uv, vec2 dockHalfSize, float dropR) {
-    vec2 clampedUV = clamp(uv, 0.001, 0.999);
+  vec2 sdRoundBoxGrad(vec2 p, vec2 b, float r) {
+    vec2 q = abs(p) - (b - r);
+    if (max(q.x, q.y) > 0.0) {
+      return normalize(sign(p) * max(q, 0.0) + vec2(1e-5));
+    }
+    return abs(q.x) > abs(q.y) ? vec2(sign(p.x), 0.0) : vec2(0.0, sign(p.y));
+  }
+
+  float glassProfile(float depth, float amount, float height) {
+    float s = clamp(depth / max(height, 0.001), 0.0, 1.0);
+    return amount * (1.0 - sqrt(max(0.0, (2.0 - s) * s)));
+  }
+
+  float keyFillHighlight(float depth, vec2 grad, float height, vec2 keyDir, float spread, float gainBias) {
+    if (depth < -0.5 || depth > height + 0.5) return 0.0;
+    float t = 1.0 - clamp(depth / max(height, 0.001), 0.0, 1.0);
+    float radial = mix(1.0, t, 0.78);
+    float band = radial * smoothstep(-0.35, 0.35, depth) * smoothstep(height + 0.35, height - 0.35, depth);
+    float invSpread = 1.0 / max(1.0 - spread, 0.001);
+    float c = dot(keyDir, grad);
+    vec2 lobes = clamp((vec2(c, -c) - spread) * invSpread, 0.0, 1.0) * band;
+    vec2 resp = lobes / max(gainBias * (1.0 - lobes) + 1.0, vec2(0.001));
+    return clamp(resp.x + resp.y, 0.0, 1.0);
+  }
+
+  vec3 applySpecularBias(vec3 rgb, float highlight, float colorBias) {
+    float b = colorBias * highlight;
+    return clamp((b * (-2.0 * rgb + 3.0) + 1.0) * rgb, 0.0, 1.0);
+  }
+
+  vec4 overPremul(vec4 src, vec4 dst) {
+    return src + dst * (1.0 - src.a);
+  }
+
+  vec3 sampleLodBackdrop(vec2 uv, float lod) {
+    vec2 c = clamp(uv, 0.002, 0.998);
+    if (lod <= 1.0) {
+      return mix(texture2D(uBackdropTex, c).rgb, texture2D(uMidBlurTex, c).rgb, clamp(lod, 0.0, 1.0));
+    }
+    return mix(texture2D(uMidBlurTex, c).rgb, texture2D(uWideBlurTex, c).rgb, clamp(lod - 1.0, 0.0, 1.0));
+  }
+
+  float sampleGpuLuma() {
+    vec3 c0 = texture2D(uWideBlurTex, vec2(0.25, 0.5)).rgb;
+    vec3 c1 = texture2D(uWideBlurTex, vec2(0.50, 0.5)).rgb;
+    vec3 c2 = texture2D(uWideBlurTex, vec2(0.75, 0.5)).rgb;
+    vec3 avg = (c0 + c1 + c2) * 0.3333;
+    float l = dot(avg, vec3(0.2126, 0.7152, 0.0722));
+    return mix(uBackdropLuma, l, 0.85);
+  }
+
+  vec3 boostSaturation(vec3 col, float sat) {
+    float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
+    return clamp(mix(vec3(l), col, sat), 0.0, 1.0);
+  }
+
+  // Apple-style blur_fill + luma-adaptive glass surface:
+  // Resting light TabBar carries a cool translucent gray glass veil; active press smoothly lifts to luminous white.
+  vec3 shadeDockGlass(vec3 faceCol, vec3 wideFill, float gpuLuma) {
+    float glowEase = uDockGlow * uDockGlow * (3.0 - 2.0 * uDockGlow);
+    vec3 boosted = boostSaturation(faceCol, uDark > 0.5 ? 1.28 : 1.18);
+    vec3 fillBoosted = boostSaturation(wideFill, uDark > 0.5 ? 1.22 : 1.12);
+
+    if (uDark > 0.5) {
+      float darkenOp = mix(0.26, 0.08, glowEase);
+      float lightenOp = mix(0.06, 0.24, glowEase);
+      vec3 combined = lightenOp * max(boosted, fillBoosted)
+        + darkenOp * min(boosted, fillBoosted)
+        + (1.0 - darkenOp - lightenOp) * boosted;
+      vec3 restTint = vec3(0.085, 0.090, 0.118);
+      vec3 activeTint = vec3(0.195, 0.210, 0.255);
+      float tintMix = mix(mix(0.46, 0.54, gpuLuma), mix(0.36, 0.44, gpuLuma), glowEase);
+      return clamp(mix(combined, mix(restTint, activeTint, glowEase), tintMix), 0.0, 1.0);
+    }
+
+    float darkenOp = mix(0.24, 0.04, glowEase);
+    float lightenOp = mix(0.10, 0.40, glowEase);
+    vec3 combined = lightenOp * max(boosted, fillBoosted)
+      + darkenOp * min(boosted, fillBoosted)
+      + (1.0 - darkenOp - lightenOp) * boosted;
+
+    // Subtle cool smoky-gray veil at rest transitioning smoothly to luminous frosted white on activation.
+    vec3 restVeil = vec3(0.905, 0.912, 0.928);
+    vec3 activeGlow = vec3(0.996, 0.998, 1.0);
+    float tintMix = mix(mix(0.58, 0.50, gpuLuma), mix(0.76, 0.70, gpuLuma), glowEase);
+    vec3 col = mix(combined, mix(restVeil, activeGlow, glowEase), tintMix);
+    return clamp(col + vec3(0.012) * glowEase, 0.0, 1.0);
+  }
+
+  vec3 sampleBackdropUnderLens(vec2 uv, vec2 dockHalfSize, float dockR, float gpuLuma) {
+    vec2 clampedUV = clamp(uv, 0.002, 0.998);
     vec2 pSample = clampedUV * uCanvasSize;
 
-    float dDockSample = sdRoundBox(pSample - uDockRect.xy, dockHalfSize, uDockRadius);
-    float isInsideDock = 1.0 - smoothstep(-0.5, 0.5, dDockSample);
+    float dDockSample = sdRoundBox(pSample - uDockRect.xy, dockHalfSize, dockR);
+    float insideDock = 1.0 - smoothstep(-0.5, 0.5, dDockSample);
 
-    vec3 pageBg = uDark > 0.5 ? vec3(0.040, 0.043, 0.052) : vec3(0.953, 0.957, 0.965);
-    vec3 dockBg = uDark > 0.5 ? vec3(0.14, 0.15, 0.18) : vec3(1.0, 1.0, 1.0);
-    vec3 surfaceCol = mix(pageBg, dockBg, isInsideDock);
+    vec3 pageCol = texture2D(uBackdropTex, clampedUV).rgb;
+    float lod = mix(0.55, 1.85, smoothstep(0.0, 10.0, max(0.0, -dDockSample)));
+    vec3 dockBackCol = sampleLodBackdrop(clampedUV, lod);
+    vec3 wideFill = texture2D(uWideBlurTex, clampedUV).rgb;
+    vec3 dockSurface = shadeDockGlass(dockBackCol, wideFill, gpuLuma);
 
-    vec2 sampleRel = pSample - uDropletRect.xy;
-    float sXNorm = clamp(abs(sampleRel.x) / max(1.0, uDropletRect.z), 0.0, 1.0);
-    float sCamber = (1.0 - sXNorm * sXNorm) * 0.85;
-    vec2 pSampleWarp = pSample;
-    pSampleWarp.y -= sign(sampleRel.y) * sCamber;
+    float dockEdgeLine = 1.0 - smoothstep(0.12, 0.95, abs(dDockSample));
+    vec3 dockEdgeCol = uDark > 0.5 ? vec3(0.70, 0.74, 0.85) : vec3(0.46, 0.48, 0.54);
+    vec3 baseSurface = mix(pageCol, dockSurface, insideDock);
+    return mix(baseSurface, dockEdgeCol, dockEdgeLine * (uDark > 0.5 ? 0.14 : 0.07));
+  }
 
-    float dDropSample = sdRoundBox(pSampleWarp - uDropletRect.xy, uDropletRect.zw, dropR);
-    float isInsideDrop = 1.0 - smoothstep(-0.75, 0.75, dDropSample);
+  vec3 sampleSpectralBackdrop(
+    vec2 centreUV,
+    vec2 aberrOffsetUV,
+    vec2 dockHalfSize,
+    float dockR,
+    float gpuLuma
+  ) {
+    vec3 s0 = sampleBackdropUnderLens(centreUV + aberrOffsetUV * 1.0, dockHalfSize, dockR, gpuLuma);
+    vec3 s1 = sampleBackdropUnderLens(centreUV + aberrOffsetUV * 0.6667, dockHalfSize, dockR, gpuLuma);
+    vec3 s2 = sampleBackdropUnderLens(centreUV + aberrOffsetUV * 0.3333, dockHalfSize, dockR, gpuLuma);
+    vec3 s3 = sampleBackdropUnderLens(centreUV, dockHalfSize, dockR, gpuLuma);
+    vec3 s4 = sampleBackdropUnderLens(centreUV - aberrOffsetUV * 0.3333, dockHalfSize, dockR, gpuLuma);
+    vec3 s5 = sampleBackdropUnderLens(centreUV - aberrOffsetUV * 0.6667, dockHalfSize, dockR, gpuLuma);
+    vec3 s6 = sampleBackdropUnderLens(centreUV - aberrOffsetUV * 1.0, dockHalfSize, dockR, gpuLuma);
 
-    vec4 inactiveG = texture2D(uInactiveTex, clampedUV);
-    vec4 activeG = texture2D(uActiveTex, clampedUV);
-    vec4 glyph = mix(inactiveG, activeG, isInsideDrop);
+    float r = (s0.r * 1.0 + s1.r * 0.6667 + s2.r * 0.3333) * 0.5;
+    float g = (s1.g * 0.3333 + s2.g * 0.6667 + s3.g * 1.0 + s4.g * 0.6667 + s5.g * 0.3333) * 0.333333;
+    float b = (s4.b * 0.3333 + s5.b * 0.6667 + s6.b * 1.0) * 0.5;
+    return vec3(r, g, b);
+  }
 
-    return mix(surfaceCol, glyph.rgb, glyph.a);
+  vec4 sampleSoftGlyphTap(vec2 uv, vec2 perpBlurUV) {
+    vec4 a = texture2D(uActiveTex, clamp(uv + perpBlurUV, 0.002, 0.998));
+    vec4 b = texture2D(uActiveTex, clamp(uv - perpBlurUV, 0.002, 0.998));
+    return (a + b) * 0.5;
+  }
+
+  // Tight box-filtered 7-tap spectral dispersion confined to the steep curved meniscus wall:
+  // keeps center glyphs crystal-sharp and avoids disjoint neon pink/cyan RGB glitch bands.
+  vec3 compositeSpectralGlyph(
+    vec3 bgCol,
+    vec2 centreUV,
+    vec2 aberrOffsetUV,
+    vec2 blurPerpUV,
+    vec2 glyphShiftUV
+  ) {
+    vec2 baseG = centreUV + glyphShiftUV;
+    vec4 t0 = sampleSoftGlyphTap(baseG + aberrOffsetUV * 1.0, blurPerpUV * 0.9);
+    vec4 t1 = sampleSoftGlyphTap(baseG + aberrOffsetUV * 0.6667, blurPerpUV * 0.7);
+    vec4 t2 = sampleSoftGlyphTap(baseG + aberrOffsetUV * 0.3333, blurPerpUV * 0.45);
+    vec4 t3 = sampleSoftGlyphTap(baseG, blurPerpUV * 0.25);
+    vec4 t4 = sampleSoftGlyphTap(baseG - aberrOffsetUV * 0.3333, blurPerpUV * 0.45);
+    vec4 t5 = sampleSoftGlyphTap(baseG - aberrOffsetUV * 0.6667, blurPerpUV * 0.7);
+    vec4 t6 = sampleSoftGlyphTap(baseG - aberrOffsetUV * 1.0, blurPerpUV * 0.9);
+
+    float rA = (t0.a * 1.0 + t1.a * 0.6667 + t2.a * 0.3333) * 0.5;
+    float gA = (t1.a * 0.3333 + t2.a * 0.6667 + t3.a * 1.0 + t4.a * 0.6667 + t5.a * 0.3333) * 0.333333;
+    float bA = (t4.a * 0.3333 + t5.a * 0.6667 + t6.a * 1.0) * 0.5;
+
+    float rC = (t0.r * t0.a * 1.0 + t1.r * t1.a * 0.6667 + t2.r * t2.a * 0.3333) * 0.5;
+    float gC = (t1.g * t1.a * 0.3333 + t2.g * t2.a * 0.6667 + t3.g * t3.a * 1.0 + t4.g * t4.a * 0.6667 + t5.g * t5.a * 0.3333) * 0.333333;
+    float bC = (t4.b * t4.a * 0.3333 + t5.b * t5.a * 0.6667 + t6.b * t6.a * 1.0) * 0.5;
+
+    return vec3(
+      bgCol.r * (1.0 - rA) + rC,
+      bgCol.g * (1.0 - gA) + gC,
+      bgCol.b * (1.0 - bA) + bC
+    );
   }
 
   void main() {
     vec2 p = vec2(gl_FragCoord.x, uResolution.y - gl_FragCoord.y) / uDpr;
     vec2 baseUV = vec2(gl_FragCoord.x / uResolution.x, (uResolution.y - gl_FragCoord.y) / uResolution.y);
+    vec2 invSize = 1.0 / max(vec2(1.0), uCanvasSize);
+    vec2 glyphShiftUV = vec2(-uDockShiftX * invSize.x, 0.0);
+    float gpuLuma = sampleGpuLuma();
+    float refScale = uRefraction / 1.48;
+    float dispScale = uDispersion / 1.25;
+    float px = 1.0 / max(1.0, uDpr);
+    float aa = 0.65 * px;
 
-    vec2 dockHalfSize = uDockRect.zw + vec2(4.0, 1.5) * uTrigger;
-    float dockR = min(dockHalfSize.y, uDockRadius);
-    float dDock = sdRoundBox(p - uDockRect.xy, dockHalfSize, dockR);
-    float dockMask = 1.0 - smoothstep(-0.5, 0.5, dDock);
+    // Lively whole-TabBar elastic breathing expansion driven by uDockExpand.
+    vec2 dockHalfSize = uDockRect.zw + vec2(5.5, 2.4) * uDockExpand;
+    float dockR = min(dockHalfSize.y, uDockRadius + 1.5 * max(0.0, uDockExpand));
+    vec2 dockRel = p - uDockRect.xy;
+    float dDock = sdRoundBox(dockRel, dockHalfSize, dockR);
+    float dockMask = 1.0 - smoothstep(-aa, aa, dDock);
     float dockInward = max(0.0, -dDock);
 
-    vec2 dockRel = p - uDockRect.xy;
-    vec2 dockB = dockHalfSize - dockR;
-    vec2 dockQ = abs(dockRel) - dockB;
-    vec2 dockNorm = normalize(sign(dockRel) * max(dockQ, 0.0) + vec2(1e-5));
-    if (max(dockQ.x, dockQ.y) < 0.0) {
-      dockNorm = abs(dockQ.x) > abs(dockQ.y) ? vec2(sign(dockRel.x), 0.0) : vec2(0.0, sign(dockRel.y));
-    }
+    // Soft downward-only floating shadow (no dark halo hugging top/side edges).
+    float dDockAmbient = sdRoundBox(
+      dockRel - vec2(0.0, 3.2),
+      max(vec2(2.0), dockHalfSize - vec2(2.0, 1.4)),
+      max(1.0, dockR - 1.4)
+    );
+    float dockShadowAlpha = smoothstep(10.5, 0.0, dDockAmbient) * (uDark > 0.5 ? 0.18 : 0.024);
+    vec3 shadowBase = uDark > 0.5 ? vec3(0.0, 0.0, 0.02) : vec3(0.05, 0.07, 0.14);
 
-    float dockSideWeight = pow(max(abs(dockNorm.x), 0.0), 1.6);
-    float dockTopWeight = max(-dockNorm.y, 0.0);
-    float dockBotWeight = max(dockNorm.y, 0.0);
+    vec2 dockGrad = sdRoundBoxGrad(dockRel, dockHalfSize, dockR);
+    float dockSideWeight = pow(abs(dockGrad.x), 1.6);
 
-    float dockStroke = 1.0 - smoothstep(0.0, 0.8, abs(dDock));
-    float dockStrokeDark = dockStroke * mix(uDark > 0.5 ? 0.35 : 0.35, uDark > 0.5 ? 0.72 : 0.35, dockSideWeight);
-    vec3 edgeDarkCol = uDark > 0.5 ? vec3(0.02, 0.03, 0.06) : vec3(0.20, 0.22, 0.28);
+    float dockShift = glassProfile(dockInward, 7.5 * refScale, 12.0);
+    float dockAberr = glassProfile(dockInward, 1.3 * dispScale, 8.5);
+    vec2 dockCenterUV = baseUV + dockGrad * dockShift * invSize;
+    vec2 dockUvR = clamp(dockCenterUV + dockGrad * dockAberr * invSize, 0.002, 0.998);
+    vec2 dockUvG = clamp(dockCenterUV, 0.002, 0.998);
+    vec2 dockUvB = clamp(dockCenterUV - dockGrad * dockAberr * invSize, 0.002, 0.998);
 
-    float dockInwardBand = smoothstep(0.4, 1.4, dockInward) * smoothstep(1.8, 1.0, dockInward);
-    float dockTopHighlight = dockTopWeight * (0.60 + 0.30 * uTrigger) * dockInwardBand;
-    float dockBotHighlight = dockBotWeight * (0.26 + 0.16 * uTrigger) * dockInwardBand;
-    float dockSideHighlight = dockSideWeight * 0.08 * dockInwardBand;
-    float dockHighlight = (dockTopHighlight + dockBotHighlight) * (1.0 - dockSideWeight * 0.55) + dockSideHighlight;
+    // Continuous 3-level LOD defocus: crystal-sharp outer bevel seamlessly deepening into wide frosted blur.
+    float dockLod = mix(0.25, 1.95, smoothstep(0.0, 9.5, dockInward));
+    vec3 dockBackCol = vec3(
+      sampleLodBackdrop(dockUvR, dockLod).r,
+      sampleLodBackdrop(dockUvG, dockLod).g,
+      sampleLodBackdrop(dockUvB, dockLod).b
+    );
+    vec3 dockWideFill = texture2D(uWideBlurTex, dockUvG).rgb;
+    vec3 dockGlassCol = shadeDockGlass(dockBackCol, dockWideFill, gpuLuma);
 
-    vec3 dockBaseCol = uDark > 0.5 ? vec3(0.12, 0.13, 0.16) : vec3(1.0, 1.0, 1.0);
-    dockBaseCol += vec3(dockHighlight);
-    dockBaseCol = mix(dockBaseCol, edgeDarkCol, dockStrokeDark);
+    // Subtle rim depth contrast + razor-thin Retina diagonal Key/Fill specular gleam.
+    float dockBevelDepth = (1.0 - smoothstep(0.0, 3.2, dockInward)) * (0.25 + 0.75 * dockSideWeight);
+    dockGlassCol *= 1.0 - dockBevelDepth * (uDark > 0.5 ? 0.08 : 0.028);
 
-    float dockFillAlpha = dockMask * mix(0.0, uDark > 0.5 ? 0.55 : 0.48, uTrigger);
-    float dockEdgeAlpha = dockStroke * mix(uDark > 0.5 ? 0.40 : 0.24, uDark > 0.5 ? 0.75 : 0.55, dockSideWeight);
-    float totalDockAlpha = max(dockFillAlpha, dockEdgeAlpha);
-    totalDockAlpha = max(totalDockAlpha, dockHighlight * 0.85);
+    vec2 dockKeyDir = normalize(vec2(-0.74, -0.67));
+    float dockSpecH = max(0.85, 2.8 * px);
+    float dockKeyFill = keyFillHighlight(dockInward, dockGrad, dockSpecH, dockKeyDir, 0.50, 2.2);
+    dockGlassCol = applySpecularBias(
+      dockGlassCol,
+      dockKeyFill * uRimStrength,
+      uDark > 0.5 ? 0.85 : mix(0.42, 0.56, uDockGlow)
+    );
+    float dockSpecLift = dockKeyFill * uRimStrength * (uDark > 0.5 ? 0.16 : 0.14);
+    dockGlassCol = clamp(dockGlassCol + vec3(dockSpecLift), 0.0, 1.0);
 
-    vec4 inactiveGlyph = texture2D(uInactiveTex, baseUV);
-    vec3 dockWithInactive = mix(dockBaseCol, inactiveGlyph.rgb, inactiveGlyph.a);
-    float dockTotalAlpha = max(totalDockAlpha, inactiveGlyph.a * dockMask);
+    // True Retina 1-physical-pixel glass hairline (whisper-thin top/bottom, crisp curved ends).
+    float dockEdge = 1.0 - smoothstep(0.0, 1.35 * px, abs(dDock));
+    vec3 dockEdgeCol = uDark > 0.5 ? vec3(0.76, 0.80, 0.90) : vec3(0.30, 0.32, 0.38);
+    float dockEdgeAlpha = uDark > 0.5
+      ? mix(0.08, 0.20, dockSideWeight)
+      : mix(0.022, 0.095, dockSideWeight);
+    dockGlassCol = mix(dockGlassCol, dockEdgeCol, dockEdge * dockEdgeAlpha);
 
+    // Synchronize inactive tab icons subtly with whole-TabBar elastic breathing expansion.
+    vec2 dockGlyphUV = clamp(baseUV - (dockRel * invSize) * (0.022 * uDockExpand) + glyphShiftUV, 0.002, 0.998);
+    vec4 inactiveGlyph = texture2D(uInactiveTex, dockGlyphUV);
+    vec3 dockFinalCol = mix(dockGlassCol, inactiveGlyph.rgb, inactiveGlyph.a);
+    float dockFinalAlpha = dockMask * (uDark > 0.5 ? 0.95 : 0.965);
+
+    // Asymmetric hydrodynamic teardrop & waist-pinch SDF warp during motion / impact squash.
     vec2 dropRel = p - uDropletRect.xy;
-    float xNorm = clamp(abs(dropRel.x) / max(1.0, uDropletRect.z), 0.0, 1.0);
-    float camber = (1.0 - xNorm * xNorm) * 0.85;
+    float xSigned = clamp(dropRel.x / max(1.0, uDropletRect.z), -1.0, 1.0);
+    float xNorm = abs(xSigned);
+    float camber = (1.0 - xNorm * xNorm) * 0.60 * uTrigger;
     vec2 pDropWarp = p;
     pDropWarp.y -= sign(dropRel.y) * camber;
 
-    float dropR = min(uDropletRect.w, uDropletRadius);
-    float dDrop = sdRoundBox(pDropWarp - uDropletRect.xy, uDropletRect.zw, dropR);
-    float dropMask = 1.0 - smoothstep(-0.5, 0.5, dDrop);
+    float trailTaper = -xSigned * uFlowSkew * 3.4;
+    float waistPinch = (1.0 - xNorm * xNorm) * max(0.0, uDeform) * 2.5;
+    float squashPuff = (1.0 - xNorm * xNorm) * max(0.0, -uDeform) * 2.4;
+    vec2 dropHalfWarp = vec2(
+      uDropletRect.z,
+      max(12.0, uDropletRect.w + trailTaper - waistPinch + squashPuff)
+    );
+
+    vec2 dropRelW = pDropWarp - uDropletRect.xy;
+    float dropR = min(dropHalfWarp.y, uDropletRadius);
+    float dDrop = sdRoundBox(dropRelW, dropHalfWarp, dropR);
+    float dropMask = 1.0 - smoothstep(-aa, aa, dDrop);
     float dropInward = max(0.0, -dDrop);
 
-    float dShadow = sdRoundBox((pDropWarp - vec2(0.0, 4.0 * uTrigger)) - uDropletRect.xy, uDropletRect.zw, dropR);
-    float shadowAlpha = smoothstep(14.0, 1.0, dShadow) * (uDark > 0.5 ? 0.30 : 0.09) * uTrigger;
-    vec3 shadowCol = uDark > 0.5 ? vec3(0.01, 0.02, 0.04) : vec3(0.18, 0.22, 0.32);
+    float dDropShadow = sdRoundBox(
+      dropRelW - vec2(0.0, 3.0 * uTrigger),
+      max(vec2(2.0), dropHalfWarp - vec2(1.4, 0.8)),
+      max(1.0, dropR - 1.2)
+    );
+    float dropShadowAlpha = smoothstep(10.5, 0.0, dDropShadow) * (uDark > 0.5 ? 0.22 : 0.036) * uTrigger;
 
-    if (dropMask <= 0.001 && dockTotalAlpha <= 0.001 && shadowAlpha <= 0.001) {
+    if (dropMask <= 0.001 && dockFinalAlpha <= 0.001 && dockShadowAlpha <= 0.001 && dropShadowAlpha <= 0.001) {
       discard;
     }
 
-    float pillFade = 1.0 - smoothstep(0.0, 0.15, uTrigger);
-    vec3 pillGrey = uDark > 0.5 ? vec3(0.18, 0.19, 0.22) : vec3(0.902, 0.902, 0.920);
-    float pillAlpha = dropMask * pillFade * (uDark > 0.5 ? 0.94 : 0.98);
-    vec4 activeGlyphRest = texture2D(uActiveTex, baseUV);
-    vec3 restingTabCol = mix(pillGrey, activeGlyphRest.rgb, activeGlyphRest.a);
+    vec2 dropGrad = sdRoundBoxGrad(dropRelW, dropHalfWarp, dropR);
+    vec2 dropPerp = vec2(-dropGrad.y, dropGrad.x);
+    float dropSideWeight = pow(abs(dropGrad.x), 1.4);
 
-    vec2 dropRelW = pDropWarp - uDropletRect.xy;
-    vec2 dropB = uDropletRect.zw - dropR;
-    vec2 dropQ = abs(dropRelW) - dropB;
-    vec2 dropNorm = normalize(sign(dropRelW) * max(dropQ, 0.0) + vec2(1e-5));
-    if (max(dropQ.x, dropQ.y) < 0.0) {
-      dropNorm = abs(dropQ.x) > abs(dropQ.y) ? vec2(sign(dropRelW.x), 0.0) : vec2(0.0, sign(dropRelW.y));
+    vec3 restPillCol = uDark > 0.5
+      ? mix(dockGlassCol, vec3(0.95, 0.97, 1.0), 0.15)
+      : mix(dockGlassCol, vec3(0.0, 0.0, 0.02), 0.072);
+    vec4 activeGlyphRest = texture2D(uActiveTex, dockGlyphUV);
+    restPillCol = mix(restPillCol, activeGlyphRest.rgb, activeGlyphRest.a);
+
+    // Layer 1 (Background/Dock under droplet): outward glassProfile preserves the protruding outer
+    // backdrop cap and refracts the dock edge smoothly inward.
+    float bgBevelH = min(dropHalfWarp.y * 0.46, 16.5);
+    vec2 bgShiftPx = vec2(
+      glassProfile(dropInward, 9.5 * refScale * uTrigger, bgBevelH),
+      glassProfile(dropInward, 8.2 * refScale * uTrigger, bgBevelH)
+    );
+    vec2 bgCentreUV = baseUV + dropGrad * bgShiftPx * invSize;
+    float bgAberr = glassProfile(dropInward, 3.6 * dispScale * uTrigger, 11.0);
+    vec3 bgCol = sampleSpectralBackdrop(bgCentreUV, dropGrad * bgAberr * invSize, dockHalfSize, dockR, gpuLuma);
+
+    // Subtle grazing crystal lip on outermost 1.6px only (never creates a wide flat white band).
+    float outerBlend = smoothstep(-1.7, -0.1, dDrop) * 0.14 * uTrigger;
+    if (outerBlend > 0.002) {
+      float outerShiftPx = glassProfile(dropInward, 7.5 * refScale * uTrigger, 3.5);
+      vec2 outerUV = baseUV - dropGrad * outerShiftPx * invSize;
+      vec3 outerCol = sampleBackdropUnderLens(outerUV, dockHalfSize, dockR, gpuLuma);
+      bgCol = mix(bgCol, outerCol, outerBlend);
     }
 
-    float dropSideWeight = pow(max(abs(dropNorm.x), 0.0), 1.6);
-    float dropTopWeight = max(-dropNorm.y, 0.0);
-    float dropBotWeight = max(dropNorm.y, 0.0);
+    // Layer 2 (Foreground glyphs): inward-anchored convex glass dome (zero artificial outward center push)
+    // with radial inward bevel bending and tight box-filtered spectral dispersion on the steep curved rim.
+    float fgBevelH = min(dropHalfWarp.y * 0.52, 17.5);
+    float fgShiftPx = glassProfile(dropInward, 14.5 * refScale * uTrigger, fgBevelH);
+    vec2 fgCentreUV = baseUV - dropGrad * fgShiftPx * invSize;
+    float fgAberrAmp = glassProfile(dropInward, 4.2 * dispScale * uTrigger, 10.5);
+    float fgBlurPx = glassProfile(dropInward, 1.8 * uTrigger, 11.5);
+    vec3 lensCol = compositeSpectralGlyph(
+      bgCol,
+      fgCentreUV,
+      dropGrad * fgAberrAmp * invSize,
+      dropPerp * fgBlurPx * invSize,
+      glyphShiftUV
+    );
 
-    float dropStroke = (1.0 - smoothstep(0.0, 1.2, abs(dDrop))) * uTrigger;
-    float dropStrokeDark = dropStroke * mix(uDark > 0.5 ? 0.28 : 0.15, uDark > 0.5 ? 0.60 : 0.42, dropSideWeight);
+    // Physical glass meniscus edge-bleed darkening along curved outer wall provides contrast for specular arcs.
+    float wallRamp = smoothstep(-5.8, -0.25, dDrop);
+    float wallShade = wallRamp * wallRamp * (uDark > 0.5 ? 0.17 : 0.068) * uTrigger;
+    lensCol *= 1.0 - wallShade;
 
-    float dropInwardBand = smoothstep(1.2, 0.4, dropInward);
-    float dropTopHighlight = dropTopWeight * (0.65 * uTrigger) * dropInwardBand;
-    float dropBotHighlight = dropBotWeight * (0.30 * uTrigger) * dropInwardBand;
-    float dropSideHighlight = dropSideWeight * (0.10 * uTrigger) * dropInwardBand;
-    float dropHighlight = (dropTopHighlight + dropBotHighlight) * (1.0 - dropSideWeight * 0.65) + dropSideHighlight;
+    // Razor-sharp directional Key/Fill specular arcs on diagonal curved shoulders (no flat wide white stripe).
+    float velTilt = clamp(uVelocity * 0.00022, -0.18, 0.18);
+    vec2 dropKeyDir = normalize(vec2(-0.74 + velTilt, -0.67));
+    float dropSpecH = max(0.95, 3.0 * px);
+    float dropKeyFill = keyFillHighlight(dropInward, dropGrad, dropSpecH, dropKeyDir, 0.42, 1.9) * uTrigger;
+    lensCol = applySpecularBias(lensCol, dropKeyFill * uRimStrength, uDark > 0.5 ? 0.95 : 0.65);
+    vec3 gleamTint = uDark > 0.5 ? vec3(0.88, 0.94, 1.0) : vec3(1.0, 1.0, 1.0);
+    lensCol = clamp(lensCol + gleamTint * dropKeyFill * (uDark > 0.5 ? 0.36 : 0.32) * uRimStrength, 0.0, 1.0);
 
-    float rimWidth = 14.0;
-    float rimNorm = clamp(1.0 - dropInward / rimWidth, 0.0, 1.0);
-    float meniscusCurve = pow(rimNorm, 1.85);
+    // True Retina 1.4-physical-pixel continuous 360-degree glass hairline.
+    float dropEdge = (1.0 - smoothstep(0.0, 1.45 * px, abs(dDrop))) * uTrigger;
+    vec3 dropEdgeCol = uDark > 0.5 ? vec3(0.76, 0.82, 0.94) : vec3(0.24, 0.26, 0.32);
+    float dropEdgeAlpha = uDark > 0.5
+      ? mix(0.20, 0.34, dropSideWeight)
+      : mix(0.14, 0.24, dropSideWeight);
+    lensCol = mix(lensCol, dropEdgeCol, dropEdge * dropEdgeAlpha);
 
-    float activeRefract = uRefraction * uTrigger;
-    float activeDisp = uDispersion * uTrigger;
+    float lensBlend = smoothstep(0.04, 0.24, uTrigger);
+    vec3 finalDropCol = mix(restPillCol, lensCol, lensBlend);
+    float dropAlpha = mix(uDark > 0.5 ? 0.955 : 0.975, 0.992, lensBlend);
 
-    vec2 refractOffset = dropNorm * (meniscusCurve * 0.048 * activeRefract)
-                       - (dropRel / uDropletRect.zw) * (0.010 * activeRefract);
-    vec2 dispShift = dropNorm * (meniscusCurve * 0.036 * activeDisp);
-
-    float r = sampleUnderGlass(baseUV + refractOffset + dispShift, dockHalfSize, dropR).r;
-    float g = sampleUnderGlass(baseUV + refractOffset, dockHalfSize, dropR).g;
-    float bCol = sampleUnderGlass(baseUV + refractOffset - dispShift, dockHalfSize, dropR).b;
-    vec3 glassColor = vec3(r, g, bCol);
-
-    float bevelShade = smoothstep(5.5, 0.6, dropInward) * smoothstep(0.0, 0.8, dropInward);
-    float shadeStrength = bevelShade * (uDark > 0.5 ? 0.16 : 0.055) * uRimStrength * uTrigger;
-    glassColor *= (1.0 - shadeStrength);
-
-    float topArc = pow(max(dot(dropNorm, normalize(vec2(-0.15, -0.99))), 0.0), 2.6);
-    float botArc = pow(max(dot(dropNorm, normalize(vec2(0.15, 0.99))), 0.0), 3.0);
-    float spec = dropInwardBand * (topArc * 0.75 + botArc * 0.45) * uTrigger;
-    vec3 specColor = uDark > 0.5 ? vec3(0.85, 0.90, 1.0) : vec3(1.0, 1.0, 1.0);
-    glassColor = clamp(glassColor + specColor * spec, 0.0, 1.0);
-
-    float hairBorder = smoothstep(1.4, 0.0, dropInward);
-    vec3 edgeLineCol = uDark > 0.5 ? vec3(0.45, 0.52, 0.70) : vec3(0.76, 0.79, 0.86);
-    glassColor = mix(glassColor, edgeLineCol, hairBorder * 0.38 * uRimStrength * uTrigger);
-
-    glassColor = mix(glassColor, vec3(0.0), dropStrokeDark);
-    glassColor += vec3(dropHighlight);
-
-    float overhang = smoothstep(0.0, 1.5, dDock);
-    float insideDockGlassAlpha = uDark > 0.5 ? 0.94 : 0.96;
-    float overhangGlassAlpha = mix(0.35, 0.55, uTrigger) + dropHighlight * 0.75;
-    float activeGlassAlpha = mix(insideDockGlassAlpha, overhangGlassAlpha, overhang);
-
-    float glassFade = smoothstep(0.05, 0.25, uTrigger);
-    vec3 finalTabCol = mix(restingTabCol, glassColor, glassFade);
-    float finalTabAlpha = mix(pillAlpha, activeGlassAlpha, glassFade);
-
-    vec3 finalCol = mix(dockWithInactive, finalTabCol, dropMask);
-    float finalAlpha = max(dockTotalAlpha, dropMask * finalTabAlpha);
-
-    float outsideDrop = 1.0 - dropMask;
-    if (shadowAlpha > 0.001 && outsideDrop > 0.001) {
-      finalCol = mix(finalCol, shadowCol, shadowAlpha * outsideDrop);
-      finalAlpha = max(finalAlpha, shadowAlpha * outsideDrop);
+    // Exact premultiplied Porter-Duff source-over compositing prevents dark AA edge fringing.
+    vec4 outPremul = vec4(shadowBase * dockShadowAlpha, dockShadowAlpha);
+    outPremul = overPremul(vec4(dockFinalCol * dockFinalAlpha, dockFinalAlpha), outPremul);
+    if (dropShadowAlpha > 0.001) {
+      outPremul = overPremul(vec4(shadowBase * dropShadowAlpha, dropShadowAlpha), outPremul);
+    }
+    float dropLayerAlpha = dropMask * dropAlpha;
+    if (dropLayerAlpha > 0.001) {
+      outPremul = overPremul(vec4(finalDropCol * dropLayerAlpha, dropLayerAlpha), outPremul);
     }
 
-    if (finalAlpha <= 0.001) discard;
-    gl_FragColor = vec4(finalCol * finalAlpha, finalAlpha);
+    if (outPremul.a <= 0.001) discard;
+    gl_FragColor = outPremul;
   }
 `;
 
@@ -250,6 +481,8 @@ export function createLiquidProgram(
     return prog;
   } finally {
     gl.deleteShader(vs);
-    if (fs) gl.deleteShader(fs);
+    if (fs) {
+      gl.deleteShader(fs);
+    }
   }
 }

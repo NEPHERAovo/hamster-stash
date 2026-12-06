@@ -1,20 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useThemeStore } from '../../../stores/useThemeStore';
+import { LiquidGlassRenderer } from './LiquidGlassRenderer';
 import {
-  VERTEX_SHADER_SOURCE,
-  FRAGMENT_SHADER_SOURCE,
-  createLiquidProgram,
-} from './liquidGlassShader';
-import {
-  createConfiguredTexture,
   uploadLayerTexture,
+  extractSvgPathData,
   type DockTabItem,
   isTabActive,
   resolveTabLabel,
   resolveTabType,
 } from './drawDockTexture';
+import { paintBackdropStrip } from './backdropProxy';
 import { useLiquidSpring } from './useLiquidSpring';
 import { getCategoryIcon } from '../../../utils/categoryIcons';
+import { VelocityTracker, rubberBand } from '../../../utils/gesturePhysics';
 import { cn } from '../../../utils/cn';
 
 export interface LiquidGlassDockProps {
@@ -25,6 +23,8 @@ export interface LiquidGlassDockProps {
 }
 
 const SIDE_PAD = 6;
+const PAD_X = 18;
+const PAD_Y = 20;
 
 const FALLBACK_ICON_MAP: Record<string, string> = {
   ledger: 'book-open',
@@ -44,6 +44,9 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
   const isDark = useThemeStore((s) => s.isDark);
   const dockShellRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const boosterRef = useRef<HTMLDivElement>(null);
+  const inactiveSvgRef = useRef<HTMLDivElement>(null);
+  const activeSvgRef = useRef<HTMLDivElement>(null);
   const [isGlFallback, setIsGlFallback] = useState(false);
   const [glEpoch, setGlEpoch] = useState(0);
 
@@ -64,13 +67,19 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
   const isDraggingRef = useRef(false);
   const pressTargetRef = useRef(0);
   const texturesDirtyRef = useRef(true);
+  const backdropDirtyRef = useRef(true);
+  const backdropTrackUntilRef = useRef(0);
+  const backdropLumaRef = useRef(isDark ? 0.1 : 0.92);
   const scheduleRenderRef = useRef<(() => void) | null>(null);
   const isRestoringContextRef = useRef(false);
+  const velocityTrackerRef = useRef(new VelocityTracker(85));
 
   const visualActiveTabRef = useRef(activeTab);
   useEffect(() => {
     if (!isPointerDownRef.current) {
       visualActiveTabRef.current = activeTab;
+      backdropDirtyRef.current = true;
+      backdropTrackUntilRef.current = performance.now() + 480;
       scheduleRenderRef.current?.();
     }
   }, [activeTab]);
@@ -84,6 +93,8 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
 
   useEffect(() => {
     texturesDirtyRef.current = true;
+    backdropDirtyRef.current = true;
+    backdropTrackUntilRef.current = performance.now() + 260;
     scheduleRenderRef.current?.();
   }, [tabs, isDark]);
 
@@ -95,6 +106,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
       for (const entry of entries) {
         if (entry.contentRect.width > 0 && entry.contentRect.height > 0) {
           texturesDirtyRef.current = true;
+          backdropDirtyRef.current = true;
           scheduleRenderRef.current?.();
         }
       }
@@ -134,30 +146,8 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
     canvas.addEventListener('webglcontextlost', handleContextLost);
     canvas.addEventListener('webglcontextrestored', handleContextRestored);
 
-    let gl: WebGLRenderingContext | null = null;
-    try {
-      gl = canvas.getContext('webgl', {
-        alpha: true,
-        antialias: true,
-        premultipliedAlpha: true,
-      });
-    } catch {
-      gl = null;
-    }
-
-    if (!gl || gl.isContextLost()) {
-      setIsGlFallback(true);
-      return () => {
-        canvas.removeEventListener('webglcontextlost', handleContextLost);
-        canvas.removeEventListener('webglcontextrestored', handleContextRestored);
-      };
-    }
-
-    let prog: WebGLProgram;
-    try {
-      prog = createLiquidProgram(gl, VERTEX_SHADER_SOURCE, FRAGMENT_SHADER_SOURCE);
-    } catch (e) {
-      console.error('Failed to create LiquidGlassDock program:', e);
+    const renderer = LiquidGlassRenderer.create(canvas);
+    if (!renderer) {
       setIsGlFallback(true);
       return () => {
         canvas.removeEventListener('webglcontextlost', handleContextLost);
@@ -166,52 +156,15 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
     }
 
     setIsGlFallback(false);
-    gl.useProgram(prog);
-
-    const buf = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-    gl.bufferData(
-      gl.ARRAY_BUFFER,
-      new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]),
-      gl.STATIC_DRAW
-    );
-
-    const aPos = gl.getAttribLocation(prog, 'aPos');
-    gl.enableVertexAttribArray(aPos);
-    gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
-
-    const uniforms: Record<string, WebGLUniformLocation | null> = {};
-    [
-      'uResolution',
-      'uCanvasSize',
-      'uDpr',
-      'uDark',
-      'uDockRect',
-      'uDropletRect',
-      'uDockRadius',
-      'uDropletRadius',
-      'uTrigger',
-      'uRefraction',
-      'uDispersion',
-      'uRimStrength',
-      'uInactiveTex',
-      'uActiveTex',
-    ].forEach((name) => {
-      uniforms[name] = gl.getUniformLocation(prog, name);
-    });
-
-    const inactiveTex = createConfiguredTexture(gl);
-    const activeTex = createConfiguredTexture(gl);
 
     const offCanvas = document.createElement('canvas');
     const offCtx = offCanvas.getContext('2d');
+    const backdropCanvas = document.createElement('canvas');
+    const backdropCtx = backdropCanvas.getContext('2d');
 
     let lastTime = performance.now();
     let lastCanvasW = 0;
     let lastCanvasH = 0;
-
-    const padX = 18;
-    const padY = 20;
 
     const scheduleRender = () => {
       if (isDestroyed || animationFrameId !== null) return;
@@ -224,9 +177,9 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
 
     const render = (now: number) => {
       animationFrameId = null;
-      if (isDestroyed || !gl || !canvas || !dockShell || gl.isContextLost()) return;
+      if (isDestroyed || !canvas || !dockShell || renderer.gl.isContextLost()) return;
 
-      const dt = Math.min(0.033, Math.max(0, (now - lastTime) / 1000));
+      const dt = Math.min(0.033, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
 
       const rect = dockShell.getBoundingClientRect();
@@ -236,18 +189,16 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
 
       const dockW = rect.width;
       const dockH = rect.height;
-      const canvasW = dockW + padX * 2;
-      const canvasH = dockH + padY * 2;
+      const canvasW = dockW + PAD_X * 2;
+      const canvasH = dockH + PAD_Y * 2;
       const dpr = Math.max(1.5, Math.min(window.devicePixelRatio || 1, 3));
 
       const targetPixelW = Math.round(canvasW * dpr);
       const targetPixelH = Math.round(canvasH * dpr);
 
-      if (canvas.width !== targetPixelW || canvas.height !== targetPixelH) {
-        canvas.width = targetPixelW;
-        canvas.height = targetPixelH;
-        gl.viewport(0, 0, targetPixelW, targetPixelH);
+      if (renderer.resize(targetPixelW, targetPixelH)) {
         texturesDirtyRef.current = true;
+        backdropDirtyRef.current = true;
       }
 
       const currentTabs = tabsRef.current;
@@ -257,39 +208,43 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
         offCtx &&
         (texturesDirtyRef.current || canvasW !== lastCanvasW || canvasH !== lastCanvasH)
       ) {
-        const inactiveColor = currentIsDark ? '#E6EAF8' : '#181B24';
-        const activeColor = currentIsDark ? '#4D94FF' : '#1677FF';
+        const inactiveColor = currentIsDark ? '#E8ECF8' : '#1A1E29';
+        const activeColor = currentIsDark ? '#589BFF' : '#007AFF';
+        const inactivePaths = extractSvgPathData(inactiveSvgRef.current);
+        const activePaths = extractSvgPathData(activeSvgRef.current);
 
-        gl.activeTexture(gl.TEXTURE0);
+        renderer.gl.activeTexture(renderer.gl.TEXTURE0);
         uploadLayerTexture(
-          gl,
-          inactiveTex,
+          renderer.gl,
+          renderer.inactiveTex,
           offCanvas,
           offCtx,
           currentTabs,
           canvasW,
           canvasH,
-          padX,
-          padY,
+          PAD_X,
+          PAD_Y,
           dockW,
           dpr,
-          inactiveColor
+          inactiveColor,
+          inactivePaths
         );
 
-        gl.activeTexture(gl.TEXTURE1);
+        renderer.gl.activeTexture(renderer.gl.TEXTURE1);
         uploadLayerTexture(
-          gl,
-          activeTex,
+          renderer.gl,
+          renderer.activeTex,
           offCanvas,
           offCtx,
           currentTabs,
           canvasW,
           canvasH,
-          padX,
-          padY,
+          PAD_X,
+          PAD_Y,
           dockW,
           dpr,
-          activeColor
+          activeColor,
+          activePaths
         );
 
         lastCanvasW = canvasW;
@@ -297,7 +252,29 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
         texturesDirtyRef.current = false;
       }
 
-      const activeIdx = Math.max(0, currentTabs.findIndex((t) => isTabActive(t, visualActiveTabRef.current)));
+      const trackingBackdrop = now < backdropTrackUntilRef.current || isPointerDownRef.current;
+      if (backdropCtx && (backdropDirtyRef.current || trackingBackdrop)) {
+        const sample = paintBackdropStrip(
+          backdropCanvas,
+          backdropCtx,
+          {
+            left: rect.left - PAD_X,
+            top: rect.top - PAD_Y,
+            width: canvasW,
+            height: canvasH,
+          },
+          currentIsDark,
+          dockShell
+        );
+        backdropLumaRef.current = sample.luma;
+        renderer.uploadBackdropCanvas(backdropCanvas);
+        backdropDirtyRef.current = false;
+      }
+
+      const activeIdx = Math.max(
+        0,
+        currentTabs.findIndex((t) => isTabActive(t, visualActiveTabRef.current))
+      );
       const usableW = dockW - SIDE_PAD * 2;
       const colW = usableW / Math.max(1, currentTabs.length);
       const targetX = SIDE_PAD + colW * (activeIdx + 0.5);
@@ -316,66 +293,78 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
         dockH
       );
 
-      const dropCenterXInCanvas = padX + spring.dropletX;
-      const dropCenterYInCanvas = padY + dockH * 0.5;
-
-      gl.uniform2f(uniforms.uResolution, canvas.width, canvas.height);
-      gl.uniform2f(uniforms.uCanvasSize, canvasW, canvasH);
-      gl.uniform1f(uniforms.uDpr, dpr);
-      gl.uniform1f(uniforms.uDark, currentIsDark ? 1.0 : 0.0);
-
-      const dockR = Math.min(dockH * 0.5, 27.5);
-      gl.uniform4f(
-        uniforms.uDockRect,
-        padX + dockW * 0.5,
-        padY + dockH * 0.5,
-        dockW * 0.5,
-        dockH * 0.5
-      );
-      gl.uniform4f(
-        uniforms.uDropletRect,
-        dropCenterXInCanvas,
-        dropCenterYInCanvas,
-        spring.dropHalfW,
-        spring.dropHalfH
-      );
-      gl.uniform1f(uniforms.uDockRadius, dockR);
-      gl.uniform1f(uniforms.uDropletRadius, spring.dropR);
-      gl.uniform1f(uniforms.uTrigger, spring.smoothTrigger);
-
-      gl.uniform1f(uniforms.uRefraction, 1.55);
-      gl.uniform1f(uniforms.uDispersion, 1.15);
-      gl.uniform1f(uniforms.uRimStrength, 0.80);
-
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, inactiveTex);
-      gl.uniform1i(uniforms.uInactiveTex, 0);
-
-      gl.activeTexture(gl.TEXTURE1);
-      gl.bindTexture(gl.TEXTURE_2D, activeTex);
-      gl.uniform1i(uniforms.uActiveTex, 1);
-
-      gl.clearColor(0, 0, 0, 0);
-      gl.clear(gl.COLOR_BUFFER_BIT);
-      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      const dockR = Math.min(dockH * 0.5, 29);
+      renderer.draw({
+        canvasW,
+        canvasH,
+        dpr,
+        isDark: currentIsDark,
+        dockCx: PAD_X + dockW * 0.5 + spring.dockOffsetX,
+        dockCy: PAD_Y + dockH * 0.5,
+        dockHalfW: dockW * 0.5 * spring.dockScale,
+        dockHalfH: dockH * 0.5,
+        dockRadius: dockR,
+        dropCx: PAD_X + spring.dropletX + spring.dockOffsetX,
+        dropCy: PAD_Y + dockH * 0.5,
+        dropHalfW: spring.dropHalfW,
+        dropHalfH: spring.dropHalfH,
+        dropRadius: spring.dropR,
+        trigger: spring.smoothTrigger,
+        dockGlow: spring.dockGlow,
+        dockExpand: spring.dockExpand,
+        deform: spring.deform,
+        flowSkew: spring.flowSkew,
+        velocityX: spring.dropletVelX,
+        backdropLuma: backdropLumaRef.current,
+        dockShiftX: spring.dockOffsetX,
+        refraction: 1.48,
+        dispersion: 1.25,
+        rimStrength: 0.92,
+      });
 
       const isAnimating =
         isPointerDownRef.current ||
         isDraggingRef.current ||
         pressTargetRef.current > 0 ||
-        Math.abs(spring.dropletX - targetX) >= 0.05 ||
+        trackingBackdrop ||
+        backdropDirtyRef.current ||
+        Math.abs(spring.dropletX - targetX) >= 0.08 ||
         Math.abs(spring.dropletVelX) >= 0.5 ||
+        Math.abs(spring.dockOffsetX) >= 0.04 ||
         spring.pressAmount >= 0.002 ||
-        spring.smoothTrigger >= 0.002;
+        spring.smoothTrigger >= 0.002 ||
+        spring.dockGlow >= 0.002 ||
+        Math.abs(spring.dockExpand) >= 0.002 ||
+        Math.abs(spring.deform) >= 0.002 ||
+        Math.abs(spring.flowSkew) >= 0.002;
+
+      if (boosterRef.current) {
+        const boost =
+          isPointerDownRef.current ||
+          isDraggingRef.current ||
+          Math.abs(spring.dropletVelX) >= 0.5 ||
+          spring.smoothTrigger >= 0.002;
+        boosterRef.current.dataset.active = boost ? 'true' : 'false';
+      }
 
       if (!isDestroyed && isAnimating) {
         animationFrameId = requestAnimationFrame(render);
       }
     };
 
+    const handleScroll = (e: Event) => {
+      const target = e.target;
+      if (target instanceof HTMLElement && target.classList.contains('main-scroll-content')) {
+        backdropDirtyRef.current = true;
+        backdropTrackUntilRef.current = performance.now() + 240;
+        scheduleRender();
+      }
+    };
+
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
         texturesDirtyRef.current = true;
+        backdropDirtyRef.current = true;
         scheduleRender();
       } else if (animationFrameId !== null) {
         cancelAnimationFrame(animationFrameId);
@@ -383,27 +372,41 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
       }
     };
 
+    let mutationObserver: MutationObserver | null = null;
+    if (typeof MutationObserver !== 'undefined') {
+      const observeTarget = document.getElementById('root') || document.body;
+      mutationObserver = new MutationObserver(() => {
+        backdropDirtyRef.current = true;
+        scheduleRender();
+      });
+      mutationObserver.observe(observeTarget, { childList: true, subtree: true });
+    }
+
+    // Suppress iOS Safari long-press text magnifier loupe on the non-scrollable dock bar.
+    const handleTouchStart = (e: TouchEvent) => {
+      if (e.cancelable) {
+        e.preventDefault();
+      }
+    };
+
+    dockShell.addEventListener('touchstart', handleTouchStart, { passive: false });
+    document.addEventListener('scroll', handleScroll, { passive: true, capture: true });
     document.addEventListener('visibilitychange', handleVisibilityChange);
     scheduleRender();
 
     return () => {
       isDestroyed = true;
       scheduleRenderRef.current = null;
+      mutationObserver?.disconnect();
+      dockShell.removeEventListener('touchstart', handleTouchStart);
+      document.removeEventListener('scroll', handleScroll, true);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       canvas.removeEventListener('webglcontextlost', handleContextLost);
       canvas.removeEventListener('webglcontextrestored', handleContextRestored);
       if (animationFrameId !== null) {
         cancelAnimationFrame(animationFrameId);
       }
-      if (gl && !gl.isContextLost()) {
-        gl.deleteTexture(inactiveTex);
-        gl.deleteTexture(activeTex);
-        gl.deleteBuffer(buf);
-        gl.deleteProgram(prog);
-        if (!isRestoringContextRef.current && !canvas.isConnected) {
-          gl.getExtension('WEBGL_lose_context')?.loseContext();
-        }
-      }
+      renderer.dispose(!isRestoringContextRef.current && !canvas.isConnected);
     };
   }, [glEpoch]);
 
@@ -418,6 +421,8 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
     pointerDownXRef.current = e.clientX;
     isDraggingRef.current = false;
     pressTargetRef.current = 1.0;
+    backdropDirtyRef.current = true;
+    velocityTrackerRef.current.reset(e.clientX - rect.left, performance.now());
 
     try {
       dockShell.setPointerCapture(e.pointerId);
@@ -447,19 +452,38 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
     const rect = dockShell.getBoundingClientRect();
     if (rect.width <= 0) return;
 
+    const rawLocalX = e.clientX - rect.left;
     const dx = Math.abs(e.clientX - pointerDownXRef.current);
-    if (!isDraggingRef.current && dx > 8) {
+    if (!isDraggingRef.current && dx > 7) {
       isDraggingRef.current = true;
     }
 
     if (isDraggingRef.current) {
-      const localX = Math.max(26, Math.min(rect.width - 26, e.clientX - rect.left));
-      setDragPosition(localX);
+      const now = performance.now();
+      velocityTrackerRef.current.push(rawLocalX, now);
+      const velPxPerSec = velocityTrackerRef.current.getVelocity(now) * 1000;
 
       const currentTabs = tabsRef.current;
+      const colW = (rect.width - SIDE_PAD * 2) / Math.max(1, currentTabs.length);
+      const minCenter = SIDE_PAD + colW * 0.5;
+      const maxCenter = rect.width - SIDE_PAD - colW * 0.5;
+
+      let boundedX = rawLocalX;
+      let edgePushX = 0;
+      if (rawLocalX < minCenter) {
+        const over = rawLocalX - minCenter;
+        boundedX = minCenter + rubberBand(over, 34, 0.36);
+        edgePushX = rubberBand(over, 10, 0.24);
+      } else if (rawLocalX > maxCenter) {
+        const over = rawLocalX - maxCenter;
+        boundedX = maxCenter + rubberBand(over, 34, 0.36);
+        edgePushX = rubberBand(over, 10, 0.24);
+      }
+
+      setDragPosition(boundedX, velPxPerSec, edgePushX);
+
       if (currentTabs.length > 0) {
-        const colW = (rect.width - SIDE_PAD * 2) / currentTabs.length;
-        const clampedX = Math.max(SIDE_PAD, Math.min(rect.width - SIDE_PAD - 0.001, e.clientX - rect.left));
+        const clampedX = Math.max(SIDE_PAD, Math.min(rect.width - SIDE_PAD - 0.001, rawLocalX));
         const tabIdx = Math.floor((clampedX - SIDE_PAD) / colW);
         const selectedTab = currentTabs[tabIdx];
         if (selectedTab) {
@@ -544,13 +568,35 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerRelease}
       onPointerCancel={handlePointerCancel}
+      onContextMenu={(e) => e.preventDefault()}
       className={cn(
-        'relative h-[58px] cursor-pointer overflow-visible rounded-[27.5px] border-0 bg-transparent shadow-none backdrop-blur-md select-none',
+        'relative h-[58px] cursor-pointer overflow-visible rounded-[29px] border-0 bg-transparent shadow-none select-none',
         isGlFallback && 'border border-(--rule-hairline) bg-(--paper-sheet)/92 px-1.5 shadow-md backdrop-blur-xl',
         className
       )}
-      style={{ touchAction: 'none' }}
+      style={{ touchAction: 'none', WebkitTouchCallout: 'none', WebkitUserSelect: 'none' }}
     >
+      <div
+        ref={boosterRef}
+        className="liquid-glass-refresh-booster"
+        data-active="false"
+        aria-hidden="true"
+      />
+      <div ref={inactiveSvgRef} className="hidden" aria-hidden="true">
+        {tabs.map((tab, idx) => {
+          const tabType = resolveTabType(tab);
+          const IconComp = getCategoryIcon(tab.icon || FALLBACK_ICON_MAP[tabType] || 'squares-four');
+          return <IconComp key={tab.id || idx} weight="regular" />;
+        })}
+      </div>
+      <div ref={activeSvgRef} className="hidden" aria-hidden="true">
+        {tabs.map((tab, idx) => {
+          const tabType = resolveTabType(tab);
+          const IconComp = getCategoryIcon(tab.icon || FALLBACK_ICON_MAP[tabType] || 'squares-four');
+          return <IconComp key={tab.id || idx} weight="fill" />;
+        })}
+      </div>
+
       <canvas
         ref={canvasRef}
         id="droplet-canvas"
