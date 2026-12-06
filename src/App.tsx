@@ -69,6 +69,7 @@ import { useTabSwipeGesture } from './hooks/useTabSwipeGesture';
 
 export function App() {
   const [currentTab, setCurrentTab] = useState<NavTab>('ledger');
+  const [visitedTabs, setVisitedTabs] = useState<string[]>(['ledger']);
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [isCreateAccountOpen, setIsCreateAccountOpen] = useState(false);
   const [editingAccountId, setEditingAccountId] = useState<string | null>(null);
@@ -323,10 +324,18 @@ export function App() {
       hasPluginModal,
     ].some(Boolean);
 
+  const switchToTab = (tab: NavTab) => {
+    startTransition(() => {
+      setLedgerMonthDir(null);
+      setVisitedTabs((prev) => (prev.includes(tab) ? prev : [...prev, tab]));
+      setCurrentTab(tab);
+    });
+  };
+
   useTabSwipeGesture({
     currentTab,
     tabs: allTabs,
-    onTabChange: (tab) => setCurrentTab(tab as NavTab),
+    onTabChange: (tab) => switchToTab(tab as NavTab),
     disabled: isSwipeBlocked,
     targetRef: mainScrollRef,
   });
@@ -430,9 +439,12 @@ export function App() {
   ]);
 
   const scrollActiveTabToTop = (behavior: ScrollBehavior = 'smooth') => {
-    const scrollTarget =
-      mainScrollRef.current?.querySelector<HTMLElement>('.main-scroll-content') ??
-      mainScrollRef.current;
+    const activePanel = mainScrollRef.current?.querySelector<HTMLElement>(
+      '[data-tab-panel-active="true"]'
+    );
+    const scrollTarget = activePanel?.classList.contains('main-scroll-content')
+      ? activePanel
+      : activePanel?.querySelector<HTMLElement>('.main-scroll-content');
     scrollTarget?.scrollTo({ top: 0, behavior });
   };
 
@@ -543,22 +555,18 @@ export function App() {
 
       <main
         ref={mainScrollRef}
-        className={
-          currentTab === 'stats'
-            ? 'flex min-h-0 w-full flex-1 flex-col overflow-hidden p-0'
-            : 'main-scroll-content min-h-0 w-full flex-1 overflow-x-hidden overflow-y-auto overscroll-contain p-0 pb-[calc(76px+var(--dock-bottom))]'
-        }
+        className="flex min-h-0 w-full flex-1 flex-col overflow-hidden p-0"
       >
-        <div
-          key={currentTab}
-          className={
-            currentTab === 'stats'
-              ? 'flex min-h-0 w-full flex-1 flex-col'
-              : 'tab-page-enter w-full'
-          }
-        >
-          {currentTab === 'ledger' && (
-            <div className="w-full">
+        {visitedTabs.includes('ledger') && (
+          <div
+            data-tab-panel-active={currentTab === 'ledger' ? 'true' : 'false'}
+            className={
+              currentTab === 'ledger'
+                ? 'main-scroll-content min-h-0 w-full flex-1 overflow-x-hidden overflow-y-auto overscroll-contain p-0 pb-[calc(76px+var(--dock-bottom))]'
+                : 'hidden'
+            }
+          >
+            <div className="tab-page-enter w-full">
               <div className="tab-stagger-1 w-full">
                 <BalanceSummaryCard
                   summary={displayMonthSummary}
@@ -588,30 +596,40 @@ export function App() {
                 />
               </div>
             </div>
-          )}
+          </div>
+        )}
 
-          {currentTab === 'stats' && (
-            <div className="flex min-h-0 w-full flex-1 flex-col">
-              <StatsView
-                allTransactions={displayTransactions}
-                categories={categories}
-                accounts={accounts}
-                mode={statsMode}
-                onModeChange={setStatsMode}
-                onOpenCategoryDrilldown={setActiveCategoryDrilldown}
-                onSelectTransaction={handleSelectTransaction}
-              />
-            </div>
-          )}
+        {visitedTabs.includes('stats') && (
+          <div
+            data-tab-panel-active={currentTab === 'stats' ? 'true' : 'false'}
+            className={
+              currentTab === 'stats'
+                ? 'flex min-h-0 w-full flex-1 flex-col overflow-hidden p-0'
+                : 'hidden'
+            }
+          >
+            <StatsView
+              allTransactions={displayTransactions}
+              categories={categories}
+              accounts={accounts}
+              mode={statsMode}
+              onModeChange={setStatsMode}
+              onOpenCategoryDrilldown={setActiveCategoryDrilldown}
+              onSelectTransaction={handleSelectTransaction}
+            />
+          </div>
+        )}
 
-          {activeNavTab && (
-            <div className="w-full">
-              <activeNavTab.component />
-            </div>
-          )}
-
-          {currentTab === 'assets' && (
-            <div className="w-full">
+        {visitedTabs.includes('assets') && (
+          <div
+            data-tab-panel-active={currentTab === 'assets' ? 'true' : 'false'}
+            className={
+              currentTab === 'assets'
+                ? 'main-scroll-content min-h-0 w-full flex-1 overflow-x-hidden overflow-y-auto overscroll-contain p-0 pb-[calc(76px+var(--dock-bottom))]'
+                : 'hidden'
+            }
+          >
+            <div className="tab-page-enter w-full">
               <div className="space-y-3.5 px-4 pt-2">
                 <div className="tab-stagger-1 w-full">
                   <NetWorthHeader
@@ -640,8 +658,19 @@ export function App() {
                 </div>
               </div>
             </div>
-          )}
-        </div>
+          </div>
+        )}
+
+        {activeNavTab && (
+          <div
+            data-tab-panel-active="true"
+            className="main-scroll-content min-h-0 w-full flex-1 overflow-x-hidden overflow-y-auto overscroll-contain p-0 pb-[calc(76px+var(--dock-bottom))]"
+          >
+            <div className="tab-page-enter w-full">
+              <activeNavTab.component />
+            </div>
+          </div>
+        )}
       </main>
 
       <SubPageShell
@@ -814,11 +843,7 @@ export function App() {
           if (tab === currentTab) {
             scrollActiveTabToTop('smooth');
           } else {
-            startTransition(() => {
-              setLedgerMonthDir(null);
-              setCurrentTab(tab);
-            });
-            scrollActiveTabToTop('instant');
+            switchToTab(tab);
           }
         }}
         onAddClick={() => {
