@@ -474,6 +474,21 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
       void 0;
     }
 
+    const currentTabs = tabsRef.current;
+    if (currentTabs.length > 0) {
+      const colW = (rect.width - SIDE_PAD * 2) / currentTabs.length;
+      const clampedX = Math.max(SIDE_PAD, Math.min(rect.width - SIDE_PAD - 0.001, e.clientX - rect.left));
+      const tabIdx = Math.floor((clampedX - SIDE_PAD) / colW);
+      const selectedTab = currentTabs[tabIdx];
+      if (selectedTab) {
+        const nextId = selectedTab.id || selectedTab.path || '';
+        if (nextId !== visualActiveTabRef.current) {
+          backdropPauseUntilRef.current = performance.now() + 200;
+        }
+        visualActiveTabRef.current = nextId;
+      }
+    }
+
     scheduleRenderRef.current?.();
   };
 

@@ -80,8 +80,8 @@ export function useLiquidSpring() {
         s.dropletVelX,
         targetX,
         dt,
-        0.68,
-        0.78
+        0.46,
+        0.74
       );
       s.dropletX = nextX;
       s.dropletVelX = nextV;
@@ -163,7 +163,8 @@ export function useLiquidSpring() {
     const speedNorm = Math.tanh(Math.abs(s.dropletVelX) / 260);
     const launchStretch = !isDragging ? Math.min(0.88, distEnergy * 0.96) : 0;
     const isBraking = Math.abs(s.dropletVelX) > 15 && accelX * Math.sign(s.dropletVelX) < -120;
-    const brakingSignal = isBraking ? Math.tanh(Math.abs(accelX) / 1300) * 0.85 : 0;
+    const nearArrival = 1.0 - Math.min(1.0, distToTarget / Math.max(1, colW * 0.45));
+    const brakingSignal = isBraking ? Math.tanh(Math.abs(accelX) / 1300) * 0.95 * nearArrival : 0;
     const targetDeform =
       (Math.max(speedNorm, launchStretch) - brakingSignal) *
       Math.min(1.0, Math.max(s.smoothTrigger, distEnergy));
