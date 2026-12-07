@@ -126,4 +126,21 @@ describe('Style & Invariant Contracts', () => {
     const lineCount = cssContent.split('\n').length;
     expect(lineCount).toBeLessThan(700);
   });
+
+  it('contract: modern header and body keep solid --paper-base background-color for status bar color sync', async () => {
+    const fs = await import('fs');
+    const path = await import('path');
+    const indexCss = fs.readFileSync(path.resolve(__dirname, '../../src/index.css'), 'utf-8');
+    const liquidCss = fs.readFileSync(path.resolve(__dirname, '../../src/styles/liquidGlass.css'), 'utf-8');
+
+    const headerMatch = liquidCss.match(/\[data-ui-style="modern"\]\s+\.page-header-bar\s*\{([^}]*)\}/);
+    expect(headerMatch).not.toBeNull();
+    expect(headerMatch?.[1]).toContain('background-color: var(--paper-base)');
+    expect(headerMatch?.[1]).not.toContain('linear-gradient');
+    expect(headerMatch?.[1]).not.toContain('backdrop-filter');
+    expect(liquidCss).not.toMatch(/\[data-ui-style="modern"\]\.dark\s+\.page-header-bar/);
+
+    expect(indexCss).not.toMatch(/\[data-ui-style="modern"\][^{]*body[^{]*\{[^}]*radial-gradient/);
+    expect(indexCss).not.toMatch(/\[data-ui-style="modern"\][^{]*body[^{]*\{[^}]*background-attachment:\s*fixed/);
+  });
 });

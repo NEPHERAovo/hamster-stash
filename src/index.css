@@ -597,14 +597,7 @@ button, a, svg, img { -webkit-touch-callout: none; -webkit-user-drag: none; }
 }
 
 [data-ui-style="modern"] body, body[data-ui-style="modern"] {
-  background: radial-gradient(circle at 20% 0%, #E4ECFF 0%, #F4F3F8 55%);
-  background-attachment: fixed;
-}
-
-[data-ui-style="modern"].dark body, body[data-ui-style="modern"].dark,
-.dark[data-ui-style="modern"] body, .dark body[data-ui-style="modern"] {
-  background: radial-gradient(circle at 20% 0%, #161B30 0%, #090A0D 55%);
-  background-attachment: fixed;
+  background-color: var(--paper-base);
 }
 
 [data-ui-style="modern"] .border-dashed, [data-ui-style="modern"] .border-dotted,

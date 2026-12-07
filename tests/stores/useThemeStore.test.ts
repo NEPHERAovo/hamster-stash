@@ -210,4 +210,33 @@ describe('useThemeStore mobile PWA status bar & root chrome sync', () => {
     expect(useThemeStore.getState().darkThemeId).toBe('theme-espresso');
     expect(useThemeStore.getState().lightThemeId).toBe('theme-cherry');
   });
+
+  it('syncs root chrome, dataset.uiStyle, and theme-color when switching between paper and modern or toggling modern auto/light/dark', () => {
+    useThemeStore.getState().setUiStyle('paper');
+    useThemeStore.getState().setTheme('theme-indigo');
+    expect(document.documentElement.dataset.uiStyle).toBe('paper');
+    expect(document.body.dataset.uiStyle).toBe('paper');
+    expect(getThemeColorValues()).toEqual([
+      { media: '(prefers-color-scheme: light)', content: '#0E131C' },
+      { media: '(prefers-color-scheme: dark)', content: '#0E131C' },
+    ]);
+
+    useThemeStore.getState().setUiStyle('modern');
+    expect(document.documentElement.dataset.uiStyle).toBe('modern');
+    expect(document.body.dataset.uiStyle).toBe('modern');
+    expect(document.documentElement.style.backgroundColor).toBe('rgb(9, 10, 13)');
+    expect(document.body.style.backgroundColor).toBe('rgb(9, 10, 13)');
+    expect(getThemeColorValues()).toEqual([
+      { media: '(prefers-color-scheme: light)', content: '#090A0D' },
+      { media: '(prefers-color-scheme: dark)', content: '#090A0D' },
+    ]);
+
+    useThemeStore.getState().setColorMode('light');
+    expect(document.documentElement.style.backgroundColor).toBe('rgb(243, 244, 246)');
+    expect(document.body.style.backgroundColor).toBe('rgb(243, 244, 246)');
+    expect(getThemeColorValues()).toEqual([
+      { media: '(prefers-color-scheme: light)', content: '#F3F4F6' },
+      { media: '(prefers-color-scheme: dark)', content: '#F3F4F6' },
+    ]);
+  });
 });
