@@ -17,6 +17,7 @@ import { PaperIconButton } from '../ui/PaperIconButton';
 import { FloatingActionButton } from '../ui/FloatingActionButton';
 import { PaperCard } from '../ui/PaperCard';
 import { cn } from '../../utils/cn';
+import { triggerHaptic } from '../../utils/haptics';
 
 const CATEGORY_ICON_CHOICES = [
   'utensils',
@@ -269,13 +270,7 @@ export const CategoryManageSubPage: React.FC = () => {
       dragListRef.current = initialList;
       setDragList(initialList);
 
-      if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-        try {
-          navigator.vibrate(15);
-        } catch {
-          void 0;
-        }
-      }
+      triggerHaptic('tap');
 
       const container = containerRef.current;
       if (!container) return;
@@ -314,13 +309,7 @@ export const CategoryManageSubPage: React.FC = () => {
           activeDragIndexRef.current = targetIdx;
           setDraggingIndex(targetIdx);
 
-          if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-            try {
-              navigator.vibrate(8);
-            } catch {
-              void 0;
-            }
-          }
+          triggerHaptic('tap');
         }
       };
 
@@ -349,13 +338,7 @@ export const CategoryManageSubPage: React.FC = () => {
           commitReorder(finalList);
         }
 
-        if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-          try {
-            navigator.vibrate(10);
-          } catch {
-            void 0;
-          }
-        }
+        triggerHaptic('medium');
       };
 
       activeDragCleanupRef.current?.();

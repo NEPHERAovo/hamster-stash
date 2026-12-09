@@ -1,24 +1,31 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { evaluateArithmetic } from '../../utils/math';
+import { triggerHaptic } from '../../utils/haptics';
 
-export function triggerHaptic(): void {
-  if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-    try {
-      navigator.vibrate(8);
-    } catch {
-      void 0;
-    }
-  }
-}
+export { triggerHaptic };
 
 export function useCalculatorInput(initialExpr = '0') {
-  const [expr, setExpr] = useState(initialExpr);
+  const [expr, setExprState] = useState(initialExpr);
+  const exprRef = useRef(initialExpr);
+
+  const setExpr = useCallback((next: string | ((prev: string) => string)) => {
+    if (typeof next === 'function') {
+      const computed = next(exprRef.current);
+      exprRef.current = computed;
+      setExprState(computed);
+    } else {
+      exprRef.current = next;
+      setExprState(next);
+    }
+  }, []);
+
+  const getLatestExpr = useCallback(() => exprRef.current, []);
 
   const hasOperator = useMemo(() => /[+\-×÷*/]/.test(expr), [expr]);
   const evaluatedVal = useMemo(() => evaluateArithmetic(expr), [expr]);
 
-  const handleDigit = (digit: string) => {
-    triggerHaptic();
+  const handleDigit = useCallback((digit: string) => {
+    triggerHaptic('tap');
     setExpr((prev) => {
       if (prev === '0' && digit !== '.') return digit;
       if (digit === '.') {
@@ -28,10 +35,10 @@ export function useCalculatorInput(initialExpr = '0') {
       }
       return prev + digit;
     });
-  };
+  }, [setExpr]);
 
-  const handleOperator = (op: '+' | '-' | '×' | '÷' | 'add-mul' | 'sub-div') => {
-    triggerHaptic();
+  const handleOperator = useCallback((op: '+' | '-' | '×' | '÷' | 'add-mul' | 'sub-div') => {
+    triggerHaptic('tap');
     setExpr((prev) => {
       const trimmed = prev.trim();
       if (trimmed === '' || trimmed === '0') return '0';
@@ -74,33 +81,36 @@ export function useCalculatorInput(initialExpr = '0') {
 
       return prev;
     });
-  };
+  }, [setExpr]);
 
-  const handleBackspace = () => {
-    triggerHaptic();
+  const handleBackspace = useCallback(() => {
+    triggerHaptic('tap');
     setExpr((prev) => {
       const trimmed = prev.trim();
       if (trimmed.length <= 1) return '0';
       if (/[+\-×÷*/]$/.test(trimmed)) return trimmed.slice(0, -1).trim();
       return trimmed.slice(0, -1);
     });
-  };
+  }, [setExpr]);
 
-  const handleEqual = () => {
-    triggerHaptic();
-    const result = evaluateArithmetic(expr);
-    const cleanNum = Math.round(result * 100) / 100;
-    setExpr(String(cleanNum));
-  };
+  const handleEqual = useCallback(() => {
+    triggerHaptic('confirm');
+    setExpr((prev) => {
+      const result = evaluateArithmetic(prev);
+      const cleanNum = Math.round(result * 100) / 100;
+      return String(cleanNum);
+    });
+  }, [setExpr]);
 
-  const handleClear = () => {
-    triggerHaptic();
+  const handleClear = useCallback(() => {
+    triggerHaptic('medium');
     setExpr('0');
-  };
+  }, [setExpr]);
 
   return {
     expr,
     setExpr,
+    getLatestExpr,
     hasOperator,
     evaluatedVal,
     handleDigit,

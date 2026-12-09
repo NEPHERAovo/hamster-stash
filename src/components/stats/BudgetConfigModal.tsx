@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { centsToYuan, yuanToCents } from '../../domain/finance/balanceCalculator';
 import type { SaveBudgetConfigInput } from '../../stores/usePreferenceStore';
 import { cn } from '../../utils/cn';
+import { evaluateArithmetic } from '../../utils/math';
 import { PaperModal } from '../ui/PaperModal';
 import { PaperButton } from '../ui/PaperButton';
 import { PaperChip } from '../ui/PaperChip';
@@ -50,6 +51,7 @@ const BudgetConfigForm: React.FC<Omit<BudgetConfigModalProps, 'isOpen'>> = ({
   const {
     expr,
     setExpr,
+    getLatestExpr,
     hasOperator,
     evaluatedVal,
     handleDigit,
@@ -74,11 +76,12 @@ const BudgetConfigForm: React.FC<Omit<BudgetConfigModalProps, 'isOpen'>> = ({
   };
 
   const handleSave = () => {
-    triggerHaptic();
+    triggerHaptic('confirm');
+    const latestCents = yuanToCents(evaluateArithmetic(getLatestExpr()));
     onSave({
       scope: allowScopeToggle ? scope : 'default',
       month: targetMonth,
-      amountCents: parsedAmountCents > 0 ? parsedAmountCents : null,
+      amountCents: latestCents > 0 ? latestCents : null,
     });
     onClose();
   };

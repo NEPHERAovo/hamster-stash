@@ -9,6 +9,7 @@ import { centsToYuan, yuanToCents } from '../../domain/finance/balanceCalculator
 import { useLedgerStore } from '../../stores/useLedgerStore';
 import { toast } from '../../stores/useToastStore';
 import { cn } from '../../utils/cn';
+import { evaluateArithmetic } from '../../utils/math';
 import { todayDate } from '../../utils/date';
 
 export interface ReconcileModalProps {
@@ -30,6 +31,7 @@ const ReconcileForm: React.FC<{
 
   const {
     expr,
+    getLatestExpr,
     hasOperator,
     evaluatedVal,
     handleDigit,
@@ -45,12 +47,15 @@ const ReconcileForm: React.FC<{
 
   const handleConfirm = async () => {
     if (loading) return;
-    triggerHaptic();
+    triggerHaptic('confirm');
+    const latestRawCents = yuanToCents(evaluateArithmetic(getLatestExpr()));
+    const latestTargetCents =
+      isCredit && creditSign === 'debt' && latestRawCents > 0 ? -latestRawCents : latestRawCents;
     setLoading(true);
     try {
       await reconcileAccount({
         accountId: account.id,
-        targetBalance: targetCents,
+        targetBalance: latestTargetCents,
         date: todayDate(),
         note: `对账校准 (${account.name})`,
       });

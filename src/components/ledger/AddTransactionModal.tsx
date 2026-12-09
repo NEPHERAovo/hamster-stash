@@ -25,6 +25,7 @@ import { CalculatorAmountDisplay } from '../ui/CalculatorAmountDisplay';
 import { PaperDatePickerModal } from '../ui/PaperDatePickerModal';
 import { cn } from '../../utils/cn';
 import { useSheetDismissGesture } from '../../hooks/useSheetDismissGesture';
+import { useVirtualKeyboardOffset } from '../../hooks/useVirtualKeyboardOffset';
 import { readVoucherFile } from '../../utils/voucherFile';
 import {
   addDaysToDate,
@@ -58,6 +59,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
   const {
     expr,
     setExpr,
+    getLatestExpr,
     hasOperator,
     evaluatedVal,
     handleDigit,
@@ -91,6 +93,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const keypadWrapperRef = useRef<HTMLDivElement>(null);
   const isSubmittingRef = useRef(false);
 
   const {
@@ -107,6 +110,17 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
       isSubmittingRef.current = false;
       setIsSubmitting(false);
     },
+  });
+
+  const {
+    isKeyboardOpen,
+    upperTranslateY,
+    keypadTranslateY,
+    collapseKeypad,
+  } = useVirtualKeyboardOffset({
+    enabled: shouldRender && isOpen,
+    sheetRef,
+    keypadRef: keypadWrapperRef,
   });
 
   const offsetSummaryMap = useMemo(() => {
@@ -328,8 +342,8 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
 
   const handleSubmit = async (keepOpen = false) => {
     if (isSubmittingRef.current || isClosingRef.current) return;
-    triggerHaptic();
-    const finalAmountYuan = evaluateArithmetic(expr);
+    triggerHaptic('confirm');
+    const finalAmountYuan = evaluateArithmetic(getLatestExpr());
     const amountCents = yuanToCents(finalAmountYuan);
 
     if (amountCents <= 0) {
@@ -532,198 +546,222 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
 
       <div
         ref={sheetRef}
-        className={cn(
-          'transaction-sheet relative flex w-full max-w-[430px] flex-col will-change-transform',
-          'paper-sawtooth-top border-t border-(--rule-hairline) bg-(--paper-sheet) shadow-2xl'
-        )}
+        className="transaction-sheet relative flex w-full max-w-[430px] flex-col will-change-transform"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="washi-tape absolute -top-3 left-1/2 z-30 -translate-x-1/2 shadow-xs" />
+        <div
+          data-sheet-upper="true"
+          style={
+            upperTranslateY !== 0
+              ? { transform: `translate3d(0, ${upperTranslateY}px, 0)` }
+              : undefined
+          }
+          className={cn(
+            'transaction-sheet-upper relative z-10 flex w-full flex-col transition-transform duration-150 ease-out will-change-transform',
+            'paper-sawtooth-top border-t border-(--rule-hairline) bg-(--paper-sheet) shadow-2xl'
+          )}
+        >
+          <div className="washi-tape absolute -top-3 left-1/2 z-30 -translate-x-1/2 shadow-xs" />
 
-        <div className="flex items-center justify-between border-b border-(--rule-hairline)/60 px-3.5 pt-3 pb-1">
-          <div className="shrink-0">
-            <SegToggle
-              options={[
-                { value: 'expense', label: '支出' },
-                { value: 'income', label: '收入' },
-                { value: 'loan', label: '借贷' },
-              ]}
-              value={txType}
-              onChange={setTxType}
-              size="sm"
-              fullWidth={false}
-            />
+          <div className="flex items-center justify-between border-b border-(--rule-hairline)/60 px-3.5 pt-3 pb-1">
+            <div className="shrink-0">
+              <SegToggle
+                options={[
+                  { value: 'expense', label: '支出' },
+                  { value: 'income', label: '收入' },
+                  { value: 'loan', label: '借贷' },
+                ]}
+                value={txType}
+                onChange={setTxType}
+                size="sm"
+                fullWidth={false}
+              />
+            </div>
+
+            <div className="flex items-center gap-2">
+              {editingTransaction && (
+                <PaperButton
+                  type="button"
+                  variant="danger-ghost"
+                  size="xs"
+                  leftIcon={<Trash2 className="stroke-1.8 size-3.5" />}
+                  onClick={handleDelete}
+                  title="删除此笔账单"
+                >
+                  删除
+                </PaperButton>
+              )}
+
+              <PaperIconButton
+                icon={X}
+                size="sm"
+                variant="ghost"
+                onClick={() => closeWithAnimation(240)}
+                title="收拢便签"
+                aria-label="收拢便签"
+              />
+            </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            {editingTransaction && (
-              <PaperButton
-                type="button"
-                variant="danger-ghost"
-                size="xs"
-                leftIcon={<Trash2 className="stroke-1.8 size-3.5" />}
-                onClick={handleDelete}
-                title="删除此笔账单"
-              >
-                删除
-              </PaperButton>
-            )}
+          <CalculatorAmountDisplay
+            expr={expr}
+            hasOperator={hasOperator}
+            evaluatedVal={evaluatedVal}
+            symbolClassName={txType === 'income' ? 'text-(--color-income)' : 'text-(--ink-tertiary)'}
+          />
 
-            <PaperIconButton
-              icon={X}
-              size="sm"
+          <CategoryStampGrid
+            txType={txType}
+            categories={currentCategories}
+            selectedCatId={selectedCatId}
+            selectedLoanFlowId={selectedLoanFlow.id}
+            isCompact={isAnyTrayOpen || isKeyboardOpen}
+            onSelectCategory={setSelectedCatId}
+          />
+
+          <TransactionMetaBar
+            txType={txType}
+            expr={expr}
+            accounts={accounts}
+            categories={categories}
+            selectedAcctId={selectedAcctId}
+            onSelectAccount={(acctId) => {
+              setSelectedAcctId(acctId);
+              setIsAcctTrayOpen(false);
+            }}
+            formattedDateStr={formattedDateStr}
+            timeStr={timeStr}
+            isPlannedDate={isPlannedDate}
+            isReimbursementEnabled={isReimbursementEnabled}
+            isReimbursable={isReimbursable}
+            onToggleReimbursable={() => {
+              setIsReimbursable((prev) => {
+                const next = !prev;
+                if (!next) {
+                  setVoucher(null);
+                }
+                return next;
+              });
+            }}
+            isAmortizationEnabled={isAmortizationEnabled}
+            amortizeMonths={amortizeMonths}
+            isCustomAmortize={isCustomAmortize}
+            customAmortizeInput={customAmortizeInput}
+            onSelectAmortizeMonths={(optMonths) => {
+              setAmortizeMonths(optMonths);
+              setIsCustomAmortize(false);
+              setCustomAmortizeInput('');
+              setIsAmortizeTrayOpen(false);
+            }}
+            onCustomAmortizeToggle={(active, initVal) => {
+              setIsCustomAmortize(active);
+              setCustomAmortizeInput(initVal);
+            }}
+            onCustomAmortizeChange={(val) => {
+              setCustomAmortizeInput(val);
+              const num = parseInt(val, 10);
+              if (Number.isFinite(num) && num > 1) {
+                setAmortizeMonths(num);
+              } else {
+                setAmortizeMonths(null);
+              }
+            }}
+            voucher={voucher}
+            onRemoveVoucher={() => {
+              setVoucher(null);
+              setIsVoucherTrayOpen(false);
+            }}
+            onOpenVoucherPreview={() => setIsVoucherPreviewOpen(true)}
+            fileInputRef={fileInputRef}
+            onFileChange={handleFileChange}
+            offsetTransactionId={offsetTransactionId}
+            selectedOffsetTx={selectedOffsetTx}
+            candidateExpenses={candidateExpenses}
+            offsetSummaryMap={offsetSummaryMap}
+            onSelectOffsetExpense={handleSelectOffsetExpense}
+            onClearOffsetExpense={handleClearOffsetExpense}
+            loanRole={selectedLoanFlow.role}
+            settlementSummary={settlementSummary}
+            relatedLoanId={relatedLoanId}
+            onChangeRelatedLoanId={setRelatedLoanId}
+            isAcctTrayOpen={isAcctTrayOpen}
+            onToggleAcctTray={() => {
+              setIsAcctTrayOpen((prev) => !prev);
+              setIsDateTimePickerOpen(false);
+              setIsAmortizeTrayOpen(false);
+              setIsVoucherTrayOpen(false);
+              setIsOffsetTrayOpen(false);
+            }}
+            isDateTimePickerOpen={isDateTimePickerOpen}
+            onOpenDateTimePicker={() => {
+              setIsDateTimePickerOpen(true);
+              setIsAcctTrayOpen(false);
+              setIsAmortizeTrayOpen(false);
+              setIsVoucherTrayOpen(false);
+              setIsOffsetTrayOpen(false);
+            }}
+            isVoucherTrayOpen={isVoucherTrayOpen}
+            onToggleVoucherTray={() => {
+              setIsVoucherTrayOpen((prev) => !prev);
+              setIsAcctTrayOpen(false);
+              setIsDateTimePickerOpen(false);
+              setIsAmortizeTrayOpen(false);
+            }}
+            isAmortizeTrayOpen={isAmortizeTrayOpen}
+            onToggleAmortizeTray={() => {
+              setIsAmortizeTrayOpen((prev) => !prev);
+              setIsAcctTrayOpen(false);
+              setIsDateTimePickerOpen(false);
+              setIsVoucherTrayOpen(false);
+            }}
+            isOffsetTrayOpen={isOffsetTrayOpen}
+            onToggleOffsetTray={() => {
+              setIsOffsetTrayOpen((prev) => !prev);
+              setIsAcctTrayOpen(false);
+              setIsDateTimePickerOpen(false);
+            }}
+            modalContext={modalContext}
+          />
+
+          <div className="px-4 py-2">
+            <PaperInput
+              type="text"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="添加备注..."
               variant="ghost"
-              onClick={() => closeWithAnimation(240)}
-              title="收拢便签"
-              aria-label="收拢便签"
+              size="sm"
+              className="rounded-none border-0 border-b border-dashed border-(--rule-hairline) px-0 py-1 transition-colors focus-within:border-(--ink-tertiary)"
+              inputClassName="text-xs text-(--ink-primary) placeholder:text-(--ink-faint)"
             />
           </div>
         </div>
 
-        <CalculatorAmountDisplay
-          expr={expr}
-          hasOperator={hasOperator}
-          evaluatedVal={evaluatedVal}
-          symbolClassName={txType === 'income' ? 'text-(--color-income)' : 'text-(--ink-tertiary)'}
-        />
-
-        <CategoryStampGrid
-          txType={txType}
-          categories={currentCategories}
-          selectedCatId={selectedCatId}
-          selectedLoanFlowId={selectedLoanFlow.id}
-          isCompact={isAnyTrayOpen}
-          onSelectCategory={setSelectedCatId}
-        />
-
-        <TransactionMetaBar
-          txType={txType}
-          expr={expr}
-          accounts={accounts}
-          categories={categories}
-          selectedAcctId={selectedAcctId}
-          onSelectAccount={(acctId) => {
-            setSelectedAcctId(acctId);
-            setIsAcctTrayOpen(false);
-          }}
-          formattedDateStr={formattedDateStr}
-          timeStr={timeStr}
-          isPlannedDate={isPlannedDate}
-          isReimbursementEnabled={isReimbursementEnabled}
-          isReimbursable={isReimbursable}
-          onToggleReimbursable={() => {
-            setIsReimbursable((prev) => {
-              const next = !prev;
-              if (!next) {
-                setVoucher(null);
-              }
-              return next;
-            });
-          }}
-          isAmortizationEnabled={isAmortizationEnabled}
-          amortizeMonths={amortizeMonths}
-          isCustomAmortize={isCustomAmortize}
-          customAmortizeInput={customAmortizeInput}
-          onSelectAmortizeMonths={(optMonths) => {
-            setAmortizeMonths(optMonths);
-            setIsCustomAmortize(false);
-            setCustomAmortizeInput('');
-            setIsAmortizeTrayOpen(false);
-          }}
-          onCustomAmortizeToggle={(active, initVal) => {
-            setIsCustomAmortize(active);
-            setCustomAmortizeInput(initVal);
-          }}
-          onCustomAmortizeChange={(val) => {
-            setCustomAmortizeInput(val);
-            const num = parseInt(val, 10);
-            if (Number.isFinite(num) && num > 1) {
-              setAmortizeMonths(num);
-            } else {
-              setAmortizeMonths(null);
-            }
-          }}
-          voucher={voucher}
-          onRemoveVoucher={() => {
-            setVoucher(null);
-            setIsVoucherTrayOpen(false);
-          }}
-          onOpenVoucherPreview={() => setIsVoucherPreviewOpen(true)}
-          fileInputRef={fileInputRef}
-          onFileChange={handleFileChange}
-          offsetTransactionId={offsetTransactionId}
-          selectedOffsetTx={selectedOffsetTx}
-          candidateExpenses={candidateExpenses}
-          offsetSummaryMap={offsetSummaryMap}
-          onSelectOffsetExpense={handleSelectOffsetExpense}
-          onClearOffsetExpense={handleClearOffsetExpense}
-          loanRole={selectedLoanFlow.role}
-          settlementSummary={settlementSummary}
-          relatedLoanId={relatedLoanId}
-          onChangeRelatedLoanId={setRelatedLoanId}
-          isAcctTrayOpen={isAcctTrayOpen}
-          onToggleAcctTray={() => {
-            setIsAcctTrayOpen((prev) => !prev);
-            setIsDateTimePickerOpen(false);
-            setIsAmortizeTrayOpen(false);
-            setIsVoucherTrayOpen(false);
-            setIsOffsetTrayOpen(false);
-          }}
-          isDateTimePickerOpen={isDateTimePickerOpen}
-          onOpenDateTimePicker={() => {
-            setIsDateTimePickerOpen(true);
-            setIsAcctTrayOpen(false);
-            setIsAmortizeTrayOpen(false);
-            setIsVoucherTrayOpen(false);
-            setIsOffsetTrayOpen(false);
-          }}
-          isVoucherTrayOpen={isVoucherTrayOpen}
-          onToggleVoucherTray={() => {
-            setIsVoucherTrayOpen((prev) => !prev);
-            setIsAcctTrayOpen(false);
-            setIsDateTimePickerOpen(false);
-            setIsAmortizeTrayOpen(false);
-          }}
-          isAmortizeTrayOpen={isAmortizeTrayOpen}
-          onToggleAmortizeTray={() => {
-            setIsAmortizeTrayOpen((prev) => !prev);
-            setIsAcctTrayOpen(false);
-            setIsDateTimePickerOpen(false);
-            setIsVoucherTrayOpen(false);
-          }}
-          isOffsetTrayOpen={isOffsetTrayOpen}
-          onToggleOffsetTray={() => {
-            setIsOffsetTrayOpen((prev) => !prev);
-            setIsAcctTrayOpen(false);
-            setIsDateTimePickerOpen(false);
-          }}
-          modalContext={modalContext}
-        />
-
-        <div className="px-4 py-2">
-          <PaperInput
-            type="text"
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            placeholder="添加备注..."
-            variant="ghost"
-            size="sm"
-            className="rounded-none border-0 border-b border-dashed border-(--rule-hairline) px-0 py-1 transition-colors focus-within:border-(--ink-tertiary)"
-            inputClassName="text-xs text-(--ink-primary) placeholder:text-(--ink-faint)"
+        <div
+          ref={keypadWrapperRef}
+          data-sheet-keypad="true"
+          style={
+            keypadTranslateY !== 0
+              ? { transform: `translate3d(0, ${keypadTranslateY}px, 0)` }
+              : undefined
+          }
+          className={cn(
+            'relative z-0 w-full',
+            collapseKeypad && 'hidden'
+          )}
+        >
+          <TransactionKeypad
+            onDigit={handleDigit}
+            onOperator={handleOperator}
+            onBackspace={handleBackspace}
+            onClear={handleClear}
+            onEqual={handleEqual}
+            onSubmit={handleSubmit}
+            hasOperator={hasOperator}
+            isEditing={Boolean(editingTransaction)}
+            isSubmitting={isSubmitting}
           />
         </div>
-
-        <TransactionKeypad
-          onDigit={handleDigit}
-          onOperator={handleOperator}
-          onBackspace={handleBackspace}
-          onClear={handleClear}
-          onEqual={handleEqual}
-          onSubmit={handleSubmit}
-          hasOperator={hasOperator}
-          isEditing={Boolean(editingTransaction)}
-          isSubmitting={isSubmitting}
-        />
       </div>
 
       {isVoucherPreviewOpen && voucher && (

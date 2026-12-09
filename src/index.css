@@ -645,7 +645,8 @@ button, a, svg, img { -webkit-touch-callout: none; -webkit-user-drag: none; }
 .keypad-safe-bottom { height: var(--safe-bottom); }
 [data-ui-style="modern"] .keypad-tray button { border-radius: var(--keypad-radius); border: none; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04); }
 [data-ui-style="modern"] .keypad-tray .keypad-op-btn { background-color: var(--paper-sheet); border: none; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04); }
-.transaction-sheet { transform: translate3d(0, 100%, 0); border-radius: var(--sheet-radius-top) var(--sheet-radius-top) 0 0; overflow: var(--sheet-overflow); backdrop-filter: var(--sheet-backdrop); -webkit-backdrop-filter: var(--sheet-backdrop); }
+.transaction-sheet { transform: translate3d(0, 100%, 0); overflow: visible; }
+.transaction-sheet-upper { border-radius: var(--sheet-radius-top) var(--sheet-radius-top) 0 0; overflow: var(--sheet-overflow); backdrop-filter: var(--sheet-backdrop); -webkit-backdrop-filter: var(--sheet-backdrop); }
 .paper-modal-sheet { border-radius: var(--sheet-modal-radius) var(--sheet-modal-radius) 0 0; backdrop-filter: var(--sheet-backdrop); -webkit-backdrop-filter: var(--sheet-backdrop); }
 @media (min-width: 640px) { .paper-modal-sheet { border-radius: var(--sheet-modal-radius); } }
 [data-ui-style="modern"] .metadata-bar { gap: 8px; justify-content: flex-start; }

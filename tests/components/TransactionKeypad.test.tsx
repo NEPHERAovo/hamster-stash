@@ -124,4 +124,77 @@ describe('TransactionKeypad', () => {
     expect(handleBackspace).not.toHaveBeenCalled();
     vi.useRealTimers();
   });
+
+  it('isolates keypad from sheet drag gestures and disables browser pan gestures', () => {
+    const { container } = render(
+      <TransactionKeypad
+        onDigit={vi.fn()}
+        onOperator={vi.fn()}
+        onBackspace={vi.fn()}
+        onClear={vi.fn()}
+        onSubmit={vi.fn()}
+      />
+    );
+
+    const keypadRoot = container.querySelector('.keypad-container');
+    const keypadTray = container.querySelector('.keypad-tray');
+    expect(keypadRoot?.getAttribute('data-sheet-no-drag')).toBe('true');
+    expect(keypadTray?.className).toContain('touch-none');
+  });
+
+  it('triggers digits immediately on pointerDown (including multi-finger rollover) and deduplicates trailing click', () => {
+    const handleDigit = vi.fn();
+    render(
+      <TransactionKeypad
+        onDigit={handleDigit}
+        onOperator={vi.fn()}
+        onBackspace={vi.fn()}
+        onClear={vi.fn()}
+        onSubmit={vi.fn()}
+      />
+    );
+
+    const btn1 = screen.getByRole('button', { name: '1' });
+    const btn2 = screen.getByRole('button', { name: '2' });
+
+    fireEvent.pointerDown(btn1, { pointerId: 1, pointerType: 'touch' });
+    fireEvent.pointerDown(btn2, { pointerId: 2, pointerType: 'touch' });
+    fireEvent.pointerUp(btn1, { pointerId: 1, pointerType: 'touch' });
+    fireEvent.click(btn1);
+    fireEvent.pointerUp(btn2, { pointerId: 2, pointerType: 'touch' });
+    fireEvent.click(btn2);
+
+    expect(handleDigit).toHaveBeenCalledTimes(2);
+    expect(handleDigit).toHaveBeenNthCalledWith(1, '1');
+    expect(handleDigit).toHaveBeenNthCalledWith(2, '2');
+  });
+
+  it('handles rapid backspace pointer taps even when synthetic clicks are suppressed and cancels on far drag', () => {
+    const handleBackspace = vi.fn();
+    render(
+      <TransactionKeypad
+        onDigit={vi.fn()}
+        onOperator={vi.fn()}
+        onBackspace={handleBackspace}
+        onClear={vi.fn()}
+        onSubmit={vi.fn()}
+      />
+    );
+
+    const deleteBtn = screen.getByTitle('退格');
+
+    fireEvent.pointerDown(deleteBtn, { pointerId: 1, clientX: 10, clientY: 10 });
+    fireEvent.pointerUp(deleteBtn, { pointerId: 1, clientX: 14, clientY: 14 });
+    fireEvent.pointerDown(deleteBtn, { pointerId: 2, clientX: 10, clientY: 10 });
+    fireEvent.pointerUp(deleteBtn, { pointerId: 2, clientX: 12, clientY: 12 });
+    fireEvent.click(deleteBtn);
+
+    expect(handleBackspace).toHaveBeenCalledTimes(2);
+
+    fireEvent.pointerDown(deleteBtn, { pointerId: 3, clientX: 10, clientY: 10 });
+    fireEvent.pointerMove(deleteBtn, { pointerId: 3, clientX: 10, clientY: 70 });
+    fireEvent.pointerUp(deleteBtn, { pointerId: 3, clientX: 10, clientY: 70 });
+
+    expect(handleBackspace).toHaveBeenCalledTimes(2);
+  });
 });

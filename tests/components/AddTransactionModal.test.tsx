@@ -776,4 +776,149 @@ describe('AddTransactionModal - Amortization (分期支出)', () => {
       expect(screen.getByText(/· 待入账/)).toBeInTheDocument();
     });
   });
+
+  describe('Virtual Keyboard Isolation for Note Input', () => {
+    it('keeps keypad stationary and lifts only upper section on visualViewport shrink (iOS Safari / resizes-visual)', () => {
+      const originalInnerHeight = window.innerHeight;
+      const originalVisualViewport = window.visualViewport;
+      const vvListeners = new Map<string, Set<EventListener>>();
+
+      const mockVV = {
+        height: 844,
+        offsetTop: 0,
+        addEventListener: (type: string, fn: EventListener) => {
+          const set = vvListeners.get(type) ?? new Set();
+          set.add(fn);
+          vvListeners.set(type, set);
+        },
+        removeEventListener: (type: string, fn: EventListener) => {
+          vvListeners.get(type)?.delete(fn);
+        },
+        dispatch: (type: string) => {
+          vvListeners.get(type)?.forEach((fn) => fn(new Event(type)));
+        },
+      };
+
+      Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 844 });
+      Object.defineProperty(window, 'visualViewport', { configurable: true, writable: true, value: mockVV });
+
+      try {
+        const { container } = render(<AddTransactionModal isOpen={true} onClose={vi.fn()} />);
+
+        const upperEl = container.querySelector<HTMLElement>('[data-sheet-upper="true"]');
+        const keypadEl = container.querySelector<HTMLElement>('[data-sheet-keypad="true"]');
+        expect(upperEl).not.toBeNull();
+        expect(keypadEl).not.toBeNull();
+
+        Object.defineProperty(keypadEl!, 'offsetHeight', { configurable: true, value: 240 });
+
+        const noteInput = screen.getByPlaceholderText('添加备注...');
+        act(() => {
+          noteInput.focus();
+          fireEvent.focusIn(noteInput);
+          mockVV.height = 504;
+          mockVV.offsetTop = 120;
+          mockVV.dispatch('resize');
+        });
+
+        expect(keypadEl?.style.transform).toBe('translate3d(0px, 120px, 0px)');
+        expect(upperEl?.style.transform).toBe('translate3d(0px, 20px, 0px)');
+        expect(keypadEl?.className).not.toContain('hidden');
+
+        const categoryWrapper = container.querySelector('.category-grid')?.parentElement;
+        expect(categoryWrapper?.className).toContain('max-h-[16vh]');
+
+        act(() => {
+          noteInput.blur();
+          fireEvent.focusOut(noteInput);
+          mockVV.height = 844;
+          mockVV.offsetTop = 0;
+          mockVV.dispatch('resize');
+        });
+
+        expect(keypadEl?.style.transform).toBe('');
+        expect(upperEl?.style.transform).toBe('');
+      } finally {
+        Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: originalInnerHeight });
+        Object.defineProperty(window, 'visualViewport', { configurable: true, writable: true, value: originalVisualViewport });
+      }
+    });
+
+    it('collapses keypad height on layout-viewport shrink (Android resizes-content) and restores when keyboard closes', () => {
+      const originalInnerHeight = window.innerHeight;
+      const originalVisualViewport = window.visualViewport;
+      const vvListeners = new Map<string, Set<EventListener>>();
+
+      const mockVV = {
+        height: 844,
+        offsetTop: 0,
+        addEventListener: (type: string, fn: EventListener) => {
+          const set = vvListeners.get(type) ?? new Set();
+          set.add(fn);
+          vvListeners.set(type, set);
+        },
+        removeEventListener: (type: string, fn: EventListener) => {
+          vvListeners.get(type)?.delete(fn);
+        },
+      };
+
+      Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 844 });
+      Object.defineProperty(window, 'visualViewport', { configurable: true, writable: true, value: mockVV });
+
+      try {
+        const { container } = render(<AddTransactionModal isOpen={true} onClose={vi.fn()} />);
+
+        const upperEl = container.querySelector<HTMLElement>('[data-sheet-upper="true"]');
+        const keypadEl = container.querySelector<HTMLElement>('[data-sheet-keypad="true"]');
+        const noteInput = screen.getByPlaceholderText('添加备注...');
+
+        act(() => {
+          noteInput.focus();
+          fireEvent.focusIn(noteInput);
+          Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 520 });
+          mockVV.height = 520;
+          window.dispatchEvent(new Event('resize'));
+        });
+
+        expect(keypadEl?.className).toContain('hidden');
+        expect(upperEl?.style.transform).toBe('');
+
+        act(() => {
+          Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 844 });
+          mockVV.height = 844;
+          window.dispatchEvent(new Event('resize'));
+        });
+
+        expect(keypadEl?.className).not.toContain('hidden');
+      } finally {
+        Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: originalInnerHeight });
+        Object.defineProperty(window, 'visualViewport', { configurable: true, writable: true, value: originalVisualViewport });
+      }
+    });
+
+    it('submits the latest amount even when digits and submit fire synchronously in rapid succession', async () => {
+      const recordSpy = vi.fn().mockResolvedValue({ id: 'tx_fast' });
+      useLedgerStore.setState({ recordTransaction: recordSpy });
+
+      render(<AddTransactionModal isOpen={true} onClose={vi.fn()} />);
+
+      const btn1 = screen.getByRole('button', { name: '1' });
+      const btn2 = screen.getByRole('button', { name: '2' });
+      const btn3 = screen.getByRole('button', { name: '3' });
+      const submitBtn = screen.getByRole('button', { name: '完成' });
+
+      fireEvent.pointerDown(btn1, { pointerId: 1, pointerType: 'touch' });
+      fireEvent.pointerDown(btn2, { pointerId: 2, pointerType: 'touch' });
+      fireEvent.pointerDown(btn3, { pointerId: 3, pointerType: 'touch' });
+      fireEvent.click(submitBtn);
+
+      await waitFor(() => {
+        expect(recordSpy).toHaveBeenCalledWith(
+          expect.objectContaining({
+            amount: 12300,
+          })
+        );
+      });
+    });
+  });
 });
