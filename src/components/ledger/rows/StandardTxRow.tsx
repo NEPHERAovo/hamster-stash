@@ -134,11 +134,6 @@ export const StandardTxRow: React.FC<StandardTxRowProps> = ({
               {formatOffsetIncomeText()}
             </span>
           )}
-          {account?.includeInNetWorth === false && (
-            <span className="real-stamp px-1 py-0.5 text-[9px] text-(--ink-tertiary)">
-              不计收支
-            </span>
-          )}
           <PluginSlot name="tx.row.badges" context={{ transaction, category, account }} />
         </div>
 
@@ -146,6 +141,7 @@ export const StandardTxRow: React.FC<StandardTxRowProps> = ({
           <span>{dateTimeLabel}</span>
           <span>{category?.name || (isIncome ? '收入' : '支出')}</span>
           {!hideAccountName && <span>{account?.name || '未知账户'}</span>}
+          {account?.includeInNetWorth === false && <span>不计收支</span>}
         </DotSeparated>
       </div>
 

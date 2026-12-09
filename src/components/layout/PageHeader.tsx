@@ -1,5 +1,9 @@
 import React from 'react';
-import { CaretLeftIcon as ChevronLeft, CaretRightIcon as ChevronRight } from '@phosphor-icons/react';
+import {
+  CaretDownIcon as CaretDown,
+  CaretLeftIcon as ChevronLeft,
+  CaretRightIcon as ChevronRight,
+} from '@phosphor-icons/react';
 import { PaperIconButton } from '../ui/PaperIconButton';
 import { PaperButton } from '../ui/PaperButton';
 import { useThemeStore } from '../../stores/useThemeStore';
@@ -19,6 +23,8 @@ export interface PageHeaderProps {
   onBackToToday?: () => void;
   titleTransitionKey?: string;
   titleTransitionDirection?: 'prev' | 'next' | null;
+  onTitleClick?: () => void;
+  titleActionLabel?: string;
   centerTitle?: boolean;
   onDoubleClick?: (e: React.MouseEvent<HTMLElement>) => void;
   className?: string;
@@ -38,6 +44,8 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
   onBackToToday,
   titleTransitionKey,
   titleTransitionDirection = null,
+  onTitleClick,
+  titleActionLabel,
   centerTitle = false,
   onDoubleClick,
   className,
@@ -114,9 +122,26 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
                 </div>
               )}
               <h1 className="font-serif text-2xl leading-none tracking-tight text-(--ink-solid) not-italic sm:text-[28px]">
-                <span key={titleTransitionKey ?? resolvedTitle} className={cn('inline-block', titleAnimClass)}>
-                  {resolvedTitle}
-                </span>
+                {onTitleClick ? (
+                  <PaperButton
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={onTitleClick}
+                    title={titleActionLabel}
+                    aria-label={titleActionLabel ? `${resolvedTitle}，${titleActionLabel}` : resolvedTitle}
+                    className="h-auto gap-1 border-0 p-0 font-serif text-2xl leading-none font-normal tracking-tight text-(--ink-solid) not-italic hover:bg-transparent hover:opacity-75 active:opacity-60 sm:text-[28px]"
+                  >
+                    <span key={titleTransitionKey ?? resolvedTitle} className={cn('inline-block', titleAnimClass)}>
+                      {resolvedTitle}
+                    </span>
+                    <CaretDown className="size-4 shrink-0 text-(--ink-tertiary)" weight="bold" />
+                  </PaperButton>
+                ) : (
+                  <span key={titleTransitionKey ?? resolvedTitle} className={cn('inline-block', titleAnimClass)}>
+                    {resolvedTitle}
+                  </span>
+                )}
               </h1>
               {subtitle && (
                 <p className="mt-0.5 font-mono text-[10px] text-(--ink-tertiary)">{subtitle}</p>

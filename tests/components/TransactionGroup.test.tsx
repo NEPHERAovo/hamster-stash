@@ -236,7 +236,7 @@ describe('TransactionGroup component', () => {
     const reimbursementBtn = screen.getByText('待报销');
     fireEvent.click(reimbursementBtn);
 
-    const emptyAfterSwitch = screen.getByText('暂无流水记录').closest('.bg-\\(--paper-sheet\\)');
+    const emptyAfterSwitch = screen.getByText('暂无待报销流水').closest('.bg-\\(--paper-sheet\\)');
     expect(emptyAfterSwitch).toBe(emptyContainer);
   });
 

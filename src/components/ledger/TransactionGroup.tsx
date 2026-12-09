@@ -234,9 +234,18 @@ export const TransactionGroup: React.FC<TransactionGroupProps> = ({
       );
     }
 
+    let emptyTitle = '暂无流水记录';
+    if (isSearching) {
+      emptyTitle = '未找到匹配的流水';
+    } else if (effectiveFilter === 'reimbursable') {
+      emptyTitle = '暂无待报销流水';
+    } else if (effectiveFilter === 'major') {
+      emptyTitle = `暂无 ≥ ¥${majorThresholdYuan} 的大额流水`;
+    }
+
     return (
       <PaperEmptyState
-        title={searchQuery ? '未找到匹配的流水' : '暂无流水记录'}
+        title={emptyTitle}
         variant="dashed"
         animate={shouldAnimateEmpty}
         className={contained ? 'mx-0' : 'mx-4'}
@@ -306,6 +315,16 @@ export const TransactionGroup: React.FC<TransactionGroupProps> = ({
 
         return (
           <section key={surfaceKey} className={cn(surfaceAnimClass, 'relative mt-2 pb-4')} id="ledgerSurface">
+            {isSearching && searchTransactions && (
+              <div
+                className={cn(
+                  contained ? 'px-0' : 'px-4',
+                  'mb-1.5 font-mono text-[10px] tracking-wide text-(--ink-tertiary) tabular-nums'
+                )}
+              >
+                全账本匹配 {filteredTransactions.length} 笔流水
+              </div>
+            )}
             {uiStyle === 'modern' ? (
               <ModernTransactionGroup
                 visibleDates={visibleDates}
@@ -340,11 +359,19 @@ export const TransactionGroup: React.FC<TransactionGroupProps> = ({
                   正在加载更多流水...
                 </span>
               ) : (
-                sortedDates.length > 0 && (
-                  <span className="font-mono text-[10px] tracking-wider text-(--ink-tertiary)/50">
-                    已加载全部 {transactions.length} 笔流水
-                  </span>
-                )
+                sortedDates.length > 0 && (() => {
+                  let footerSummary = `已加载全部 ${filteredTransactions.length} 笔流水`;
+                  if (isSearching && searchTransactions) {
+                    footerSummary = `全账本匹配 ${filteredTransactions.length} 笔流水`;
+                  } else if (isSearching || effectiveFilter !== 'all') {
+                    footerSummary = `当前筛选共 ${filteredTransactions.length} 笔流水`;
+                  }
+                  return (
+                    <span className="font-mono text-[10px] tracking-wider text-(--ink-tertiary)/50">
+                      {footerSummary}
+                    </span>
+                  );
+                })()
               )}
             </div>
           </section>

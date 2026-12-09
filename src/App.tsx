@@ -34,6 +34,7 @@ import { ConfirmDialog } from './components/ui/ConfirmDialog';
 import { PwaUpdateBanner } from './components/ui/PwaUpdateBanner';
 import { PaperButton } from './components/ui/PaperButton';
 import { PaperIconButton } from './components/ui/PaperIconButton';
+import { PaperDatePickerModal } from './components/ui/PaperDatePickerModal';
 import { SegToggle } from './components/ui/SegToggle';
 import { toast } from './stores/useToastStore';
 import { useLedgerStore } from './stores/useLedgerStore';
@@ -89,6 +90,7 @@ export function App() {
   const [statsMode, setStatsMode] = useState<PeriodMode>('month');
   const [activeCategoryDrilldown, setActiveCategoryDrilldown] = useState<CategoryDrilldownData | null>(null);
   const [isLedgerBudgetOpen, setIsLedgerBudgetOpen] = useState(false);
+  const [isLedgerMonthPickerOpen, setIsLedgerMonthPickerOpen] = useState(false);
   const [ledgerMonthDir, setLedgerMonthDir] = useState<'prev' | 'next' | null>(null);
 
   useEffect(() => {
@@ -321,6 +323,7 @@ export function App() {
       isTransferOpen,
       editingTransferTx,
       isLedgerBudgetOpen,
+      isLedgerMonthPickerOpen,
       hasPluginModal,
     ].some(Boolean);
 
@@ -460,6 +463,8 @@ export function App() {
           modernTitle={modernMonthTitle}
           titleTransitionKey={currentMonth}
           titleTransitionDirection={ledgerMonthDir}
+          onTitleClick={() => setIsLedgerMonthPickerOpen(true)}
+          titleActionLabel="选择月份"
           showMonthStep={true}
           onPrevMonth={() => stepMonth(-1)}
           onNextMonth={() => stepMonth(1)}
@@ -886,6 +891,18 @@ export function App() {
         monthlyBudgetOverrides={monthlyBudgetOverrides}
         currentExpenseCents={displayMonthSummary.totalExpense + (displayMonthSummary.plannedExpense ?? 0)}
         onSave={saveBudgetConfig}
+      />
+
+      <PaperDatePickerModal
+        isOpen={isLedgerMonthPickerOpen}
+        onClose={() => setIsLedgerMonthPickerOpen(false)}
+        mode="month"
+        value={currentMonth}
+        onChange={(ym) => {
+          if (ym) {
+            navigateToMonth(ym);
+          }
+        }}
       />
 
       <ReconcileModal
