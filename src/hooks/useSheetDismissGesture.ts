@@ -92,7 +92,9 @@ export function useSheetDismissGesture({
         settleTimerRef.current = null;
         if (isClosingRef.current) return;
         el.style.transition = '';
-        el.style.transform = '';
+        // Explicit 'none' overrides .transaction-sheet's initial translate3d(0, 100%, 0) while
+        // still dropping the GPU transform layer that breaks iOS WebKit caret positioning.
+        el.style.transform = 'none';
         el.style.willChange = '';
       }, delayMs);
     },

@@ -972,5 +972,22 @@ describe('AddTransactionModal - Amortization (分期支出)', () => {
         );
       });
     });
+
+    it('keeps sheet visible with transform none after open animation settles (no fallback to CSS translate3d 100%)', () => {
+      vi.useFakeTimers();
+      try {
+        const { container } = render(<AddTransactionModal isOpen={true} onClose={vi.fn()} />);
+        const sheetEl = container.querySelector<HTMLElement>('.transaction-sheet');
+        expect(sheetEl).not.toBeNull();
+
+        act(() => {
+          vi.advanceTimersByTime(360);
+        });
+
+        expect(sheetEl?.style.transform).toBe('none');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 });
