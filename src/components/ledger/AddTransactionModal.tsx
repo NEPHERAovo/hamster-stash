@@ -558,7 +558,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
           }
           className={cn(
             'transaction-sheet-upper relative z-10 flex w-full flex-col transition-transform duration-150 ease-out will-change-transform',
-            'paper-sawtooth-top border-t border-(--rule-hairline) bg-(--paper-sheet) shadow-2xl'
+            'paper-sawtooth-top border-t border-(--rule-hairline) bg-(--paper-sheet) shadow-[0_-20px_28px_-10px_rgba(0,0,0,0.22)]'
           )}
         >
           <div className="washi-tape absolute -top-3 left-1/2 z-30 -translate-x-1/2 shadow-xs" />
