@@ -125,19 +125,6 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
   const upperStyle: React.CSSProperties | undefined =
     upperBottomPadding > 0 ? { paddingBottom: `${upperBottomPadding}px` } : undefined;
 
-  useEffect(() => {
-    if (!isKeyboardOpen || typeof document === 'undefined') return;
-    const root = document.documentElement;
-    const prevBg = root.style.backgroundColor;
-    const surfaceBg = getComputedStyle(root).getPropertyValue('--bg-surface').trim();
-    if (surfaceBg) {
-      root.style.backgroundColor = surfaceBg;
-    }
-    return () => {
-      root.style.backgroundColor = prevBg;
-    };
-  }, [isKeyboardOpen]);
-
   const offsetSummaryMap = useMemo(() => {
     const map = new Map<string, number>();
     for (const t of allTransactions) {
@@ -569,7 +556,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
           data-sheet-upper="true"
           style={upperStyle}
           className={cn(
-            'transaction-sheet-upper relative z-10 flex w-full flex-col transition-transform duration-150 ease-out will-change-transform',
+            'transaction-sheet-upper relative z-10 flex w-full flex-col',
             'paper-sawtooth-top border-t border-(--rule-hairline) bg-(--paper-sheet) shadow-[0_-20px_28px_-10px_rgba(0,0,0,0.22)]'
           )}
         >

@@ -3,7 +3,7 @@ import type React from 'react';
 import { shouldUseIosSwitchOverlay } from '../utils/haptics';
 
 const KEYBOARD_HEIGHT_THRESHOLD_PX = 100;
-const IOS_ACCESSORY_CLEARANCE_PX = 32;
+const IOS_ACCESSORY_CLEARANCE_PX = 48;
 
 const NON_TEXT_INPUT_TYPES = new Set([
   'button',
@@ -189,7 +189,6 @@ export function useVirtualKeyboardOffset({
     sheetEl.addEventListener('focusout', handleFocusOut);
     window.addEventListener('resize', syncLayout);
     window.visualViewport?.addEventListener('resize', syncLayout);
-    window.visualViewport?.addEventListener('scroll', syncLayout);
 
     return () => {
       clearFocusSyncTimers();
@@ -200,7 +199,6 @@ export function useVirtualKeyboardOffset({
       sheetEl.removeEventListener('focusout', handleFocusOut);
       window.removeEventListener('resize', syncLayout);
       window.visualViewport?.removeEventListener('resize', syncLayout);
-      window.visualViewport?.removeEventListener('scroll', syncLayout);
     };
   }, [enabled, overlayRef, sheetRef]);
 
