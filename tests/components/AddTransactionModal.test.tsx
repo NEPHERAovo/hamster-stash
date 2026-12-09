@@ -821,6 +821,12 @@ describe('AddTransactionModal - Amortization (分期支出)', () => {
         act(() => {
           noteInput.focus();
           fireEvent.focusIn(noteInput);
+        });
+
+        expect(keypadEl?.className).toContain('hidden');
+        expect(upperEl?.style.paddingBottom).toBe('80px');
+
+        act(() => {
           mockVV.height = 504;
           mockVV.offsetTop = 340;
           mockVV.dispatch('resize');
@@ -828,10 +834,11 @@ describe('AddTransactionModal - Amortization (分期支出)', () => {
 
         expect(keypadEl?.className).toContain('hidden');
         expect(upperEl?.style.transform).toBe('');
-        expect(upperEl?.style.paddingBottom).toBe('78px');
+        expect(upperEl?.style.paddingBottom).toBe('80px');
 
         const categoryWrapper = container.querySelector('.category-grid')?.parentElement;
         expect(categoryWrapper?.className).toContain('max-h-[13vh]');
+        expect(categoryWrapper?.className).not.toContain('transition-[max-height]');
 
         act(() => {
           mockVV.height = 504;
@@ -840,7 +847,7 @@ describe('AddTransactionModal - Amortization (分期支出)', () => {
         });
 
         expect(upperEl?.style.transform).toBe('');
-        expect(upperEl?.style.paddingBottom).toBe('78px');
+        expect(upperEl?.style.paddingBottom).toBe('80px');
 
         act(() => {
           noteInput.blur();

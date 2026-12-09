@@ -550,7 +550,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
 
       <div
         ref={sheetRef}
-        className="transaction-sheet relative flex w-full max-w-[430px] flex-col will-change-transform"
+        className="transaction-sheet relative flex w-full max-w-[430px] flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         <div
@@ -616,6 +616,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
             selectedCatId={selectedCatId}
             selectedLoanFlowId={selectedLoanFlow.id}
             isCompact={isAnyTrayOpen || isKeyboardOpen}
+            disableHeightTransition={isKeyboardOpen}
             onSelectCategory={setSelectedCatId}
           />
 

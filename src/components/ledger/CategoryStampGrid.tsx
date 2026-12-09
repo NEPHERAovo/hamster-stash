@@ -11,6 +11,7 @@ export interface CategoryStampGridProps {
   selectedCatId: string;
   selectedLoanFlowId: string;
   isCompact: boolean;
+  disableHeightTransition?: boolean;
   onSelectCategory: (id: string) => void;
 }
 
@@ -20,6 +21,7 @@ export const CategoryStampGrid: React.FC<CategoryStampGridProps> = ({
   selectedCatId,
   selectedLoanFlowId,
   isCompact,
+  disableHeightTransition = false,
   onSelectCategory,
 }) => {
   return (
@@ -61,7 +63,8 @@ export const CategoryStampGrid: React.FC<CategoryStampGridProps> = ({
       ) : (
         <div
           className={cn(
-            '[scrollbar-width:thin] overflow-x-hidden overflow-y-auto pr-0.5 transition-[max-height] duration-200 ease-out',
+            '[scrollbar-width:thin] overflow-x-hidden overflow-y-auto pr-0.5',
+            !disableHeightTransition && 'transition-[max-height] duration-200 ease-out',
             isCompact ? 'max-h-[13vh]' : 'max-h-[16vh]'
           )}
         >

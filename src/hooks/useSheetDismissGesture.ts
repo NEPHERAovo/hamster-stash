@@ -52,6 +52,7 @@ export function useSheetDismissGesture({
   const smootherRef = useRef<GestureSmoother | null>(null);
   const velocityRef = useRef(new VelocityTracker(100));
   const closeTimerRef = useRef<number | null>(null);
+  const settleTimerRef = useRef<number | null>(null);
   const hasBodyScrollLockRef = useRef(false);
   const onCloseRef = useRef(onClose);
   const onAfterCloseRef = useRef(onAfterClose);
@@ -75,6 +76,29 @@ export function useSheetDismissGesture({
     }
   }, []);
 
+  const clearPendingSettleTimer = useCallback(() => {
+    if (settleTimerRef.current !== null) {
+      window.clearTimeout(settleTimerRef.current);
+      settleTimerRef.current = null;
+    }
+  }, []);
+
+  const scheduleRestingTransformClear = useCallback(
+    (el: HTMLElement, delayMs: number) => {
+      clearPendingSettleTimer();
+      // Clearing resting translate3d/will-change prevents iOS WebKit from detaching native
+      // text input carets onto a stale GPU compositing layer when the keyboard opens.
+      settleTimerRef.current = window.setTimeout(() => {
+        settleTimerRef.current = null;
+        if (isClosingRef.current) return;
+        el.style.transition = '';
+        el.style.transform = '';
+        el.style.willChange = '';
+      }, delayMs);
+    },
+    [clearPendingSettleTimer]
+  );
+
   const unlockScrollIfHeld = useCallback(() => {
     if (hasBodyScrollLockRef.current) {
       hasBodyScrollLockRef.current = false;
@@ -88,10 +112,12 @@ export function useSheetDismissGesture({
       isClosingRef.current = true;
       smootherRef.current?.stop();
       clearPendingCloseTimer();
+      clearPendingSettleTimer();
 
       const el = sheetRef.current;
       const bd = backdropRef.current;
       if (el) {
+        el.style.willChange = 'transform';
         el.style.transition = `transform ${duration}ms ${SHEET_SPRING_EASE}`;
         el.style.transform = 'translate3d(0, 100%, 0)';
       }
@@ -116,7 +142,7 @@ export function useSheetDismissGesture({
         smootherRef.current?.reset(0);
       }, duration);
     },
-    [clearPendingCloseTimer, lockBodyScroll, unlockScrollIfHeld]
+    [clearPendingCloseTimer, clearPendingSettleTimer, lockBodyScroll, unlockScrollIfHeld]
   );
 
   useEffect(() => {
@@ -133,12 +159,14 @@ export function useSheetDismissGesture({
   useEffect(() => {
     if (!shouldRender || !isOpen) return;
     clearPendingCloseTimer();
+    clearPendingSettleTimer();
 
     const el = sheetRef.current;
     const bd = backdropRef.current;
     if (!el) return;
 
     isClosingRef.current = false;
+    el.style.willChange = 'transform';
     el.style.transition = 'none';
     el.style.transform = 'translate3d(0, 100%, 0)';
     if (bd) {
@@ -151,6 +179,7 @@ export function useSheetDismissGesture({
     const animFrame = requestAnimationFrame(() => {
       el.style.transition = `transform 280ms ${SHEET_SPRING_EASE}`;
       el.style.transform = 'translate3d(0, 0, 0)';
+      scheduleRestingTransformClear(el, 320);
       if (bd) {
         bd.style.transition = 'opacity 200ms cubic-bezier(0.16, 1, 0.3, 1)';
         bd.style.opacity = '1';
@@ -159,15 +188,17 @@ export function useSheetDismissGesture({
 
     return () => {
       cancelAnimationFrame(animFrame);
+      clearPendingSettleTimer();
     };
-  }, [shouldRender, isOpen, clearPendingCloseTimer]);
+  }, [shouldRender, isOpen, clearPendingCloseTimer, clearPendingSettleTimer, scheduleRestingTransformClear]);
 
   useEffect(() => {
     return () => {
       clearPendingCloseTimer();
+      clearPendingSettleTimer();
       unlockScrollIfHeld();
     };
-  }, [clearPendingCloseTimer, unlockScrollIfHeld]);
+  }, [clearPendingCloseTimer, clearPendingSettleTimer, unlockScrollIfHeld]);
 
   useCloseWatcher({
     isOpen: shouldRender && isOpen && !isClosingRef.current,
@@ -240,6 +271,8 @@ export function useSheetDismissGesture({
         }
         if (deltaY > 8) {
           dragging = true;
+          clearPendingSettleTimer();
+          el.style.willChange = 'transform';
           el.style.transition = 'none';
           if (backdropRef.current) backdropRef.current.style.transition = 'none';
         }
@@ -259,6 +292,7 @@ export function useSheetDismissGesture({
     const resetPosition = (duration: number) => {
       el.style.transition = `transform ${duration}ms ${SHEET_SPRING_EASE}`;
       el.style.transform = 'translate3d(0, 0, 0)';
+      scheduleRestingTransformClear(el, duration + 40);
       const bd = backdropRef.current;
       if (bd) {
         bd.style.transition = `opacity ${duration}ms cubic-bezier(0.16, 1, 0.3, 1)`;
@@ -310,7 +344,7 @@ export function useSheetDismissGesture({
       el.removeEventListener('touchend', handleTouchEnd);
       el.removeEventListener('touchcancel', handleTouchCancel);
     };
-  }, [shouldRender, isOpen, closeWithAnimation, maxThreshold, respectNoDragAttribute]);
+  }, [shouldRender, isOpen, closeWithAnimation, maxThreshold, respectNoDragAttribute, clearPendingSettleTimer, scheduleRestingTransformClear]);
 
   return {
     shouldRender,
