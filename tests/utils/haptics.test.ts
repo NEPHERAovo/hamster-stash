@@ -42,9 +42,9 @@ describe('haptics utility', () => {
     triggerHaptic('medium');
     triggerHaptic('confirm');
 
-    expect(vibrateMock).toHaveBeenNthCalledWith(1, 10);
-    expect(vibrateMock).toHaveBeenNthCalledWith(2, 14);
-    expect(vibrateMock).toHaveBeenNthCalledWith(3, 15);
+    expect(vibrateMock).toHaveBeenNthCalledWith(1, 6);
+    expect(vibrateMock).toHaveBeenNthCalledWith(2, 10);
+    expect(vibrateMock).toHaveBeenNthCalledWith(3, 10);
   });
 
   it('enables direct-tap iOS switch overlay on iOS Safari without Vibration API', () => {

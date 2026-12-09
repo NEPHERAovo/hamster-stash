@@ -3,7 +3,7 @@ import type React from 'react';
 import { isIosWebKit } from '../utils/haptics';
 
 const KEYBOARD_HEIGHT_THRESHOLD_PX = 100;
-const IOS_ACCESSORY_CLEARANCE_PX = 64;
+const IOS_ACCESSORY_CLEARANCE_PX = 60;
 
 const NON_TEXT_INPUT_TYPES = new Set([
   'button',
@@ -97,7 +97,6 @@ export function useVirtualKeyboardOffset({
       const innerH = window.innerHeight;
       const vv = window.visualViewport;
       const vvHeight = vv ? vv.height : innerH;
-      const vvOffsetTop = vv ? vv.offsetTop : 0;
 
       if (!isTextFocusedRef.current) {
         baselineOverlayHeightRef.current = overlayH;
@@ -121,13 +120,11 @@ export function useVirtualKeyboardOffset({
         overlayShrink > KEYBOARD_HEIGHT_THRESHOLD_PX ||
         totalKeyboardHeight > KEYBOARD_HEIGHT_THRESHOLD_PX
       ) {
-        // Collapse the keypad and extend solid bottom padding on the upper sheet all the way to the
-        // fixed overlay bottom so no transparent gap can ever expose the backdrop or bottom dock.
-        const bottomGap = Math.max(0, overlayH - (vvOffsetTop + vvHeight));
-        const iosClearance = isIosWebKit() ? IOS_ACCESSORY_CLEARANCE_PX : 0;
+        // Collapsing the keypad lets both iOS and Android anchor the upper sheet flush above the OS keyboard;
+        // only iOS needs fixed clearance for its floating form accessory capsule.
         commitLayout({
           isKeyboardOpen: true,
-          upperBottomPadding: Math.round(bottomGap + iosClearance),
+          upperBottomPadding: isIosWebKit() ? IOS_ACCESSORY_CLEARANCE_PX : 0,
           collapseKeypad: true,
         });
         return;

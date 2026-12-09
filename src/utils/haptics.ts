@@ -1,9 +1,9 @@
 export type HapticStyle = 'tap' | 'medium' | 'confirm';
 
 const VIBRATE_DURATION_MS: Record<HapticStyle, number> = {
-  tap: 10,
-  medium: 14,
-  confirm: 15,
+  tap: 6,
+  medium: 10,
+  confirm: 10,
 };
 
 export function supportsVibrate(): boolean {
