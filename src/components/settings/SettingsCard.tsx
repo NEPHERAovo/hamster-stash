@@ -159,7 +159,7 @@ export const SettingsCard: React.FC<SettingsCardProps> = ({
         </>
       )}
 
-      <SettingSection title="设置" uppercase>
+      <SettingSection title="记账偏好" uppercase>
         <SettingRow
           icon={<Tags className="stroke-1.75 size-3.5" />}
           title="分类管理"
@@ -220,12 +220,24 @@ export const SettingsCard: React.FC<SettingsCardProps> = ({
             chevron
           />
         )}
+      </SettingSection>
+
+      <SettingSection title="数据与备份" uppercase>
         <SettingRow
-          icon={<Flask className="stroke-1.75 size-3.5" />}
-          title="沙盒测试模式"
-          right={
-            <div className="flex items-center gap-2">
-              {isSandboxModeActive() && (
+          icon={<Database className="stroke-1.75 size-3.5" />}
+          title="数据与备份"
+          onClick={onOpenDataManage}
+          chevron
+        />
+      </SettingSection>
+
+      <SettingSection title="应用与关于" uppercase>
+        {isSandboxModeActive() && (
+          <SettingRow
+            icon={<Flask className="stroke-1.75 size-3.5" />}
+            title="沙盒测试模式"
+            right={
+              <div className="flex items-center gap-2">
                 <PaperButton
                   variant="ghost"
                   size="xs"
@@ -233,21 +245,15 @@ export const SettingsCard: React.FC<SettingsCardProps> = ({
                 >
                   重置演示数据
                 </PaperButton>
-              )}
-              <PaperSwitch
-                checked={isSandboxModeActive()}
-                onChange={(checked) => setSandboxMode(checked)}
-                aria-label="沙盒测试模式"
-              />
-            </div>
-          }
-        />
-        <SettingRow
-          icon={<Database className="stroke-1.75 size-3.5" />}
-          title="数据与备份"
-          onClick={onOpenDataManage}
-          chevron
-        />
+                <PaperSwitch
+                  checked={true}
+                  onChange={(checked) => setSandboxMode(checked)}
+                  aria-label="沙盒测试模式"
+                />
+              </div>
+            }
+          />
+        )}
         {!isInstalled && (
           <SettingRow
             icon={<Download className="stroke-1.75 size-3.5" />}
@@ -308,7 +314,7 @@ export const SettingsCard: React.FC<SettingsCardProps> = ({
             onClick={() => setIsAboutExpanded((prev) => !prev)}
           />
           {isAboutExpanded && (
-            <div className="space-y-2 pb-2.5 pl-8.5">
+            <div className="space-y-2.5 pb-2.5 pl-8.5">
               <p className="font-mono text-[11px] leading-relaxed text-(--ink-tertiary)">
                 个人账本 - 日常收支、物品收纳、资产管理。
               </p>
@@ -322,6 +328,19 @@ export const SettingsCard: React.FC<SettingsCardProps> = ({
                 <span>github.com/NEPHERAovo/hamster-stash</span>
                 <ArrowUpRight className="size-3 shrink-0 text-(--ink-tertiary)" />
               </a>
+              {!isSandboxModeActive() && (
+                <div className="flex items-center justify-between border-t border-dashed border-(--rule-hairline)/70 pt-2 pr-1">
+                  <div className="flex items-center gap-1.5 text-xs text-(--ink-secondary)">
+                    <Flask className="stroke-1.75 size-3.5 text-(--ink-tertiary)" />
+                    <span>沙盒测试模式</span>
+                  </div>
+                  <PaperSwitch
+                    checked={false}
+                    onChange={(checked) => setSandboxMode(checked)}
+                    aria-label="沙盒测试模式"
+                  />
+                </div>
+              )}
             </div>
           )}
         </div>

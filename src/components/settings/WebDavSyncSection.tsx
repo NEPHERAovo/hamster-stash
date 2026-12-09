@@ -10,6 +10,7 @@ import {
   EyeSlashIcon as EyeSlash,
   DownloadSimpleIcon as Download,
   ClockCounterClockwiseIcon as History,
+  LockSimpleIcon as LockSimple,
 } from '@phosphor-icons/react';
 import {
   syncService,
@@ -119,6 +120,8 @@ export const WebDavSyncSection: React.FC = () => {
   const [customProxyUrl, setCustomProxyUrl] = useState('');
   const [customHeadersText, setCustomHeadersText] = useState('');
   const [showWorkerSnippet, setShowWorkerSnippet] = useState(false);
+  const [isAdvancedOpen, setIsAdvancedOpen] = useState(false);
+  const [isDecryptGuideOpen, setIsDecryptGuideOpen] = useState(false);
   const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
   const [autoSyncDaily, setAutoSyncDaily] = useState(false);
   const [syncAttachments, setSyncAttachments] = useState(false);
@@ -181,6 +184,12 @@ export const WebDavSyncSection: React.FC = () => {
                   .join('\n')
               );
             }
+            const hasCustomAdvanced =
+              config.proxyMode === 'custom' ||
+              Boolean(config.customProxyUrl) ||
+              Boolean(config.customHeaders && Object.keys(config.customHeaders).length > 0) ||
+              Boolean(config.syncPath && config.syncPath !== 'hamsterstash');
+            setIsAdvancedOpen(hasCustomAdvanced);
           }
           if (lastSync) {
             setLastSyncAt(lastSync);
@@ -528,6 +537,9 @@ export const WebDavSyncSection: React.FC = () => {
     }
   };
 
+  const isConfigured = Boolean(url.trim() && username.trim() && password.trim());
+  const syncStatusText = isConfigured ? formatSyncTime(lastSyncAt) : '未配置';
+
   return (
     <div className="space-y-1.5">
       <div className="px-1 pt-1 font-mono text-xs tracking-wider text-(--ink-tertiary)">
@@ -544,28 +556,44 @@ export const WebDavSyncSection: React.FC = () => {
               <Cloud className="stroke-1.75 size-3.5" />
             </div>
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5">
                 <span className="text-[13px] font-medium text-(--ink-primary)">云端备份</span>
                 <span className="py-0.2 rounded bg-(--paper-sunken) px-1.5 font-mono text-[9px] font-medium text-(--ink-tertiary)">
                   WebDAV
                 </span>
-                <span className="font-mono text-[10px] text-(--ink-tertiary)">
-                  {formatSyncTime(lastSyncAt)}
+                {encryptionEnabled && (
+                  <LockSimple
+                    className="size-3 shrink-0 text-(--color-income)"
+                    aria-label="已开启端到端加密"
+                  />
+                )}
+                <span className="truncate font-mono text-[10px] text-(--ink-tertiary)">
+                  {syncStatusText}
                 </span>
               </div>
             </div>
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
-            <PaperButton
-              variant="secondary"
-              size="xs"
-              onClick={handleSync}
-              disabled={isSyncing}
-              leftIcon={<RefreshCw className={cn('size-3', isSyncing && 'animate-spin')} />}
-            >
-              {isSyncing ? '同步中' : '立即同步'}
-            </PaperButton>
+            {isConfigured ? (
+              <PaperButton
+                variant="secondary"
+                size="xs"
+                onClick={handleSync}
+                disabled={isSyncing}
+                leftIcon={<RefreshCw className={cn('size-3', isSyncing && 'animate-spin')} />}
+              >
+                {isSyncing ? '同步中' : '立即同步'}
+              </PaperButton>
+            ) : (
+              <PaperButton
+                variant="secondary"
+                size="xs"
+                onClick={() => setIsOpen(true)}
+              >
+                去配置
+              </PaperButton>
+            )}
 
             <PaperIconButton
               icon={isOpen ? ChevronUp : ChevronDown}
@@ -611,103 +639,6 @@ export const WebDavSyncSection: React.FC = () => {
                 onChange={(e) => setUrl(e.target.value)}
                 className="h-9 text-xs"
               />
-            </div>
-
-            <div className="space-y-1">
-              <label className="px-0.5 text-[11px] font-medium text-(--ink-tertiary)">网络中转模式</label>
-              <SegToggle
-                size="sm"
-                value={proxyMode}
-                onChange={(val) => setProxyMode(val as WebDavProxyMode)}
-                options={[
-                  { value: 'builtin', label: '内置代理' },
-                  { value: 'direct', label: '直连模式' },
-                  { value: 'custom', label: '自建代理' },
-                ]}
-              />
-            </div>
-
-            {proxyMode === 'custom' && (
-              <div className="space-y-2">
-                <div className="space-y-1">
-                  <label className="px-0.5 text-[11px] font-medium text-(--ink-tertiary)">自建代理接口地址</label>
-                  <PaperInput
-                    placeholder="https://dav.naera.dev/ 或 https://my-proxy.workers.dev/"
-                    value={customProxyUrl}
-                    onChange={(e) => setCustomProxyUrl(e.target.value)}
-                    className="h-9 text-xs"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="px-0.5 text-[11px] font-medium text-(--ink-tertiary)">自定义请求头</label>
-                  <textarea
-                    rows={2}
-                    placeholder="CF-Access-Client-Id: xxx&#10;CF-Access-Client-Secret: yyy"
-                    value={customHeadersText}
-                    onChange={(e) => setCustomHeadersText(e.target.value)}
-                    className="w-full resize-y rounded-(--input-radius) border border-(--rule-hairline) bg-(--paper-sunken) p-2 font-mono text-xs text-(--ink-primary) transition-all outline-none placeholder:text-(--ink-faint) focus:border-(--border-strong)"
-                  />
-                </div>
-              </div>
-            )}
-
-            <div className="rounded-(--radius-sm) border border-dashed border-(--rule-hairline) bg-(--paper-sunken)/60 p-2.5 text-[11px] leading-relaxed text-(--ink-secondary)">
-              <div className="mb-1 font-semibold text-(--ink-primary)">数据安全与隐私</div>
-              {proxyMode === 'builtin' && (
-                <div>
-                  请求经当前站点的 Cloudflare Pages 边缘函数透传，本站点不存储任何数据。
-                </div>
-              )}
-              {proxyMode === 'direct' && (
-                <div>
-                  浏览器直接请求目标 WebDAV，数据不经过任何第三方；目标服务器需支持 CORS 跨域。
-                </div>
-              )}
-              {proxyMode === 'custom' && (
-                <div className="space-y-1.5">
-                  <div>
-                    请求将转发至你指定的私有反代网关，数据仅在私有节点流转；自建服务需返回允许跨域头与 WebDAV 动词。
-                  </div>
-                  <div>
-                    <PaperButton
-                      variant="ghost"
-                      size="xs"
-                      onClick={() => setShowWorkerSnippet(!showWorkerSnippet)}
-                      className="h-5 px-1.5 text-[10px] text-(--color-accent)"
-                    >
-                      {showWorkerSnippet ? '收起自建 Worker 脚本参考' : '查看自建 Cloudflare Worker 脚本参考'}
-                    </PaperButton>
-                    {showWorkerSnippet && (
-                      <pre className="mt-1 max-h-36 overflow-auto rounded bg-(--paper-sunken) p-2 font-mono text-[10px] leading-tight text-(--ink-primary) select-all">
-{`export default {
-  async fetch(req) {
-    if (req.method === 'OPTIONS') {
-      return new Response(null, {
-        headers: {
-          'Access-Control-Allow-Origin': '*',
-          'Access-Control-Allow-Methods': 'GET,HEAD,POST,PUT,DELETE,OPTIONS,PROPFIND,MKCOL,MOVE,COPY,LOCK,UNLOCK',
-          'Access-Control-Allow-Headers': '*',
-        }
-      });
-    }
-    const target = req.headers.get('x-target-url') || new URL(req.url).searchParams.get('url');
-    if (!target) return new Response('Missing target', { status: 400 });
-    const h = new Headers(req.headers);
-    h.set('Host', new URL(target).host);
-    const resp = await fetch(target, { method: req.method, headers: h, body: req.body });
-    const rh = new Headers(resp.headers);
-    rh.set('Access-Control-Allow-Origin', '*');
-    rh.set('Access-Control-Allow-Headers', '*');
-    rh.delete('www-authenticate');
-    return new Response(resp.body, { status: resp.status, headers: rh });
-  }
-};`}
-                      </pre>
-                    )}
-                  </div>
-                </div>
-              )}
             </div>
 
             {proxyMode === 'direct' && url.includes('jianguoyun.com') && (
@@ -774,14 +705,135 @@ export const WebDavSyncSection: React.FC = () => {
               />
             </div>
 
-            <div className="space-y-1">
-              <label className="px-0.5 text-[11px] font-medium text-(--ink-tertiary)">同步目录</label>
-              <PaperInput
-                placeholder="默认为 /hamsterstash"
-                value={syncPath}
-                onChange={(e) => setSyncPath(e.target.value)}
-                className="h-9 text-xs"
-              />
+            <div className="rounded-(--radius-sm) border border-(--rule-hairline) bg-(--paper-sunken)/30">
+              <PaperButton
+                type="button"
+                variant="ghost"
+                size="xs"
+                fullWidth
+                onClick={() => setIsAdvancedOpen((prev) => !prev)}
+                aria-expanded={isAdvancedOpen}
+                className="h-auto justify-between border-0 px-2.5 py-2 text-left text-[11px] font-medium text-(--ink-secondary) hover:bg-transparent hover:text-(--ink-primary)"
+              >
+                <span>高级选项（中转代理、目录）</span>
+                <ChevronDown
+                  className={cn(
+                    'size-3.5 text-(--ink-tertiary) transition-transform duration-200',
+                    isAdvancedOpen && 'rotate-180'
+                  )}
+                />
+              </PaperButton>
+
+              {isAdvancedOpen && (
+                <div className="space-y-2.5 border-t border-dashed border-(--rule-hairline) p-2.5">
+                  <div className="space-y-1">
+                    <label className="px-0.5 text-[11px] font-medium text-(--ink-tertiary)">网络中转模式</label>
+                    <SegToggle
+                      size="sm"
+                      value={proxyMode}
+                      onChange={(val) => setProxyMode(val as WebDavProxyMode)}
+                      options={[
+                        { value: 'builtin', label: '内置代理' },
+                        { value: 'direct', label: '直连模式' },
+                        { value: 'custom', label: '自建代理' },
+                      ]}
+                    />
+                  </div>
+
+                  {proxyMode === 'custom' && (
+                    <div className="space-y-2">
+                      <div className="space-y-1">
+                        <label className="px-0.5 text-[11px] font-medium text-(--ink-tertiary)">自建代理接口地址</label>
+                        <PaperInput
+                          placeholder="https://dav.naera.dev/ 或 https://my-proxy.workers.dev/"
+                          value={customProxyUrl}
+                          onChange={(e) => setCustomProxyUrl(e.target.value)}
+                          className="h-9 text-xs"
+                        />
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="px-0.5 text-[11px] font-medium text-(--ink-tertiary)">自定义请求头</label>
+                        <textarea
+                          rows={2}
+                          placeholder="CF-Access-Client-Id: xxx&#10;CF-Access-Client-Secret: yyy"
+                          value={customHeadersText}
+                          onChange={(e) => setCustomHeadersText(e.target.value)}
+                          className="w-full resize-y rounded-(--input-radius) border border-(--rule-hairline) bg-(--paper-sunken) p-2 font-mono text-xs text-(--ink-primary) transition-all outline-none placeholder:text-(--ink-faint) focus:border-(--border-strong)"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="space-y-1">
+                    <label className="px-0.5 text-[11px] font-medium text-(--ink-tertiary)">同步目录</label>
+                    <PaperInput
+                      placeholder="默认为 /hamsterstash"
+                      value={syncPath}
+                      onChange={(e) => setSyncPath(e.target.value)}
+                      className="h-9 text-xs"
+                    />
+                  </div>
+
+                  <div className="rounded-(--radius-sm) border border-dashed border-(--rule-hairline) bg-(--paper-sunken)/60 p-2.5 text-[11px] leading-relaxed text-(--ink-secondary)">
+                    <div className="mb-1 font-semibold text-(--ink-primary)">数据安全与隐私</div>
+                    {proxyMode === 'builtin' && (
+                      <div>
+                        请求经当前站点的 Cloudflare Pages 边缘函数透传，本站点不存储任何数据。
+                      </div>
+                    )}
+                    {proxyMode === 'direct' && (
+                      <div>
+                        浏览器直接请求目标 WebDAV，数据不经过任何第三方；目标服务器需支持 CORS 跨域。
+                      </div>
+                    )}
+                    {proxyMode === 'custom' && (
+                      <div className="space-y-1.5">
+                        <div>
+                          请求将转发至你指定的私有反代网关，数据仅在私有节点流转；自建服务需返回允许跨域头与 WebDAV 动词。
+                        </div>
+                        <div>
+                          <PaperButton
+                            variant="ghost"
+                            size="xs"
+                            onClick={() => setShowWorkerSnippet(!showWorkerSnippet)}
+                            className="h-5 px-1.5 text-[10px] text-(--color-accent)"
+                          >
+                            {showWorkerSnippet ? '收起自建 Worker 脚本参考' : '查看自建 Cloudflare Worker 脚本参考'}
+                          </PaperButton>
+                          {showWorkerSnippet && (
+                            <pre className="mt-1 max-h-36 overflow-auto rounded bg-(--paper-sunken) p-2 font-mono text-[10px] leading-tight text-(--ink-primary) select-all">
+{`export default {
+  async fetch(req) {
+    if (req.method === 'OPTIONS') {
+      return new Response(null, {
+        headers: {
+          'Access-Control-Allow-Origin': '*',
+          'Access-Control-Allow-Methods': 'GET,HEAD,POST,PUT,DELETE,OPTIONS,PROPFIND,MKCOL,MOVE,COPY,LOCK,UNLOCK',
+          'Access-Control-Allow-Headers': '*',
+        }
+      });
+    }
+    const target = req.headers.get('x-target-url') || new URL(req.url).searchParams.get('url');
+    if (!target) return new Response('Missing target', { status: 400 });
+    const h = new Headers(req.headers);
+    h.set('Host', new URL(target).host);
+    const resp = await fetch(target, { method: req.method, headers: h, body: req.body });
+    const rh = new Headers(resp.headers);
+    rh.set('Access-Control-Allow-Origin', '*');
+    rh.set('Access-Control-Allow-Headers', '*');
+    rh.delete('www-authenticate');
+    return new Response(resp.body, { status: resp.status, headers: rh });
+  }
+};`}
+                            </pre>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="flex items-center justify-end gap-2 pt-1">
@@ -884,7 +936,22 @@ export const WebDavSyncSection: React.FC = () => {
 
               <div className="rounded-(--radius-sm) border border-dashed border-(--rule-hairline) bg-(--paper-sunken)/60 p-2.5 text-[11px] leading-relaxed text-(--ink-secondary)">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-(--ink-primary)">异地离线解密说明</span>
+                  <PaperButton
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    onClick={() => setIsDecryptGuideOpen((prev) => !prev)}
+                    aria-expanded={isDecryptGuideOpen}
+                    className="h-auto gap-1 border-0 p-0 text-[11px] font-semibold text-(--ink-primary) hover:bg-transparent hover:opacity-80"
+                  >
+                    <span>异地离线解密说明</span>
+                    <ChevronDown
+                      className={cn(
+                        'size-3 text-(--ink-tertiary) transition-transform duration-200',
+                        isDecryptGuideOpen && 'rotate-180'
+                      )}
+                    />
+                  </PaperButton>
                   <a
                     href="/decrypt.html"
                     download="decrypt.html"
@@ -894,9 +961,11 @@ export const WebDavSyncSection: React.FC = () => {
                     下载 decrypt.html
                   </a>
                 </div>
-                <div className="mt-1">
-                  数据通过 AES-256-GCM 加密后上传，同步时会自动在网盘根目录附带 decrypt.html。在其他设备下载整个备份文件夹后，离线双击打开 decrypt.html 并输入口令即可还原明文 JSON 与附件。口令遗忘将无法恢复云端数据。
-                </div>
+                {isDecryptGuideOpen && (
+                  <div className="mt-1.5">
+                    数据通过 AES-256-GCM 加密后上传，同步时会自动在网盘根目录附带 decrypt.html。在其他设备下载整个备份文件夹后，离线双击打开 decrypt.html 并输入口令即可还原明文 JSON 与附件。口令遗忘将无法恢复云端数据。
+                  </div>
+                )}
               </div>
             </div>
           )}

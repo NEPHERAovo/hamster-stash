@@ -274,6 +274,8 @@ describe('WebDavSyncSection', () => {
 
     await screen.findByDisplayValue('https://dav.jianguoyun.com/dav/');
 
+    fireEvent.click(screen.getByRole('button', { name: /高级选项/ }));
+
     const customProxyOption = screen.getByText('自建代理');
     fireEvent.click(customProxyOption);
 
@@ -326,5 +328,27 @@ describe('WebDavSyncSection', () => {
       );
       expect(syncService.restoreRollbackSnapshot).toHaveBeenCalledWith('snap_1');
     });
+  });
+
+  it('shows 去配置 button when WebDAV is not configured and opens config panel on click', async () => {
+    vi.mocked(syncService.getWebDavConfig).mockResolvedValueOnce({
+      config: null,
+      lastSyncAt: undefined,
+      autoSyncDaily: false,
+      syncAttachments: false,
+      uploadedAttachmentIds: [],
+      encryptionEnabled: false,
+      encryptionPassphrase: '',
+      uploadedDecryptHtml: false,
+    });
+
+    render(<WebDavSyncSection />);
+
+    const setupBtn = await screen.findByRole('button', { name: '去配置' });
+    expect(screen.getByText('未配置')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '立即同步' })).not.toBeInTheDocument();
+
+    fireEvent.click(setupBtn);
+    expect(await screen.findByPlaceholderText('https://dav.jianguoyun.com/dav/')).toBeInTheDocument();
   });
 });
