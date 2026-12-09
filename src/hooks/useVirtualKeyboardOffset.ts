@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type React from 'react';
-import { isIosWebKit } from '../utils/haptics';
+import { shouldUseIosSwitchOverlay } from '../utils/haptics';
 
 const KEYBOARD_HEIGHT_THRESHOLD_PX = 100;
-const IOS_ACCESSORY_CLEARANCE_PX = 60;
+const IOS_ACCESSORY_CLEARANCE_PX = 48;
 
 const NON_TEXT_INPUT_TYPES = new Set([
   'button',
@@ -124,7 +124,7 @@ export function useVirtualKeyboardOffset({
         // only iOS needs fixed clearance for its floating form accessory capsule.
         commitLayout({
           isKeyboardOpen: true,
-          upperBottomPadding: isIosWebKit() ? IOS_ACCESSORY_CLEARANCE_PX : 0,
+          upperBottomPadding: shouldUseIosSwitchOverlay() ? IOS_ACCESSORY_CLEARANCE_PX : 0,
           collapseKeypad: true,
         });
         return;

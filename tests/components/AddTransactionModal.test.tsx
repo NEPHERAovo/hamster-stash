@@ -782,6 +782,7 @@ describe('AddTransactionModal - Amortization (分期支出)', () => {
       const originalInnerHeight = window.innerHeight;
       const originalVisualViewport = window.visualViewport;
       const originalUserAgent = navigator.userAgent;
+      const originalVibrate = navigator.vibrate;
       const vvListeners = new Map<string, Set<EventListener>>();
 
       const mockVV = {
@@ -802,6 +803,7 @@ describe('AddTransactionModal - Amortization (分期支出)', () => {
 
       Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 844 });
       Object.defineProperty(window, 'visualViewport', { configurable: true, writable: true, value: mockVV });
+      Object.defineProperty(navigator, 'vibrate', { configurable: true, writable: true, value: undefined });
       Object.defineProperty(navigator, 'userAgent', {
         configurable: true,
         value: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1',
@@ -826,7 +828,7 @@ describe('AddTransactionModal - Amortization (分期支出)', () => {
 
         expect(keypadEl?.className).toContain('hidden');
         expect(upperEl?.style.transform).toBe('');
-        expect(upperEl?.style.paddingBottom).toBe('60px');
+        expect(upperEl?.style.paddingBottom).toBe('48px');
 
         const categoryWrapper = container.querySelector('.category-grid')?.parentElement;
         expect(categoryWrapper?.className).toContain('max-h-[16vh]');
@@ -838,7 +840,7 @@ describe('AddTransactionModal - Amortization (分期支出)', () => {
         });
 
         expect(upperEl?.style.transform).toBe('');
-        expect(upperEl?.style.paddingBottom).toBe('60px');
+        expect(upperEl?.style.paddingBottom).toBe('48px');
 
         act(() => {
           noteInput.blur();
@@ -853,6 +855,7 @@ describe('AddTransactionModal - Amortization (分期支出)', () => {
       } finally {
         Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: originalInnerHeight });
         Object.defineProperty(window, 'visualViewport', { configurable: true, writable: true, value: originalVisualViewport });
+        Object.defineProperty(navigator, 'vibrate', { configurable: true, writable: true, value: originalVibrate });
         Object.defineProperty(navigator, 'userAgent', { configurable: true, value: originalUserAgent });
       }
     });
@@ -861,6 +864,7 @@ describe('AddTransactionModal - Amortization (分期支出)', () => {
       const originalInnerHeight = window.innerHeight;
       const originalVisualViewport = window.visualViewport;
       const originalUserAgent = navigator.userAgent;
+      const originalVibrate = navigator.vibrate;
       const vvListeners = new Map<string, Set<EventListener>>();
 
       const mockVV = {
@@ -881,6 +885,7 @@ describe('AddTransactionModal - Amortization (分期支出)', () => {
 
       Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 844 });
       Object.defineProperty(window, 'visualViewport', { configurable: true, writable: true, value: mockVV });
+      Object.defineProperty(navigator, 'vibrate', { configurable: true, writable: true, value: undefined });
       Object.defineProperty(navigator, 'userAgent', {
         configurable: true,
         value: 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36',
@@ -931,6 +936,7 @@ describe('AddTransactionModal - Amortization (分期支出)', () => {
       } finally {
         Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: originalInnerHeight });
         Object.defineProperty(window, 'visualViewport', { configurable: true, writable: true, value: originalVisualViewport });
+        Object.defineProperty(navigator, 'vibrate', { configurable: true, writable: true, value: originalVibrate });
         Object.defineProperty(navigator, 'userAgent', { configurable: true, value: originalUserAgent });
       }
     });
