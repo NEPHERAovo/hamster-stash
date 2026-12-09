@@ -33,6 +33,7 @@ const ReconcileForm: React.FC<{
     expr,
     getLatestExpr,
     hasOperator,
+    trailingOperator,
     evaluatedVal,
     handleDigit,
     handleOperator,
@@ -139,6 +140,7 @@ const ReconcileForm: React.FC<{
           void handleConfirm();
         }}
         hasOperator={hasOperator}
+        trailingOperator={trailingOperator}
         isEditing={true}
         isSubmitting={loading}
         confirmLabel="确认平账"

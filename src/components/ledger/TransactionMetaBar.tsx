@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { PaperclipIcon as Paperclip, CaretDownIcon as CaretDown } from '@phosphor-icons/react';
 import type { Account } from '../../types/account';
 import type { Category } from '../../types/category';
@@ -108,10 +108,46 @@ export const TransactionMetaBar: React.FC<TransactionMetaBarProps> = ({
   modalContext,
 }) => {
   const activeAccount = accounts.find((a) => a.id === selectedAcctId);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [overflowEdge, setOverflowEdge] = useState({ left: false, right: false });
+
+  const syncOverflowEdge = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const left = el.scrollLeft > 4;
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 4;
+    setOverflowEdge((prev) =>
+      prev.left === left && prev.right === right ? prev : { left, right }
+    );
+  }, []);
+
+  useEffect(() => {
+    syncOverflowEdge();
+    const el = scrollRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(syncOverflowEdge);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [
+    syncOverflowEdge,
+    txType,
+    isReimbursementEnabled,
+    isReimbursable,
+    isAmortizationEnabled,
+    amortizeMonths,
+    voucher,
+    selectedOffsetTx,
+    isPlannedDate,
+  ]);
 
   return (
     <div className="space-y-1.5 border-y border-dashed border-(--rule-hairline) px-4 py-1.5">
-      <div className="metadata-bar no-scrollbar flex min-w-0 flex-nowrap items-center justify-between gap-1 overflow-x-auto font-mono text-xs select-none">
+      <div className="relative min-w-0">
+        <div
+          ref={scrollRef}
+          onScroll={syncOverflowEdge}
+          className="metadata-bar no-scrollbar flex min-w-0 flex-nowrap items-center justify-between gap-1 overflow-x-auto font-mono text-xs select-none"
+        >
         <DotSeparated
           as="fragment"
           separatorClassName="metadata-sep text-(--ink-faint)"
@@ -200,6 +236,19 @@ export const TransactionMetaBar: React.FC<TransactionMetaBarProps> = ({
         </DotSeparated>
 
         <PluginSlot name="tx.modal.metaBar" context={modalContext} />
+        </div>
+        {overflowEdge.left && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 left-0 w-5 bg-linear-to-r from-(--paper-sheet) to-transparent"
+          />
+        )}
+        {overflowEdge.right && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 right-0 w-6 bg-linear-to-l from-(--paper-sheet) to-transparent"
+          />
+        )}
       </div>
 
       <input

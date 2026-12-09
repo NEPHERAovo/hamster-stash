@@ -277,16 +277,16 @@ describe('AddTransactionModal - Amortization (分期支出)', () => {
 
     const categoryWrapper = container.querySelector('.category-grid')?.parentElement;
     expect(categoryWrapper).toBeInTheDocument();
-    expect(categoryWrapper?.className).toContain('max-h-[38vh]');
-    expect(categoryWrapper?.className).not.toContain('max-h-[16vh]');
+    expect(categoryWrapper?.className).toContain('max-h-[16vh]');
+    expect(categoryWrapper?.className).not.toContain('max-h-[13vh]');
 
     // Open account tray
     const acctChip = screen.getByText('招商银行');
     fireEvent.click(acctChip);
 
-    // Category wrapper shrinks to 16vh
-    expect(categoryWrapper?.className).toContain('max-h-[16vh]');
-    expect(categoryWrapper?.className).not.toContain('max-h-[38vh]');
+    // Category wrapper shrinks to 13vh
+    expect(categoryWrapper?.className).toContain('max-h-[13vh]');
+    expect(categoryWrapper?.className).not.toContain('max-h-[16vh]');
   });
 
   it('maintains fixed cell layout dimensions without border jumping between selected and unselected categories', () => {
@@ -828,10 +828,10 @@ describe('AddTransactionModal - Amortization (分期支出)', () => {
 
         expect(keypadEl?.className).toContain('hidden');
         expect(upperEl?.style.transform).toBe('');
-        expect(upperEl?.style.paddingBottom).toBe('48px');
+        expect(upperEl?.style.paddingBottom).toBe('60px');
 
         const categoryWrapper = container.querySelector('.category-grid')?.parentElement;
-        expect(categoryWrapper?.className).toContain('max-h-[16vh]');
+        expect(categoryWrapper?.className).toContain('max-h-[13vh]');
 
         act(() => {
           mockVV.height = 504;
@@ -840,7 +840,7 @@ describe('AddTransactionModal - Amortization (分期支出)', () => {
         });
 
         expect(upperEl?.style.transform).toBe('');
-        expect(upperEl?.style.paddingBottom).toBe('48px');
+        expect(upperEl?.style.paddingBottom).toBe('60px');
 
         act(() => {
           noteInput.blur();

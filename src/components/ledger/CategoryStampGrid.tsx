@@ -62,7 +62,7 @@ export const CategoryStampGrid: React.FC<CategoryStampGridProps> = ({
         <div
           className={cn(
             '[scrollbar-width:thin] overflow-x-hidden overflow-y-auto pr-0.5 transition-[max-height] duration-200 ease-out',
-            isCompact ? 'max-h-[16vh]' : 'max-h-[38vh]'
+            isCompact ? 'max-h-[13vh]' : 'max-h-[16vh]'
           )}
         >
           <div className="category-grid grid grid-cols-4 gap-0 py-0.5 select-none">

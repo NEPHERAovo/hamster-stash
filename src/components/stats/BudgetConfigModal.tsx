@@ -53,6 +53,7 @@ const BudgetConfigForm: React.FC<Omit<BudgetConfigModalProps, 'isOpen'>> = ({
     setExpr,
     getLatestExpr,
     hasOperator,
+    trailingOperator,
     evaluatedVal,
     handleDigit,
     handleOperator,
@@ -166,6 +167,7 @@ const BudgetConfigForm: React.FC<Omit<BudgetConfigModalProps, 'isOpen'>> = ({
         onClear={handleClear}
         onSubmit={() => handleSave()}
         hasOperator={hasOperator}
+        trailingOperator={trailingOperator}
         isEditing={true}
         confirmLabel="保存"
         showContinueButton={false}

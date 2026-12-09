@@ -22,8 +22,16 @@ export const CalculatorAmountDisplay: React.FC<CalculatorAmountDisplayProps> = (
 }) => {
   return (
     <div className={cn('border-y border-dashed border-(--rule-hairline) px-4 py-2', className)}>
-      <div className="h-4 text-right font-mono text-xs text-(--ink-tertiary) tabular-nums">
-        {hasOperator ? `${expr} = ${symbol} ${evaluatedVal.toFixed(2)}` : ''}
+      <div className="h-4 truncate text-right font-mono text-xs text-(--ink-tertiary) tabular-nums">
+        {hasOperator && (
+          <>
+            <span>{expr}</span>
+            <span className="mx-1 text-(--ink-faint)">=</span>
+            <span className="font-semibold text-(--ink-primary)">
+              {symbol} {evaluatedVal.toFixed(2)}
+            </span>
+          </>
+        )}
       </div>
 
       <div className="flex items-baseline justify-between gap-3">

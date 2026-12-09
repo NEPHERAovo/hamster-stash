@@ -16,6 +16,7 @@ export interface TransactionKeypadProps {
   onEqual?: () => void;
   onSubmit: (continueAdding: boolean) => void;
   hasOperator?: boolean;
+  trailingOperator?: '+' | '-' | '×' | '÷' | null;
   isEditing?: boolean;
   isSubmitting?: boolean;
   confirmLabel?: string;
@@ -71,6 +72,7 @@ export const TransactionKeypad: React.FC<TransactionKeypadProps> = ({
   onBackspace,
   onClear,
   onSubmit,
+  trailingOperator = null,
   isEditing = false,
   isSubmitting = false,
   confirmLabel,
@@ -81,6 +83,25 @@ export const TransactionKeypad: React.FC<TransactionKeypadProps> = ({
   const resolvedShowContinue = showContinueButton ?? !isEditing;
   const resolvedConfirmLabel = confirmLabel ?? (isEditing ? '保存' : '完成');
   const useIosOverlay = shouldUseIosSwitchOverlay();
+  let plusSymbolClass = 'text-(--ink-primary)';
+  let mulSymbolClass = 'text-(--ink-tertiary)';
+  if (trailingOperator === '+') {
+    plusSymbolClass = 'text-(--ink-faint)';
+    mulSymbolClass = 'text-(--ink-solid)';
+  } else if (trailingOperator === '×') {
+    plusSymbolClass = 'text-(--ink-solid)';
+    mulSymbolClass = 'text-(--ink-faint)';
+  }
+
+  let minusSymbolClass = 'text-(--ink-primary)';
+  let divSymbolClass = 'text-(--ink-tertiary)';
+  if (trailingOperator === '-') {
+    minusSymbolClass = 'text-(--ink-faint)';
+    divSymbolClass = 'text-(--ink-solid)';
+  } else if (trailingOperator === '÷') {
+    minusSymbolClass = 'text-(--ink-solid)';
+    divSymbolClass = 'text-(--ink-faint)';
+  }
 
   const containerRef = useRef<HTMLDivElement>(null);
   const longPressTimerRef = useRef<number | null>(null);
@@ -319,7 +340,9 @@ export const TransactionKeypad: React.FC<TransactionKeypadProps> = ({
             title="加法与乘法运算"
             aria-label="加或乘"
           >
-            + / ×
+            <span className={cn('transition-colors', plusSymbolClass)}>+</span>
+            <span className="mx-0.5 text-xs font-normal text-(--ink-faint)">/</span>
+            <span className={cn('transition-colors', mulSymbolClass)}>×</span>
           </button>
         )}
 
@@ -362,7 +385,9 @@ export const TransactionKeypad: React.FC<TransactionKeypadProps> = ({
             title="减法与除法运算"
             aria-label="减或除"
           >
-            − / ÷
+            <span className={cn('transition-colors', minusSymbolClass)}>−</span>
+            <span className="mx-0.5 text-xs font-normal text-(--ink-faint)">/</span>
+            <span className={cn('transition-colors', divSymbolClass)}>÷</span>
           </button>
         )}
 

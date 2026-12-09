@@ -61,6 +61,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
     setExpr,
     getLatestExpr,
     hasOperator,
+    trailingOperator,
     evaluatedVal,
     handleDigit,
     handleOperator,
@@ -751,6 +752,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
             onEqual={handleEqual}
             onSubmit={handleSubmit}
             hasOperator={hasOperator}
+            trailingOperator={trailingOperator}
             isEditing={Boolean(editingTransaction)}
             isSubmitting={isSubmitting}
           />

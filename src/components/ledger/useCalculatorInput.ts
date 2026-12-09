@@ -22,6 +22,14 @@ export function useCalculatorInput(initialExpr = '0') {
   const getLatestExpr = useCallback(() => exprRef.current, []);
 
   const hasOperator = useMemo(() => /[+\-×÷*/]/.test(expr), [expr]);
+  const trailingOperator = useMemo<'+' | '-' | '×' | '÷' | null>(() => {
+    const trimmed = expr.trim();
+    if (trimmed.endsWith('+')) return '+';
+    if (trimmed.endsWith('-')) return '-';
+    if (trimmed.endsWith('×') || trimmed.endsWith('*')) return '×';
+    if (trimmed.endsWith('÷') || trimmed.endsWith('/')) return '÷';
+    return null;
+  }, [expr]);
   const evaluatedVal = useMemo(() => evaluateArithmetic(expr), [expr]);
 
   const handleDigit = useCallback((digit: string) => {
@@ -112,6 +120,7 @@ export function useCalculatorInput(initialExpr = '0') {
     setExpr,
     getLatestExpr,
     hasOperator,
+    trailingOperator,
     evaluatedVal,
     handleDigit,
     handleOperator,
