@@ -108,28 +108,6 @@ describe('Architecture & Language Boundary Contracts', () => {
     expect(violations).toEqual([]);
   });
 
-  it('contract: AGENTS.md and LESSONS.md must contain zero CJK characters to guard English engineering boundary', () => {
-    const docFiles = ['AGENTS.md', 'LESSONS.md'];
-    const cjkPattern = /[\u4e00-\u9fa5]/g;
-
-    const violations: { file: string; match: string }[] = [];
-
-    for (const fileName of docFiles) {
-      const filePath = path.resolve(process.cwd(), fileName);
-      if (!fs.existsSync(filePath)) {
-        violations.push({ file: fileName, match: 'File does not exist' });
-        continue;
-      }
-      const content = fs.readFileSync(filePath, 'utf-8');
-      const matches = content.match(cjkPattern);
-      if (matches && matches.length > 0) {
-        violations.push({ file: fileName, match: `Found ${matches.length} CJK characters: ${matches.slice(0, 5).join(', ')}...` });
-      }
-    }
-
-    expect(violations).toEqual([]);
-  });
-
   it('contract: src/components/** and src/stores/** must NOT bypass services via adapter/repository access', () => {
     const componentsDir = path.resolve(process.cwd(), 'src/components');
     const storesDir = path.resolve(process.cwd(), 'src/stores');

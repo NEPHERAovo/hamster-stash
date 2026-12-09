@@ -60,11 +60,8 @@ pnpm check
 
 ## Architecture & Engineering Standards
 
-1. **Dual-Language Boundary**:
-   - **Engineering Layer (100% English)**: Documentation (`AGENTS.md`, `LESSONS.md`, `README.md`), commit messages, test descriptions, CI configurations, and technical comments are strictly written in English.
-   - **Product Layer (Chinese-Dominant)**: User-facing UI labels, forms, categories, and notifications are rendered in clean, natural Chinese. Top-level serif journal headers remain in English (`Instrument Serif`).
-2. **Self-Documenting Code**: Narrative section comments and redundant code explanations are strictly banned. Code must communicate intent through clear naming and tests.
-3. **Strict Quality Gates**: Zero ESLint warnings, zero `any` types, and 100% test pass rate enforced via GitHub Actions CI on every commit.
+1. **Self-Documenting Code**: Narrative section comments and redundant code explanations are strictly banned. Code must communicate intent through clear naming and tests.
+2. **Strict Quality Gates**: Zero ESLint warnings, zero `any` types, and 100% test pass rate enforced via GitHub Actions CI on every commit.
 
 ---
 
