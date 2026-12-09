@@ -31,22 +31,17 @@ export interface UseVirtualKeyboardOffsetOptions {
   enabled: boolean;
   overlayRef: React.RefObject<HTMLElement | null>;
   sheetRef: React.RefObject<HTMLElement | null>;
-  keypadRef: React.RefObject<HTMLElement | null>;
 }
 
 export interface VirtualKeyboardLayout {
   isKeyboardOpen: boolean;
-  upperTranslateY: number;
-  keypadTranslateY: number;
-  upperBottomClearance: number;
+  upperBottomPadding: number;
   collapseKeypad: boolean;
 }
 
 const RESTING_LAYOUT: VirtualKeyboardLayout = {
   isKeyboardOpen: false,
-  upperTranslateY: 0,
-  keypadTranslateY: 0,
-  upperBottomClearance: 0,
+  upperBottomPadding: 0,
   collapseKeypad: false,
 };
 
@@ -54,13 +49,11 @@ export function useVirtualKeyboardOffset({
   enabled,
   overlayRef,
   sheetRef,
-  keypadRef,
 }: UseVirtualKeyboardOffsetOptions): VirtualKeyboardLayout {
   const [layout, setLayout] = useState<VirtualKeyboardLayout>(RESTING_LAYOUT);
   const isTextFocusedRef = useRef(false);
   const baselineOverlayHeightRef = useRef(0);
   const baselineViewportHeightRef = useRef(0);
-  const keypadHeightRef = useRef(0);
 
   useEffect(() => {
     if (!enabled || typeof window === 'undefined') {
@@ -85,17 +78,12 @@ export function useVirtualKeyboardOffset({
       baselineOverlayHeightRef.current,
       readViewportHeight()
     );
-    if (keypadRef.current && keypadRef.current.offsetHeight > 0) {
-      keypadHeightRef.current = keypadRef.current.offsetHeight;
-    }
 
     const commitLayout = (next: VirtualKeyboardLayout) => {
       setLayout((prev) => {
         if (
           prev.isKeyboardOpen === next.isKeyboardOpen &&
-          prev.upperTranslateY === next.upperTranslateY &&
-          prev.keypadTranslateY === next.keypadTranslateY &&
-          prev.upperBottomClearance === next.upperBottomClearance &&
+          prev.upperBottomPadding === next.upperBottomPadding &&
           prev.collapseKeypad === next.collapseKeypad
         ) {
           return prev;
@@ -105,11 +93,6 @@ export function useVirtualKeyboardOffset({
     };
 
     const syncLayout = () => {
-      const kp = keypadRef.current;
-      if (kp && kp.offsetHeight > 0) {
-        keypadHeightRef.current = kp.offsetHeight;
-      }
-
       const overlayH = readOverlayHeight();
       const innerH = window.innerHeight;
       const vv = window.visualViewport;
@@ -132,35 +115,20 @@ export function useVirtualKeyboardOffset({
       }
 
       const overlayShrink = Math.max(0, baselineOverlayHeightRef.current - overlayH);
-      const visualShrinkFromOverlay = Math.max(0, overlayH - vvHeight);
       const totalKeyboardHeight = Math.max(0, baselineViewportHeightRef.current - vvHeight);
-      const iosClearance = isIosWebKit() ? IOS_ACCESSORY_CLEARANCE_PX : 0;
 
       if (
-        overlayShrink > KEYBOARD_HEIGHT_THRESHOLD_PX &&
-        visualShrinkFromOverlay <= KEYBOARD_HEIGHT_THRESHOLD_PX
+        overlayShrink > KEYBOARD_HEIGHT_THRESHOLD_PX ||
+        totalKeyboardHeight > KEYBOARD_HEIGHT_THRESHOLD_PX
       ) {
+        // Collapse the keypad and extend solid bottom padding on the upper sheet all the way to the
+        // fixed overlay bottom so no transparent gap can ever expose the backdrop or bottom dock.
+        const bottomGap = Math.max(0, overlayH - (vvOffsetTop + vvHeight));
+        const iosClearance = isIosWebKit() ? IOS_ACCESSORY_CLEARANCE_PX : 0;
         commitLayout({
           isKeyboardOpen: true,
-          upperTranslateY: 0,
-          keypadTranslateY: 0,
-          upperBottomClearance: iosClearance,
+          upperBottomPadding: Math.round(bottomGap + iosClearance),
           collapseKeypad: true,
-        });
-        return;
-      }
-
-      if (totalKeyboardHeight > KEYBOARD_HEIGHT_THRESHOLD_PX) {
-        // Compute lift against the actual fixed overlay height (not window.innerHeight) so browser
-        // chrome height differences never under-lift on iOS Safari or leave empty gaps on Android.
-        const upperRestingBottom = Math.max(0, overlayH - keypadHeightRef.current);
-        const liftPx = Math.max(0, upperRestingBottom - vvHeight);
-        commitLayout({
-          isKeyboardOpen: true,
-          upperTranslateY: Math.round(vvOffsetTop - liftPx),
-          keypadTranslateY: Math.round(vvOffsetTop),
-          upperBottomClearance: iosClearance,
-          collapseKeypad: false,
         });
         return;
       }
@@ -237,7 +205,7 @@ export function useVirtualKeyboardOffset({
       window.visualViewport?.removeEventListener('resize', syncLayout);
       window.visualViewport?.removeEventListener('scroll', syncLayout);
     };
-  }, [enabled, overlayRef, sheetRef, keypadRef]);
+  }, [enabled, overlayRef, sheetRef]);
 
   return layout;
 }

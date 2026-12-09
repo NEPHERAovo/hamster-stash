@@ -778,7 +778,7 @@ describe('AddTransactionModal - Amortization (分期支出)', () => {
   });
 
   describe('Virtual Keyboard Isolation for Note Input', () => {
-    it('keeps keypad stationary and lifts only upper section on visualViewport shrink (iOS Safari / resizes-visual)', () => {
+    it('collapses keypad and keeps only solid white clearance on iOS PWA without transparent transform gaps', () => {
       const originalInnerHeight = window.innerHeight;
       const originalVisualViewport = window.visualViewport;
       const originalUserAgent = navigator.userAgent;
@@ -815,24 +815,30 @@ describe('AddTransactionModal - Amortization (分期支出)', () => {
         expect(upperEl).not.toBeNull();
         expect(keypadEl).not.toBeNull();
 
-        Object.defineProperty(keypadEl!, 'offsetHeight', { configurable: true, value: 240 });
-
         const noteInput = screen.getByPlaceholderText('添加备注...');
         act(() => {
           noteInput.focus();
           fireEvent.focusIn(noteInput);
           mockVV.height = 504;
-          mockVV.offsetTop = 120;
+          mockVV.offsetTop = 340;
           mockVV.dispatch('resize');
         });
 
-        expect(keypadEl?.style.transform).toBe('translate3d(0px, 120px, 0px)');
-        expect(upperEl?.style.transform).toBe('translate3d(0px, 20px, 0px)');
+        expect(keypadEl?.className).toContain('hidden');
+        expect(upperEl?.style.transform).toBe('');
         expect(upperEl?.style.paddingBottom).toBe('64px');
-        expect(keypadEl?.className).not.toContain('hidden');
 
         const categoryWrapper = container.querySelector('.category-grid')?.parentElement;
         expect(categoryWrapper?.className).toContain('max-h-[16vh]');
+
+        act(() => {
+          mockVV.height = 504;
+          mockVV.offsetTop = 0;
+          mockVV.dispatch('resize');
+        });
+
+        expect(upperEl?.style.transform).toBe('');
+        expect(upperEl?.style.paddingBottom).toBe('404px');
 
         act(() => {
           noteInput.blur();
@@ -842,8 +848,7 @@ describe('AddTransactionModal - Amortization (分期支出)', () => {
           mockVV.dispatch('resize');
         });
 
-        expect(keypadEl?.style.transform).toBe('');
-        expect(upperEl?.style.transform).toBe('');
+        expect(keypadEl?.className).not.toContain('hidden');
         expect(upperEl?.style.paddingBottom).toBe('');
       } finally {
         Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: originalInnerHeight });
@@ -852,66 +857,14 @@ describe('AddTransactionModal - Amortization (分期支出)', () => {
       }
     });
 
-    it('collapses keypad height on layout-viewport shrink (Android resizes-content) and restores when keyboard closes', () => {
-      const originalInnerHeight = window.innerHeight;
-      const originalVisualViewport = window.visualViewport;
-      const vvListeners = new Map<string, Set<EventListener>>();
-
-      const mockVV = {
-        height: 844,
-        offsetTop: 0,
-        addEventListener: (type: string, fn: EventListener) => {
-          const set = vvListeners.get(type) ?? new Set();
-          set.add(fn);
-          vvListeners.set(type, set);
-        },
-        removeEventListener: (type: string, fn: EventListener) => {
-          vvListeners.get(type)?.delete(fn);
-        },
-      };
-
-      Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 844 });
-      Object.defineProperty(window, 'visualViewport', { configurable: true, writable: true, value: mockVV });
-
-      try {
-        const { container } = render(<AddTransactionModal isOpen={true} onClose={vi.fn()} />);
-
-        const upperEl = container.querySelector<HTMLElement>('[data-sheet-upper="true"]');
-        const keypadEl = container.querySelector<HTMLElement>('[data-sheet-keypad="true"]');
-        const noteInput = screen.getByPlaceholderText('添加备注...');
-
-        act(() => {
-          noteInput.focus();
-          fireEvent.focusIn(noteInput);
-          Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 520 });
-          mockVV.height = 520;
-          window.dispatchEvent(new Event('resize'));
-        });
-
-        expect(keypadEl?.className).toContain('hidden');
-        expect(upperEl?.style.transform).toBe('');
-
-        act(() => {
-          Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 844 });
-          mockVV.height = 844;
-          window.dispatchEvent(new Event('resize'));
-        });
-
-        expect(keypadEl?.className).not.toContain('hidden');
-      } finally {
-        Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: originalInnerHeight });
-        Object.defineProperty(window, 'visualViewport', { configurable: true, writable: true, value: originalVisualViewport });
-      }
-    });
-
-    it('uses actual fixed overlay height on Android resizes-visual so browser chrome does not create extra gap', () => {
+    it('collapses keypad with zero extra safe-area padding on Android (resizes-content and resizes-visual)', () => {
       const originalInnerHeight = window.innerHeight;
       const originalVisualViewport = window.visualViewport;
       const originalUserAgent = navigator.userAgent;
       const vvListeners = new Map<string, Set<EventListener>>();
 
       const mockVV = {
-        height: 840,
+        height: 844,
         offsetTop: 0,
         addEventListener: (type: string, fn: EventListener) => {
           const set = vvListeners.get(type) ?? new Set();
@@ -926,7 +879,7 @@ describe('AddTransactionModal - Amortization (分期支出)', () => {
         },
       };
 
-      Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 840 });
+      Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 844 });
       Object.defineProperty(window, 'visualViewport', { configurable: true, writable: true, value: mockVV });
       Object.defineProperty(navigator, 'userAgent', {
         configurable: true,
@@ -939,20 +892,42 @@ describe('AddTransactionModal - Amortization (分期支出)', () => {
         const overlayEl = container.querySelector<HTMLElement>('[role="dialog"]');
         const upperEl = container.querySelector<HTMLElement>('[data-sheet-upper="true"]');
         const keypadEl = container.querySelector<HTMLElement>('[data-sheet-keypad="true"]');
-        Object.defineProperty(overlayEl!, 'clientHeight', { configurable: true, value: 780 });
-        Object.defineProperty(keypadEl!, 'offsetHeight', { configurable: true, value: 240 });
-
         const noteInput = screen.getByPlaceholderText('添加备注...');
+
+        Object.defineProperty(overlayEl!, 'clientHeight', { configurable: true, value: 844 });
+
         act(() => {
           noteInput.focus();
           fireEvent.focusIn(noteInput);
-          mockVV.height = 540;
+          Object.defineProperty(overlayEl!, 'clientHeight', { configurable: true, value: 520 });
+          Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 520 });
+          mockVV.height = 520;
+          window.dispatchEvent(new Event('resize'));
+        });
+
+        expect(keypadEl?.className).toContain('hidden');
+        expect(upperEl?.style.transform).toBe('');
+        expect(upperEl?.style.paddingBottom).toBe('');
+
+        act(() => {
+          Object.defineProperty(overlayEl!, 'clientHeight', { configurable: true, value: 844 });
+          Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 844 });
+          mockVV.height = 520;
+          mockVV.offsetTop = 0;
           mockVV.dispatch('resize');
         });
 
+        expect(keypadEl?.className).toContain('hidden');
         expect(upperEl?.style.transform).toBe('');
-        expect(upperEl?.style.paddingBottom).toBe('');
+        expect(upperEl?.style.paddingBottom).toBe('324px');
+
+        act(() => {
+          mockVV.height = 844;
+          window.dispatchEvent(new Event('resize'));
+        });
+
         expect(keypadEl?.className).not.toContain('hidden');
+        expect(upperEl?.style.paddingBottom).toBe('');
       } finally {
         Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: originalInnerHeight });
         Object.defineProperty(window, 'visualViewport', { configurable: true, writable: true, value: originalVisualViewport });

@@ -94,7 +94,6 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
-  const keypadWrapperRef = useRef<HTMLDivElement>(null);
   const isSubmittingRef = useRef(false);
 
   const {
@@ -115,24 +114,16 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
 
   const {
     isKeyboardOpen,
-    upperTranslateY,
-    keypadTranslateY,
-    upperBottomClearance,
+    upperBottomPadding,
     collapseKeypad,
   } = useVirtualKeyboardOffset({
     enabled: shouldRender && isOpen,
     overlayRef,
     sheetRef,
-    keypadRef: keypadWrapperRef,
   });
 
   const upperStyle: React.CSSProperties | undefined =
-    upperTranslateY !== 0 || upperBottomClearance > 0
-      ? {
-          ...(upperTranslateY !== 0 && { transform: `translate3d(0, ${upperTranslateY}px, 0)` }),
-          ...(upperBottomClearance > 0 && { paddingBottom: `${upperBottomClearance}px` }),
-        }
-      : undefined;
+    upperBottomPadding > 0 ? { paddingBottom: `${upperBottomPadding}px` } : undefined;
 
   const offsetSummaryMap = useMemo(() => {
     const map = new Map<string, number>();
@@ -746,13 +737,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
         </div>
 
         <div
-          ref={keypadWrapperRef}
           data-sheet-keypad="true"
-          style={
-            keypadTranslateY !== 0
-              ? { transform: `translate3d(0, ${keypadTranslateY}px, 0)` }
-              : undefined
-          }
           className={cn(
             'relative z-0 w-full',
             collapseKeypad && 'hidden'
