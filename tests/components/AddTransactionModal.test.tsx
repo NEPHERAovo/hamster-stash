@@ -828,7 +828,7 @@ describe('AddTransactionModal - Amortization (分期支出)', () => {
 
         expect(keypadEl?.className).toContain('hidden');
         expect(upperEl?.style.transform).toBe('');
-        expect(upperEl?.style.paddingBottom).toBe('48px');
+        expect(upperEl?.style.paddingBottom).toBe('32px');
 
         const categoryWrapper = container.querySelector('.category-grid')?.parentElement;
         expect(categoryWrapper?.className).toContain('max-h-[16vh]');
@@ -840,7 +840,7 @@ describe('AddTransactionModal - Amortization (分期支出)', () => {
         });
 
         expect(upperEl?.style.transform).toBe('');
-        expect(upperEl?.style.paddingBottom).toBe('48px');
+        expect(upperEl?.style.paddingBottom).toBe('32px');
 
         act(() => {
           noteInput.blur();
