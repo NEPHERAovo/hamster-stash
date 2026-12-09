@@ -781,6 +781,7 @@ describe('AddTransactionModal - Amortization (分期支出)', () => {
     it('keeps keypad stationary and lifts only upper section on visualViewport shrink (iOS Safari / resizes-visual)', () => {
       const originalInnerHeight = window.innerHeight;
       const originalVisualViewport = window.visualViewport;
+      const originalUserAgent = navigator.userAgent;
       const vvListeners = new Map<string, Set<EventListener>>();
 
       const mockVV = {
@@ -801,6 +802,10 @@ describe('AddTransactionModal - Amortization (分期支出)', () => {
 
       Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 844 });
       Object.defineProperty(window, 'visualViewport', { configurable: true, writable: true, value: mockVV });
+      Object.defineProperty(navigator, 'userAgent', {
+        configurable: true,
+        value: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1',
+      });
 
       try {
         const { container } = render(<AddTransactionModal isOpen={true} onClose={vi.fn()} />);
@@ -823,6 +828,7 @@ describe('AddTransactionModal - Amortization (分期支出)', () => {
 
         expect(keypadEl?.style.transform).toBe('translate3d(0px, 120px, 0px)');
         expect(upperEl?.style.transform).toBe('translate3d(0px, 20px, 0px)');
+        expect(upperEl?.style.paddingBottom).toBe('64px');
         expect(keypadEl?.className).not.toContain('hidden');
 
         const categoryWrapper = container.querySelector('.category-grid')?.parentElement;
@@ -838,9 +844,11 @@ describe('AddTransactionModal - Amortization (分期支出)', () => {
 
         expect(keypadEl?.style.transform).toBe('');
         expect(upperEl?.style.transform).toBe('');
+        expect(upperEl?.style.paddingBottom).toBe('');
       } finally {
         Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: originalInnerHeight });
         Object.defineProperty(window, 'visualViewport', { configurable: true, writable: true, value: originalVisualViewport });
+        Object.defineProperty(navigator, 'userAgent', { configurable: true, value: originalUserAgent });
       }
     });
 

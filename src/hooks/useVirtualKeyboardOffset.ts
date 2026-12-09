@@ -2,6 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import type React from 'react';
 
 const KEYBOARD_HEIGHT_THRESHOLD_PX = 100;
+const IOS_ACCESSORY_CLEARANCE_PX = 64;
+
+function isIosWebKit(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  return /iPhone|iPad|iPod/i.test(ua) || (ua.includes('Macintosh') && navigator.maxTouchPoints > 1);
+}
 
 const NON_TEXT_INPUT_TYPES = new Set([
   'button',
@@ -35,6 +42,7 @@ export interface VirtualKeyboardLayout {
   isKeyboardOpen: boolean;
   upperTranslateY: number;
   keypadTranslateY: number;
+  upperBottomClearance: number;
   collapseKeypad: boolean;
 }
 
@@ -42,6 +50,7 @@ const RESTING_LAYOUT: VirtualKeyboardLayout = {
   isKeyboardOpen: false,
   upperTranslateY: 0,
   keypadTranslateY: 0,
+  upperBottomClearance: 0,
   collapseKeypad: false,
 };
 
@@ -79,6 +88,7 @@ export function useVirtualKeyboardOffset({
           prev.isKeyboardOpen === next.isKeyboardOpen &&
           prev.upperTranslateY === next.upperTranslateY &&
           prev.keypadTranslateY === next.keypadTranslateY &&
+          prev.upperBottomClearance === next.upperBottomClearance &&
           prev.collapseKeypad === next.collapseKeypad
         ) {
           return prev;
@@ -118,6 +128,7 @@ export function useVirtualKeyboardOffset({
           isKeyboardOpen: true,
           upperTranslateY: 0,
           keypadTranslateY: 0,
+          upperBottomClearance: 0,
           collapseKeypad: true,
         });
         return;
@@ -126,11 +137,14 @@ export function useVirtualKeyboardOffset({
       if (visualShrink > KEYBOARD_HEIGHT_THRESHOLD_PX) {
         // Compensate visualViewport pan so the keypad stays stationary behind the OS keyboard,
         // while lifting only the upper panel by the excess keyboard height above the keypad.
+        // On iOS 26+, the floating Liquid Glass form accessory capsule overlays the bottom of
+        // visualViewport without reducing its height, so reserve bottom clearance inside the upper panel.
         const liftPx = Math.max(0, visualShrink - keypadHeightRef.current);
         commitLayout({
           isKeyboardOpen: true,
           upperTranslateY: Math.round(vvOffsetTop - liftPx),
           keypadTranslateY: Math.round(vvOffsetTop),
+          upperBottomClearance: isIosWebKit() ? IOS_ACCESSORY_CLEARANCE_PX : 0,
           collapseKeypad: false,
         });
         return;
