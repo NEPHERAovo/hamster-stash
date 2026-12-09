@@ -3,6 +3,7 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import React from 'react';
 import { BalanceSummaryCard } from '../../src/components/ledger/BalanceSummaryCard';
 import type { MonthSummary } from '../../domain/finance/balanceCalculator';
+import { currentYearMonth } from '../../src/utils/date';
 
 describe('BalanceSummaryCard component', () => {
   it('renders positive net balance with SURPLUS stamp and clean label', () => {
@@ -14,7 +15,9 @@ describe('BalanceSummaryCard component', () => {
       dailyExpenseAvg: 1085,
     };
 
-    render(<BalanceSummaryCard summary={surplusSummary} monthStr="2026-11" />);
+    const { rerender } = render(
+      <BalanceSummaryCard summary={surplusSummary} monthStr={currentYearMonth()} />
+    );
 
     expect(screen.queryByText(/November Ledger/i)).toBeNull();
 
@@ -29,6 +32,11 @@ describe('BalanceSummaryCard component', () => {
 
     expect(screen.getByText('+12500.00')).toBeInTheDocument();
     expect(screen.getByText('+12174.50')).toBeInTheDocument();
+
+    const otherMonth = currentYearMonth().endsWith('-08') ? '2026-07' : '2026-08';
+    const expectedLabel = otherMonth.endsWith('-07') ? '7月支出' : '8月支出';
+    rerender(<BalanceSummaryCard summary={surplusSummary} monthStr={otherMonth} />);
+    expect(screen.getByText(expectedLabel)).toBeInTheDocument();
   });
 
   it('renders deficit balance with 超支 stamp when netBalance is negative', () => {

@@ -118,7 +118,7 @@ export const SpendingRankList: React.FC<SpendingRankListProps> = ({
             onClick={() => setIsExpanded((prev) => !prev)}
             className="h-auto gap-1 border-0 py-1 text-xs text-(--ink-tertiary) hover:text-(--ink-primary)"
           >
-            <span>{isExpanded ? '收起' : '展开'}</span>
+            <span>{isExpanded ? '收起' : `展开其余 ${items.length - 5} 项`}</span>
             {isExpanded ? (
               <CaretUpIcon className="size-3.5" />
             ) : (

@@ -291,6 +291,18 @@ export function MonthlyTrendBar<T extends TrendItem = TrendItem>({
             const isSelected = p.idx === activeIdx;
             return (
               <g key={`bar-${getItemKey(p.item, p.idx)}`}>
+                {isSelected && (
+                  <line
+                    x1={p.cx}
+                    y1={paddingTop}
+                    x2={p.cx}
+                    y2={svgHeight - paddingBottom}
+                    stroke="var(--ink-tertiary)"
+                    strokeWidth="1"
+                    strokeDasharray="2 2"
+                    opacity="0.45"
+                  />
+                )}
                 <rect
                   x={p.barX}
                   y={paddingTop}
@@ -366,18 +378,30 @@ export function MonthlyTrendBar<T extends TrendItem = TrendItem>({
                   </text>
                 )}
                 {showAxisLabel && (
-                  <text
-                    x={p.cx}
-                    y={svgHeight - 8}
-                    textAnchor="middle"
-                    className={cn(
-                      'font-mono transition-colors',
-                      isDense ? 'text-[10px]' : 'text-[11px]',
-                      isSelected ? 'fill-(--ink-solid) font-bold' : 'fill-(--ink-tertiary) font-normal'
+                  <>
+                    {isSelected && (
+                      <rect
+                        x={p.cx - Math.min(colW - 4, 40) / 2}
+                        y={svgHeight - 19}
+                        width={Math.min(colW - 4, 40)}
+                        height={15}
+                        rx="6"
+                        fill="var(--paper-sunken)"
+                      />
                     )}
-                  >
-                    {p.item.label}
-                  </text>
+                    <text
+                      x={p.cx}
+                      y={svgHeight - 8}
+                      textAnchor="middle"
+                      className={cn(
+                        'font-mono transition-colors',
+                        isDense ? 'text-[10px]' : 'text-[11px]',
+                        isSelected ? 'fill-(--ink-solid) font-bold' : 'fill-(--ink-tertiary) font-normal'
+                      )}
+                    >
+                      {p.item.label}
+                    </text>
+                  </>
                 )}
                 <rect
                   x={paddingLeft + p.idx * colW}

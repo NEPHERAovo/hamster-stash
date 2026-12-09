@@ -40,6 +40,7 @@ import { PaperButton } from '../ui/PaperButton';
 import { PaperCard } from '../ui/PaperCard';
 import { PaperIconButton } from '../ui/PaperIconButton';
 import { PaperEmptyState } from '../ui/PaperEmptyState';
+import { BudgetProgressStrip } from '../ui/BudgetProgressStrip';
 import {
   PaperDatePickerModal,
   type DatePickerMode,
@@ -603,58 +604,15 @@ export const StatsView: React.FC<StatsViewProps> = ({
             mode === 'month' &&
             compositionDimension === 'expense' &&
             typeof effectiveMonthlyBudgetCents === 'number' &&
-            effectiveMonthlyBudgetCents > 0 && (() => {
-              const committed = balanceSummary.expense + monthPlannedExpenseCents;
-              const remaining = effectiveMonthlyBudgetCents - committed;
-              const isOver = remaining < 0;
-              const isPostedOver = balanceSummary.expense > effectiveMonthlyBudgetCents;
-              const pct = Math.min(100, Math.round((balanceSummary.expense / effectiveMonthlyBudgetCents) * 100));
-              const plannedPct =
-                monthPlannedExpenseCents > 0
-                  ? Math.min(100 - pct, Math.round((monthPlannedExpenseCents / effectiveMonthlyBudgetCents) * 100))
-                  : 0;
-              return (
-                <div className="space-y-1.5 rounded-(--radius-sm) border border-dashed border-(--rule-hairline) bg-(--paper-sunken)/45 px-2.5 py-2 font-mono text-[11px] tabular-nums">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="truncate text-(--ink-tertiary)">
-                      月预算 ¥{centsToYuan(effectiveMonthlyBudgetCents)} · 已用 {pct}%
-                      {monthPlannedExpenseCents > 0 ? ` · 待入账 ¥${centsToYuan(monthPlannedExpenseCents)}` : ''}
-                    </span>
-                    <span
-                      className={cn(
-                        'shrink-0 font-semibold',
-                        isOver ? 'text-(--color-expense)' : 'text-(--ink-primary)'
-                      )}
-                    >
-                      {isOver
-                        ? `超支 ¥${centsToYuan(Math.abs(remaining))}`
-                        : `剩余 ¥${centsToYuan(remaining)}`}
-                    </span>
-                  </div>
-                  <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-(--paper-sunken)">
-                    <div
-                      className={cn(
-                        'h-full transition-all duration-300',
-                        plannedPct > 0 ? 'rounded-l-full' : 'rounded-full',
-                        isPostedOver || (isOver && plannedPct === 0)
-                          ? 'bg-(--color-expense)'
-                          : 'bg-(--color-accent)'
-                      )}
-                      style={{ width: `${pct}%` }}
-                    />
-                    {plannedPct > 0 && (
-                      <div
-                        className={cn(
-                          'h-full rounded-r-full transition-all duration-300',
-                          isOver ? 'bg-(--color-expense)/45' : 'bg-(--ink-faint)/50'
-                        )}
-                        style={{ width: `${plannedPct}%` }}
-                      />
-                    )}
-                  </div>
-                </div>
-              );
-            })()}
+            effectiveMonthlyBudgetCents > 0 && (
+              <BudgetProgressStrip
+                budgetCents={effectiveMonthlyBudgetCents}
+                expenseCents={balanceSummary.expense}
+                plannedExpenseCents={monthPlannedExpenseCents}
+                showUsedPercent
+                className="border-y border-dashed border-(--rule-hairline)/70 py-2"
+              />
+            )}
 
           {isCompositionEmpty ? (
             <PaperEmptyState
