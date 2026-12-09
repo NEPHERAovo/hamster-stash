@@ -3,7 +3,7 @@ import type React from 'react';
 import { shouldUseIosSwitchOverlay } from '../utils/haptics';
 
 const KEYBOARD_HEIGHT_THRESHOLD_PX = 100;
-const IOS_ACCESSORY_CLEARANCE_PX = 60;
+const IOS_ACCESSORY_CLEARANCE_PX = 78;
 
 const NON_TEXT_INPUT_TYPES = new Set([
   'button',
