@@ -1,11 +1,12 @@
 import React, { useEffect, useRef } from 'react';
 import { BackspaceIcon as Delete } from '@phosphor-icons/react';
 import { cn } from '../../utils/cn';
-import { flushDeferredIosHaptic, runWithDeferredIosHaptic } from '../../utils/haptics';
+import { shouldUseIosSwitchOverlay } from '../../utils/haptics';
 
 const LONG_PRESS_CLEAR_MS = 450;
 const CLICK_DEDUP_WINDOW_MS = 500;
 const DELETE_DRAG_CANCEL_PX = 36;
+const SUBMIT_RELEASE_SLOP_PX = 8;
 
 export interface TransactionKeypadProps {
   onDigit: (digit: string) => void;
@@ -24,10 +25,45 @@ export interface TransactionKeypadProps {
 }
 
 const DIGIT_BTN_CLASS =
-  'flex h-13 cursor-pointer touch-none items-center justify-center bg-(--paper-sheet) font-mono text-lg font-semibold text-(--ink-primary) transition-colors hover:bg-(--paper-hover) active:bg-(--paper-sunken) data-[pressed=true]:bg-(--paper-sunken)';
+  'flex h-13 w-full cursor-pointer touch-none items-center justify-center bg-(--paper-sheet) font-mono text-lg font-semibold text-(--ink-primary) transition-colors hover:bg-(--paper-hover) active:bg-(--paper-sunken) data-[pressed=true]:bg-(--paper-sunken)';
 
 const OP_BTN_CLASS =
-  'keypad-op-btn flex h-13 cursor-pointer touch-none items-center justify-center bg-(--paper-sunken) text-(--ink-secondary) transition-colors hover:bg-(--paper-hover) active:bg-(--paper-sunken) data-[pressed=true]:brightness-95';
+  'keypad-op-btn flex h-13 w-full cursor-pointer touch-none items-center justify-center bg-(--paper-sunken) text-(--ink-secondary) transition-colors hover:bg-(--paper-hover) active:bg-(--paper-sunken) data-[pressed=true]:brightness-95';
+
+const SUBMIT_BTN_CLASS =
+  'active:scale-0.98 data-[pressed=true]:scale-0.98 flex h-13 w-full cursor-pointer touch-none items-center justify-center bg-(--btn-primary-bg) font-mono text-xs font-bold tracking-wider text-(--btn-primary-fg) uppercase shadow-xs transition-all hover:opacity-95';
+
+function attachIosSwitchAttribute(el: HTMLInputElement | null): void {
+  if (el) {
+    el.setAttribute('switch', '');
+  }
+}
+
+function isPointInsideElement(el: HTMLElement, clientX: number, clientY: number): boolean {
+  const rect = el.getBoundingClientRect();
+  if (rect.width === 0 && rect.height === 0) return true;
+  return (
+    clientX >= rect.left - SUBMIT_RELEASE_SLOP_PX &&
+    clientX <= rect.right + SUBMIT_RELEASE_SLOP_PX &&
+    clientY >= rect.top - SUBMIT_RELEASE_SLOP_PX &&
+    clientY <= rect.bottom + SUBMIT_RELEASE_SLOP_PX
+  );
+}
+
+const IosHapticSwitchOverlay: React.FC = () => (
+  <label
+    aria-hidden="true"
+    className="absolute inset-0 z-10 m-0 flex cursor-pointer touch-none items-center justify-center opacity-0"
+  >
+    <input
+      ref={attachIosSwitchAttribute}
+      type="checkbox"
+      tabIndex={-1}
+      aria-hidden="true"
+      className="m-0 size-full cursor-pointer"
+    />
+  </label>
+);
 
 export const TransactionKeypad: React.FC<TransactionKeypadProps> = ({
   onDigit,
@@ -44,10 +80,13 @@ export const TransactionKeypad: React.FC<TransactionKeypadProps> = ({
 }) => {
   const resolvedShowContinue = showContinueButton ?? !isEditing;
   const resolvedConfirmLabel = confirmLabel ?? (isEditing ? '保存' : '完成');
+  const useIosOverlay = shouldUseIosSwitchOverlay();
 
+  const containerRef = useRef<HTMLDivElement>(null);
   const longPressTimerRef = useRef<number | null>(null);
   const didLongPressRef = useRef(false);
   const deletePointerRef = useRef<{ id: number; startX: number; startY: number } | null>(null);
+  const submitPointerRef = useRef<{ id: number; keyId: string } | null>(null);
   const skipNextClickRef = useRef<Map<string, number>>(new Map());
 
   const cancelLongPress = () => {
@@ -59,11 +98,31 @@ export const TransactionKeypad: React.FC<TransactionKeypadProps> = ({
 
   useEffect(() => cancelLongPress, []);
 
-  const setPressedAttr = (el: EventTarget & HTMLButtonElement, pressed: boolean) => {
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || useIosOverlay) return;
+
+    // On Android browsers, touch-action: none does not cancel the OS LONG_PRESS haptic timer;
+    // preventing touchstart default suppresses duplicate system long-press vibrations on all keys.
+    const handleTouchStart = (e: TouchEvent) => {
+      if (e.cancelable) {
+        e.preventDefault();
+      }
+    };
+
+    el.addEventListener('touchstart', handleTouchStart, { passive: false });
+    return () => {
+      el.removeEventListener('touchstart', handleTouchStart);
+    };
+  }, [useIosOverlay]);
+
+  const setPressedState = (target: HTMLElement, pressed: boolean) => {
+    const btn = target.tagName === 'BUTTON' ? target : target.querySelector('button');
+    if (!btn) return;
     if (pressed) {
-      el.setAttribute('data-pressed', 'true');
+      btn.setAttribute('data-pressed', 'true');
     } else {
-      el.removeAttribute('data-pressed');
+      btn.removeAttribute('data-pressed');
     }
   };
 
@@ -74,89 +133,118 @@ export const TransactionKeypad: React.FC<TransactionKeypadProps> = ({
     return performance.now() - ts < CLICK_DEDUP_WINDOW_MS;
   };
 
-  const bindInstantKey = (keyId: string, action: () => void) => ({
-    onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
+  const createInstantHandlers = (keyId: string, action: () => void) => ({
+    onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
-      setPressedAttr(e.currentTarget, true);
+      setPressedState(e.currentTarget, true);
       skipNextClickRef.current.set(keyId, performance.now());
-      runWithDeferredIosHaptic(action);
-    },
-    onPointerUp: (e: React.PointerEvent<HTMLButtonElement>) => {
-      setPressedAttr(e.currentTarget, false);
-      flushDeferredIosHaptic();
-    },
-    onTouchEnd: () => {
-      flushDeferredIosHaptic();
-    },
-    onPointerLeave: (e: React.PointerEvent<HTMLButtonElement>) => {
-      setPressedAttr(e.currentTarget, false);
-    },
-    onPointerCancel: (e: React.PointerEvent<HTMLButtonElement>) => {
-      setPressedAttr(e.currentTarget, false);
-    },
-    onClick: () => {
-      flushDeferredIosHaptic();
-      if (shouldSkipSyntheticClick(keyId)) return;
       action();
+    },
+    onPointerUp: (e: React.PointerEvent<HTMLElement>) => {
+      setPressedState(e.currentTarget, false);
+    },
+    onPointerLeave: (e: React.PointerEvent<HTMLElement>) => {
+      setPressedState(e.currentTarget, false);
+    },
+    onPointerCancel: (e: React.PointerEvent<HTMLElement>) => {
+      setPressedState(e.currentTarget, false);
     },
   });
 
-  const handleDeletePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
-    cancelLongPress();
-    setPressedAttr(e.currentTarget, true);
-    didLongPressRef.current = false;
-    const pointerId = e.pointerId ?? 0;
-    deletePointerRef.current = {
-      id: pointerId,
-      startX: e.clientX,
-      startY: e.clientY,
-    };
-    if (typeof e.currentTarget.setPointerCapture === 'function') {
-      try {
-        e.currentTarget.setPointerCapture(pointerId);
-      } catch {
-        void 0;
-      }
-    }
-    longPressTimerRef.current = window.setTimeout(() => {
-      longPressTimerRef.current = null;
-      didLongPressRef.current = true;
-      deletePointerRef.current = null;
-      onClear();
-    }, LONG_PRESS_CLEAR_MS);
+  const createInstantClick = (keyId: string, action: () => void) => () => {
+    if (shouldSkipSyntheticClick(keyId)) return;
+    action();
   };
 
-  const handleDeletePointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
-    const active = deletePointerRef.current;
-    if (!active || active.id !== (e.pointerId ?? 0)) return;
-    if (Math.hypot(e.clientX - active.startX, e.clientY - active.startY) > DELETE_DRAG_CANCEL_PX) {
+  const createSubmitHandlers = (keyId: string, continueAdding: boolean) => ({
+    onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
+      if (isSubmitting || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      setPressedState(e.currentTarget, true);
+      submitPointerRef.current = { id: e.pointerId ?? 0, keyId };
+    },
+    onPointerUp: (e: React.PointerEvent<HTMLElement>) => {
+      setPressedState(e.currentTarget, false);
+      const active = submitPointerRef.current;
+      const pointerId = e.pointerId ?? 0;
+      if (!active || active.id !== pointerId || active.keyId !== keyId) return;
+      submitPointerRef.current = null;
+      if (isSubmitting) return;
+      if (isPointInsideElement(e.currentTarget, e.clientX, e.clientY)) {
+        skipNextClickRef.current.set(keyId, performance.now());
+        onSubmit(continueAdding);
+      }
+    },
+    onPointerLeave: (e: React.PointerEvent<HTMLElement>) => {
+      setPressedState(e.currentTarget, false);
+    },
+    onPointerCancel: (e: React.PointerEvent<HTMLElement>) => {
+      setPressedState(e.currentTarget, false);
+      if (submitPointerRef.current?.keyId === keyId) {
+        submitPointerRef.current = null;
+      }
+    },
+  });
+
+  const createSubmitClick = (keyId: string, continueAdding: boolean) => () => {
+    if (isSubmitting || shouldSkipSyntheticClick(keyId)) return;
+    onSubmit(continueAdding);
+  };
+
+  const deletePointerHandlers = {
+    onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      cancelLongPress();
+      setPressedState(e.currentTarget, true);
+      didLongPressRef.current = false;
+      const pointerId = e.pointerId ?? 0;
+      deletePointerRef.current = {
+        id: pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+      };
+      if (!useIosOverlay && typeof e.currentTarget.setPointerCapture === 'function') {
+        try {
+          e.currentTarget.setPointerCapture(pointerId);
+        } catch {
+          void 0;
+        }
+      }
+      longPressTimerRef.current = window.setTimeout(() => {
+        longPressTimerRef.current = null;
+        didLongPressRef.current = true;
+        deletePointerRef.current = null;
+        onClear();
+      }, LONG_PRESS_CLEAR_MS);
+    },
+    onPointerMove: (e: React.PointerEvent<HTMLElement>) => {
+      const active = deletePointerRef.current;
+      if (!active || active.id !== (e.pointerId ?? 0)) return;
+      if (Math.hypot(e.clientX - active.startX, e.clientY - active.startY) > DELETE_DRAG_CANCEL_PX) {
+        cancelLongPress();
+        deletePointerRef.current = null;
+        setPressedState(e.currentTarget, false);
+      }
+    },
+    onPointerUp: (e: React.PointerEvent<HTMLElement>) => {
+      setPressedState(e.currentTarget, false);
+      cancelLongPress();
+      const active = deletePointerRef.current;
+      const pointerId = e.pointerId ?? 0;
+      if (!active || active.id !== pointerId) return;
+
+      deletePointerRef.current = null;
+      skipNextClickRef.current.set('backspace', performance.now());
+      if (!didLongPressRef.current) {
+        onBackspace();
+      } else {
+        didLongPressRef.current = false;
+      }
+    },
+    onPointerCancel: (e: React.PointerEvent<HTMLElement>) => {
+      setPressedState(e.currentTarget, false);
       cancelLongPress();
       deletePointerRef.current = null;
-      setPressedAttr(e.currentTarget, false);
-    }
-  };
-
-  const handleDeletePointerUp = (e: React.PointerEvent<HTMLButtonElement>) => {
-    setPressedAttr(e.currentTarget, false);
-    cancelLongPress();
-    const active = deletePointerRef.current;
-    const pointerId = e.pointerId ?? 0;
-    if (!active || active.id !== pointerId) return;
-
-    deletePointerRef.current = null;
-    skipNextClickRef.current.set('backspace', performance.now());
-    if (!didLongPressRef.current) {
-      onBackspace();
-    } else {
-      didLongPressRef.current = false;
-    }
-  };
-
-  const handleDeletePointerCancel = (e: React.PointerEvent<HTMLButtonElement>) => {
-    setPressedAttr(e.currentTarget, false);
-    cancelLongPress();
-    deletePointerRef.current = null;
+    },
   };
 
   const handleDeleteClick = () => {
@@ -168,153 +256,217 @@ export const TransactionKeypad: React.FC<TransactionKeypadProps> = ({
     onBackspace();
   };
 
+  const renderKeyCell = (
+    pointerHandlers: React.DOMAttributes<HTMLElement>,
+    button: React.ReactElement<React.ButtonHTMLAttributes<HTMLButtonElement>>,
+    allowIosOverlay = true
+  ) => {
+    if (!useIosOverlay || !allowIosOverlay) {
+      return React.cloneElement(button, pointerHandlers);
+    }
+    return (
+      <div className="relative h-13 w-full" {...pointerHandlers}>
+        {button}
+        <IosHapticSwitchOverlay />
+      </div>
+    );
+  };
+
   return (
     <div
+      ref={containerRef}
       data-sheet-no-drag="true"
+      onContextMenu={(e) => e.preventDefault()}
       className={cn('keypad-container w-full bg-(--paper-sheet) select-none', className)}
     >
       <div className="keypad-tray grid touch-none grid-cols-4 gap-[0.5px] bg-(--rule-hairline) pt-[0.5px]">
-        <button
-          type="button"
-          {...bindInstantKey('digit-1', () => onDigit('1'))}
-          className={DIGIT_BTN_CLASS}
-        >
-          1
-        </button>
-        <button
-          type="button"
-          {...bindInstantKey('digit-2', () => onDigit('2'))}
-          className={DIGIT_BTN_CLASS}
-        >
-          2
-        </button>
-        <button
-          type="button"
-          {...bindInstantKey('digit-3', () => onDigit('3'))}
-          className={DIGIT_BTN_CLASS}
-        >
-          3
-        </button>
-        <button
-          type="button"
-          {...bindInstantKey('op-add-mul', () => onOperator('add-mul'))}
-          className={cn(OP_BTN_CLASS, 'font-mono text-sm font-bold')}
-          title="加法与乘法运算"
-          aria-label="加或乘"
-        >
-          + / ×
-        </button>
-
-        <button
-          type="button"
-          {...bindInstantKey('digit-4', () => onDigit('4'))}
-          className={DIGIT_BTN_CLASS}
-        >
-          4
-        </button>
-        <button
-          type="button"
-          {...bindInstantKey('digit-5', () => onDigit('5'))}
-          className={DIGIT_BTN_CLASS}
-        >
-          5
-        </button>
-        <button
-          type="button"
-          {...bindInstantKey('digit-6', () => onDigit('6'))}
-          className={DIGIT_BTN_CLASS}
-        >
-          6
-        </button>
-        <button
-          type="button"
-          {...bindInstantKey('op-sub-div', () => onOperator('sub-div'))}
-          className={cn(OP_BTN_CLASS, 'font-mono text-sm font-bold')}
-          title="减法与除法运算"
-          aria-label="减或除"
-        >
-          − / ÷
-        </button>
-
-        <button
-          type="button"
-          {...bindInstantKey('digit-7', () => onDigit('7'))}
-          className={DIGIT_BTN_CLASS}
-        >
-          7
-        </button>
-        <button
-          type="button"
-          {...bindInstantKey('digit-8', () => onDigit('8'))}
-          className={DIGIT_BTN_CLASS}
-        >
-          8
-        </button>
-        <button
-          type="button"
-          {...bindInstantKey('digit-9', () => onDigit('9'))}
-          className={DIGIT_BTN_CLASS}
-        >
-          9
-        </button>
-        {resolvedShowContinue ? (
+        {renderKeyCell(
+          createInstantHandlers('digit-1', () => onDigit('1')),
           <button
             type="button"
-            onClick={() => onSubmit(true)}
-            disabled={isSubmitting}
-            className={cn(OP_BTN_CLASS, 'text-xs font-semibold')}
-            title="保存并继续记录下一笔"
+            onClick={createInstantClick('digit-1', () => onDigit('1'))}
+            className={DIGIT_BTN_CLASS}
           >
-            再记一笔
+            1
           </button>
-        ) : (
+        )}
+        {renderKeyCell(
+          createInstantHandlers('digit-2', () => onDigit('2')),
           <button
             type="button"
-            {...bindInstantKey('clear', onClear)}
-            className={cn(OP_BTN_CLASS, 'font-mono text-xs font-semibold text-(--ink-tertiary)')}
-            title="清空重置"
+            onClick={createInstantClick('digit-2', () => onDigit('2'))}
+            className={DIGIT_BTN_CLASS}
           >
-            C
+            2
+          </button>
+        )}
+        {renderKeyCell(
+          createInstantHandlers('digit-3', () => onDigit('3')),
+          <button
+            type="button"
+            onClick={createInstantClick('digit-3', () => onDigit('3'))}
+            className={DIGIT_BTN_CLASS}
+          >
+            3
+          </button>
+        )}
+        {renderKeyCell(
+          createInstantHandlers('op-add-mul', () => onOperator('add-mul')),
+          <button
+            type="button"
+            onClick={createInstantClick('op-add-mul', () => onOperator('add-mul'))}
+            className={cn(OP_BTN_CLASS, 'font-mono text-sm font-bold')}
+            title="加法与乘法运算"
+            aria-label="加或乘"
+          >
+            + / ×
           </button>
         )}
 
-        <button
-          type="button"
-          {...bindInstantKey('digit-dot', () => onDigit('.'))}
-          className={cn(DIGIT_BTN_CLASS, 'text-xl font-bold')}
-        >
-          .
-        </button>
-        <button
-          type="button"
-          {...bindInstantKey('digit-0', () => onDigit('0'))}
-          className={DIGIT_BTN_CLASS}
-        >
-          0
-        </button>
-        <button
-          type="button"
-          onClick={handleDeleteClick}
-          onPointerDown={handleDeletePointerDown}
-          onPointerMove={handleDeletePointerMove}
-          onPointerUp={handleDeletePointerUp}
-          onPointerCancel={handleDeletePointerCancel}
-          onContextMenu={(e) => e.preventDefault()}
-          className={OP_BTN_CLASS}
-          title="退格"
-          aria-label="退格"
-        >
-          <Delete className="stroke-1.8 size-4.5" />
-        </button>
+        {renderKeyCell(
+          createInstantHandlers('digit-4', () => onDigit('4')),
+          <button
+            type="button"
+            onClick={createInstantClick('digit-4', () => onDigit('4'))}
+            className={DIGIT_BTN_CLASS}
+          >
+            4
+          </button>
+        )}
+        {renderKeyCell(
+          createInstantHandlers('digit-5', () => onDigit('5')),
+          <button
+            type="button"
+            onClick={createInstantClick('digit-5', () => onDigit('5'))}
+            className={DIGIT_BTN_CLASS}
+          >
+            5
+          </button>
+        )}
+        {renderKeyCell(
+          createInstantHandlers('digit-6', () => onDigit('6')),
+          <button
+            type="button"
+            onClick={createInstantClick('digit-6', () => onDigit('6'))}
+            className={DIGIT_BTN_CLASS}
+          >
+            6
+          </button>
+        )}
+        {renderKeyCell(
+          createInstantHandlers('op-sub-div', () => onOperator('sub-div')),
+          <button
+            type="button"
+            onClick={createInstantClick('op-sub-div', () => onOperator('sub-div'))}
+            className={cn(OP_BTN_CLASS, 'font-mono text-sm font-bold')}
+            title="减法与除法运算"
+            aria-label="减或除"
+          >
+            − / ÷
+          </button>
+        )}
 
-        <button
-          type="button"
-          onClick={() => onSubmit(false)}
-          disabled={isSubmitting}
-          className="active:scale-0.98 flex h-13 cursor-pointer touch-none items-center justify-center bg-(--btn-primary-bg) font-mono text-xs font-bold tracking-wider text-(--btn-primary-fg) uppercase shadow-xs transition-all hover:opacity-95"
-        >
-          {resolvedConfirmLabel}
-        </button>
+        {renderKeyCell(
+          createInstantHandlers('digit-7', () => onDigit('7')),
+          <button
+            type="button"
+            onClick={createInstantClick('digit-7', () => onDigit('7'))}
+            className={DIGIT_BTN_CLASS}
+          >
+            7
+          </button>
+        )}
+        {renderKeyCell(
+          createInstantHandlers('digit-8', () => onDigit('8')),
+          <button
+            type="button"
+            onClick={createInstantClick('digit-8', () => onDigit('8'))}
+            className={DIGIT_BTN_CLASS}
+          >
+            8
+          </button>
+        )}
+        {renderKeyCell(
+          createInstantHandlers('digit-9', () => onDigit('9')),
+          <button
+            type="button"
+            onClick={createInstantClick('digit-9', () => onDigit('9'))}
+            className={DIGIT_BTN_CLASS}
+          >
+            9
+          </button>
+        )}
+        {resolvedShowContinue
+          ? renderKeyCell(
+              createSubmitHandlers('submit-continue', true),
+              <button
+                type="button"
+                onClick={createSubmitClick('submit-continue', true)}
+                disabled={isSubmitting}
+                className={cn(OP_BTN_CLASS, 'text-xs font-semibold')}
+                title="保存并继续记录下一笔"
+              >
+                再记一笔
+              </button>,
+              !isSubmitting
+            )
+          : renderKeyCell(
+              createInstantHandlers('clear', onClear),
+              <button
+                type="button"
+                onClick={createInstantClick('clear', onClear)}
+                className={cn(OP_BTN_CLASS, 'font-mono text-xs font-semibold text-(--ink-tertiary)')}
+                title="清空重置"
+              >
+                C
+              </button>
+            )}
+
+        {renderKeyCell(
+          createInstantHandlers('digit-dot', () => onDigit('.')),
+          <button
+            type="button"
+            onClick={createInstantClick('digit-dot', () => onDigit('.'))}
+            className={cn(DIGIT_BTN_CLASS, 'text-xl font-bold')}
+          >
+            .
+          </button>
+        )}
+        {renderKeyCell(
+          createInstantHandlers('digit-0', () => onDigit('0')),
+          <button
+            type="button"
+            onClick={createInstantClick('digit-0', () => onDigit('0'))}
+            className={DIGIT_BTN_CLASS}
+          >
+            0
+          </button>
+        )}
+        {renderKeyCell(
+          deletePointerHandlers,
+          <button
+            type="button"
+            onClick={handleDeleteClick}
+            className={OP_BTN_CLASS}
+            title="退格"
+            aria-label="退格"
+          >
+            <Delete className="stroke-1.8 size-4.5" />
+          </button>
+        )}
+
+        {renderKeyCell(
+          createSubmitHandlers('submit-confirm', false),
+          <button
+            type="button"
+            onClick={createSubmitClick('submit-confirm', false)}
+            disabled={isSubmitting}
+            className={SUBMIT_BTN_CLASS}
+          >
+            {resolvedConfirmLabel}
+          </button>,
+          !isSubmitting
+        )}
       </div>
       {includeSafeBottom && (
         <div className="keypad-safe-bottom h-(--safe-bottom) w-full bg-(--paper-sheet)" />

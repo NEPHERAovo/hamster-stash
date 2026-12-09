@@ -1,14 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type React from 'react';
+import { isIosWebKit } from '../utils/haptics';
 
 const KEYBOARD_HEIGHT_THRESHOLD_PX = 100;
 const IOS_ACCESSORY_CLEARANCE_PX = 64;
-
-function isIosWebKit(): boolean {
-  if (typeof navigator === 'undefined') return false;
-  const ua = navigator.userAgent || '';
-  return /iPhone|iPad|iPod/i.test(ua) || (ua.includes('Macintosh') && navigator.maxTouchPoints > 1);
-}
 
 const NON_TEXT_INPUT_TYPES = new Set([
   'button',
@@ -34,6 +29,7 @@ function isTextEditableElement(node: EventTarget | null): boolean {
 
 export interface UseVirtualKeyboardOffsetOptions {
   enabled: boolean;
+  overlayRef: React.RefObject<HTMLElement | null>;
   sheetRef: React.RefObject<HTMLElement | null>;
   keypadRef: React.RefObject<HTMLElement | null>;
 }
@@ -56,12 +52,14 @@ const RESTING_LAYOUT: VirtualKeyboardLayout = {
 
 export function useVirtualKeyboardOffset({
   enabled,
+  overlayRef,
   sheetRef,
   keypadRef,
 }: UseVirtualKeyboardOffsetOptions): VirtualKeyboardLayout {
   const [layout, setLayout] = useState<VirtualKeyboardLayout>(RESTING_LAYOUT);
   const isTextFocusedRef = useRef(false);
-  const baselineHeightRef = useRef(0);
+  const baselineOverlayHeightRef = useRef(0);
+  const baselineViewportHeightRef = useRef(0);
   const keypadHeightRef = useRef(0);
 
   useEffect(() => {
@@ -74,10 +72,19 @@ export function useVirtualKeyboardOffset({
     const sheetEl = sheetRef.current;
     if (!sheetEl) return;
 
+    const readOverlayHeight = () => {
+      const h = overlayRef.current?.clientHeight ?? 0;
+      return h > 0 ? h : window.innerHeight;
+    };
+
     const readViewportHeight = () =>
       Math.max(window.innerHeight, window.visualViewport?.height ?? 0);
 
-    baselineHeightRef.current = readViewportHeight();
+    baselineOverlayHeightRef.current = readOverlayHeight();
+    baselineViewportHeightRef.current = Math.max(
+      baselineOverlayHeightRef.current,
+      readViewportHeight()
+    );
     if (keypadRef.current && keypadRef.current.offsetHeight > 0) {
       keypadHeightRef.current = keypadRef.current.offsetHeight;
     }
@@ -103,48 +110,56 @@ export function useVirtualKeyboardOffset({
         keypadHeightRef.current = kp.offsetHeight;
       }
 
+      const overlayH = readOverlayHeight();
       const innerH = window.innerHeight;
-      if (!isTextFocusedRef.current || innerH > baselineHeightRef.current) {
-        baselineHeightRef.current = Math.max(innerH, window.visualViewport?.height ?? 0);
-      }
-
-      if (!isTextFocusedRef.current) {
-        commitLayout(RESTING_LAYOUT);
-        return;
-      }
-
       const vv = window.visualViewport;
       const vvHeight = vv ? vv.height : innerH;
       const vvOffsetTop = vv ? vv.offsetTop : 0;
 
-      const layoutShrink = Math.max(0, baselineHeightRef.current - innerH);
-      const visualShrink = Math.max(0, innerH - vvHeight);
+      if (!isTextFocusedRef.current) {
+        baselineOverlayHeightRef.current = overlayH;
+        baselineViewportHeightRef.current = Math.max(overlayH, innerH, vvHeight);
+        commitLayout(RESTING_LAYOUT);
+        return;
+      }
+
+      if (overlayH > baselineOverlayHeightRef.current) {
+        baselineOverlayHeightRef.current = overlayH;
+      }
+      const maxCurrentHeight = Math.max(overlayH, innerH, vvHeight);
+      if (maxCurrentHeight > baselineViewportHeightRef.current) {
+        baselineViewportHeightRef.current = maxCurrentHeight;
+      }
+
+      const overlayShrink = Math.max(0, baselineOverlayHeightRef.current - overlayH);
+      const visualShrinkFromOverlay = Math.max(0, overlayH - vvHeight);
+      const totalKeyboardHeight = Math.max(0, baselineViewportHeightRef.current - vvHeight);
+      const iosClearance = isIosWebKit() ? IOS_ACCESSORY_CLEARANCE_PX : 0;
 
       if (
-        layoutShrink > KEYBOARD_HEIGHT_THRESHOLD_PX &&
-        visualShrink <= KEYBOARD_HEIGHT_THRESHOLD_PX
+        overlayShrink > KEYBOARD_HEIGHT_THRESHOLD_PX &&
+        visualShrinkFromOverlay <= KEYBOARD_HEIGHT_THRESHOLD_PX
       ) {
         commitLayout({
           isKeyboardOpen: true,
           upperTranslateY: 0,
           keypadTranslateY: 0,
-          upperBottomClearance: 0,
+          upperBottomClearance: iosClearance,
           collapseKeypad: true,
         });
         return;
       }
 
-      if (visualShrink > KEYBOARD_HEIGHT_THRESHOLD_PX) {
-        // Compensate visualViewport pan so the keypad stays stationary behind the OS keyboard,
-        // while lifting only the upper panel by the excess keyboard height above the keypad.
-        // On iOS 26+, the floating Liquid Glass form accessory capsule overlays the bottom of
-        // visualViewport without reducing its height, so reserve bottom clearance inside the upper panel.
-        const liftPx = Math.max(0, visualShrink - keypadHeightRef.current);
+      if (totalKeyboardHeight > KEYBOARD_HEIGHT_THRESHOLD_PX) {
+        // Compute lift against the actual fixed overlay height (not window.innerHeight) so browser
+        // chrome height differences never under-lift on iOS Safari or leave empty gaps on Android.
+        const upperRestingBottom = Math.max(0, overlayH - keypadHeightRef.current);
+        const liftPx = Math.max(0, upperRestingBottom - vvHeight);
         commitLayout({
           isKeyboardOpen: true,
           upperTranslateY: Math.round(vvOffsetTop - liftPx),
           keypadTranslateY: Math.round(vvOffsetTop),
-          upperBottomClearance: isIosWebKit() ? IOS_ACCESSORY_CLEARANCE_PX : 0,
+          upperBottomClearance: iosClearance,
           collapseKeypad: false,
         });
         return;
@@ -154,6 +169,16 @@ export function useVirtualKeyboardOffset({
     };
 
     let blurFrameId: number | null = null;
+    const focusSyncTimers: number[] = [];
+
+    const clearFocusSyncTimers = () => {
+      while (focusSyncTimers.length > 0) {
+        const id = focusSyncTimers.pop();
+        if (id !== undefined) {
+          window.clearTimeout(id);
+        }
+      }
+    };
 
     const handleFocusIn = (e: FocusEvent) => {
       if (!isTextEditableElement(e.target)) return;
@@ -162,13 +187,23 @@ export function useVirtualKeyboardOffset({
         blurFrameId = null;
       }
       if (!isTextFocusedRef.current) {
-        baselineHeightRef.current = Math.max(baselineHeightRef.current, readViewportHeight());
+        const overlayH = readOverlayHeight();
+        baselineOverlayHeightRef.current = Math.max(baselineOverlayHeightRef.current, overlayH);
+        baselineViewportHeightRef.current = Math.max(
+          baselineViewportHeightRef.current,
+          overlayH,
+          readViewportHeight()
+        );
       }
       isTextFocusedRef.current = true;
       syncLayout();
+      clearFocusSyncTimers();
+      focusSyncTimers.push(window.setTimeout(syncLayout, 150));
+      focusSyncTimers.push(window.setTimeout(syncLayout, 350));
     };
 
     const handleFocusOut = () => {
+      clearFocusSyncTimers();
       if (blurFrameId !== null) {
         cancelAnimationFrame(blurFrameId);
       }
@@ -192,6 +227,7 @@ export function useVirtualKeyboardOffset({
     window.visualViewport?.addEventListener('scroll', syncLayout);
 
     return () => {
+      clearFocusSyncTimers();
       if (blurFrameId !== null) {
         cancelAnimationFrame(blurFrameId);
       }
@@ -201,7 +237,7 @@ export function useVirtualKeyboardOffset({
       window.visualViewport?.removeEventListener('resize', syncLayout);
       window.visualViewport?.removeEventListener('scroll', syncLayout);
     };
-  }, [enabled, sheetRef, keypadRef]);
+  }, [enabled, overlayRef, sheetRef, keypadRef]);
 
   return layout;
 }

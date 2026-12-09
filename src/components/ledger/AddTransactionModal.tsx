@@ -93,6 +93,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const overlayRef = useRef<HTMLDivElement>(null);
   const keypadWrapperRef = useRef<HTMLDivElement>(null);
   const isSubmittingRef = useRef(false);
 
@@ -120,6 +121,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
     collapseKeypad,
   } = useVirtualKeyboardOffset({
     enabled: shouldRender && isOpen,
+    overlayRef,
     sheetRef,
     keypadRef: keypadWrapperRef,
   });
@@ -539,6 +541,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
 
   return (
     <div
+      ref={overlayRef}
       className={cn(
         'fixed inset-0 z-50 flex items-end justify-center select-none',
         isOpen ? 'pointer-events-auto' : 'pointer-events-none'

@@ -197,4 +197,99 @@ describe('TransactionKeypad', () => {
 
     expect(handleBackspace).toHaveBeenCalledTimes(2);
   });
+
+  it('suppresses Android native long-press touchstart/contextmenu and handles pointer submit with slide-off cancel', () => {
+    const handleSubmit = vi.fn();
+    const { container } = render(
+      <TransactionKeypad
+        onDigit={vi.fn()}
+        onOperator={vi.fn()}
+        onBackspace={vi.fn()}
+        onClear={vi.fn()}
+        onSubmit={handleSubmit}
+      />
+    );
+
+    const keypadRoot = container.querySelector('.keypad-container')!;
+    const touchEvt = new Event('touchstart', { bubbles: true, cancelable: true });
+    keypadRoot.dispatchEvent(touchEvt);
+    expect(touchEvt.defaultPrevented).toBe(true);
+
+    const ctxEvt = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    keypadRoot.dispatchEvent(ctxEvt);
+    expect(ctxEvt.defaultPrevented).toBe(true);
+
+    const submitBtn = screen.getByRole('button', { name: '完成' });
+    vi.spyOn(submitBtn, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 100,
+      bottom: 52,
+      width: 100,
+      height: 52,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+
+    fireEvent.pointerDown(submitBtn, { pointerId: 1, clientX: 50, clientY: 25 });
+    fireEvent.pointerUp(submitBtn, { pointerId: 1, clientX: 200, clientY: 25 });
+    expect(handleSubmit).not.toHaveBeenCalled();
+
+    fireEvent.pointerDown(submitBtn, { pointerId: 2, clientX: 50, clientY: 25 });
+    fireEvent.pointerUp(submitBtn, { pointerId: 2, clientX: 52, clientY: 26 });
+    fireEvent.click(submitBtn);
+    expect(handleSubmit).toHaveBeenCalledTimes(1);
+    expect(handleSubmit).toHaveBeenCalledWith(false);
+  });
+
+  it('renders transparent native switch overlays on iOS Safari without preventing touchstart', () => {
+    const originalVibrate = navigator.vibrate;
+    const originalUserAgent = navigator.userAgent;
+
+    Object.defineProperty(navigator, 'vibrate', {
+      configurable: true,
+      writable: true,
+      value: undefined,
+    });
+    Object.defineProperty(navigator, 'userAgent', {
+      configurable: true,
+      value: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1',
+    });
+
+    try {
+      const handleDigit = vi.fn();
+      const { container } = render(
+        <TransactionKeypad
+          onDigit={handleDigit}
+          onOperator={vi.fn()}
+          onBackspace={vi.fn()}
+          onClear={vi.fn()}
+          onSubmit={vi.fn()}
+        />
+      );
+
+      const switchInputs = container.querySelectorAll('input[type="checkbox"][switch]');
+      expect(switchInputs.length).toBe(16);
+
+      const keypadRoot = container.querySelector('.keypad-container')!;
+      const touchEvt = new Event('touchstart', { bubbles: true, cancelable: true });
+      keypadRoot.dispatchEvent(touchEvt);
+      expect(touchEvt.defaultPrevented).toBe(false);
+
+      const firstOverlay = switchInputs[0];
+      fireEvent.pointerDown(firstOverlay, { pointerId: 1, pointerType: 'touch' });
+      expect(handleDigit).toHaveBeenCalledWith('1');
+    } finally {
+      Object.defineProperty(navigator, 'vibrate', {
+        configurable: true,
+        writable: true,
+        value: originalVibrate,
+      });
+      Object.defineProperty(navigator, 'userAgent', {
+        configurable: true,
+        value: originalUserAgent,
+      });
+    }
+  });
 });

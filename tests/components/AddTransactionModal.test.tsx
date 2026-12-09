@@ -904,6 +904,62 @@ describe('AddTransactionModal - Amortization (分期支出)', () => {
       }
     });
 
+    it('uses actual fixed overlay height on Android resizes-visual so browser chrome does not create extra gap', () => {
+      const originalInnerHeight = window.innerHeight;
+      const originalVisualViewport = window.visualViewport;
+      const originalUserAgent = navigator.userAgent;
+      const vvListeners = new Map<string, Set<EventListener>>();
+
+      const mockVV = {
+        height: 840,
+        offsetTop: 0,
+        addEventListener: (type: string, fn: EventListener) => {
+          const set = vvListeners.get(type) ?? new Set();
+          set.add(fn);
+          vvListeners.set(type, set);
+        },
+        removeEventListener: (type: string, fn: EventListener) => {
+          vvListeners.get(type)?.delete(fn);
+        },
+        dispatch: (type: string) => {
+          vvListeners.get(type)?.forEach((fn) => fn(new Event(type)));
+        },
+      };
+
+      Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: 840 });
+      Object.defineProperty(window, 'visualViewport', { configurable: true, writable: true, value: mockVV });
+      Object.defineProperty(navigator, 'userAgent', {
+        configurable: true,
+        value: 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36',
+      });
+
+      try {
+        const { container } = render(<AddTransactionModal isOpen={true} onClose={vi.fn()} />);
+
+        const overlayEl = container.querySelector<HTMLElement>('[role="dialog"]');
+        const upperEl = container.querySelector<HTMLElement>('[data-sheet-upper="true"]');
+        const keypadEl = container.querySelector<HTMLElement>('[data-sheet-keypad="true"]');
+        Object.defineProperty(overlayEl!, 'clientHeight', { configurable: true, value: 780 });
+        Object.defineProperty(keypadEl!, 'offsetHeight', { configurable: true, value: 240 });
+
+        const noteInput = screen.getByPlaceholderText('添加备注...');
+        act(() => {
+          noteInput.focus();
+          fireEvent.focusIn(noteInput);
+          mockVV.height = 540;
+          mockVV.dispatch('resize');
+        });
+
+        expect(upperEl?.style.transform).toBe('');
+        expect(upperEl?.style.paddingBottom).toBe('');
+        expect(keypadEl?.className).not.toContain('hidden');
+      } finally {
+        Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: originalInnerHeight });
+        Object.defineProperty(window, 'visualViewport', { configurable: true, writable: true, value: originalVisualViewport });
+        Object.defineProperty(navigator, 'userAgent', { configurable: true, value: originalUserAgent });
+      }
+    });
+
     it('submits the latest amount even when digits and submit fire synchronously in rapid succession', async () => {
       const recordSpy = vi.fn().mockResolvedValue({ id: 'tx_fast' });
       useLedgerStore.setState({ recordTransaction: recordSpy });
