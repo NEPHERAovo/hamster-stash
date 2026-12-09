@@ -54,6 +54,10 @@ describe('Credit Account Features', () => {
     fireEvent.click(screen.getByText('信用账户'));
 
     expect(screen.getByText('账户类型')).toBeInTheDocument();
+    expect(screen.queryByText('每月出账日')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /账单日与自动还款/ }));
+
     expect(screen.getByText('每月出账日')).toBeInTheDocument();
     expect(screen.getByText('每月还款日')).toBeInTheDocument();
     expect(screen.getByText('自动还款')).toBeInTheDocument();

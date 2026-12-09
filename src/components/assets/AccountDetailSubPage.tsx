@@ -234,6 +234,9 @@ export const AccountDetailSubPage: React.FC<AccountDetailSubPageProps> = ({
   const linkedRepaymentAccount = account.repaymentAccountId
     ? acctMap.get(account.repaymentAccountId)
     : undefined;
+  const canEnableAutoRepay = Boolean(
+    account.billingDay && account.repaymentDay && account.repaymentAccountId
+  );
 
   let balanceLabel = '当前余额';
   if (isCredit && isNegative) {
@@ -320,22 +323,9 @@ export const AccountDetailSubPage: React.FC<AccountDetailSubPageProps> = ({
 
       <div className="mb-4 rounded-(--radius-md) border border-(--rule-hairline) bg-(--paper-sheet) p-4 font-mono text-xs">
         <div className="mb-2 text-[10px] font-semibold tracking-wider text-(--ink-tertiary) uppercase">
-          账户属性信息
+          账户设置
         </div>
         <div className="divide-y divide-(--rule-hairline)">
-          <div className="flex justify-between py-2">
-            <span className="text-(--ink-tertiary)">账户分类</span>
-            <span className="font-medium text-(--ink-primary)">
-              {isCredit ? '信用账户' : '储蓄账户'}
-            </span>
-          </div>
-          {account.note && (
-            <div className="flex justify-between py-2">
-              <span className="text-(--ink-tertiary)">账户备注</span>
-              <span className="font-medium text-(--ink-primary)">{account.note}</span>
-            </div>
-          )}
-
           {isCredit && (
             <>
               <div className="flex justify-between py-2">
@@ -359,11 +349,17 @@ export const AccountDetailSubPage: React.FC<AccountDetailSubPageProps> = ({
               <div className="flex items-center justify-between py-2">
                 <span className="text-(--ink-tertiary)">自动还款</span>
                 {onToggleAutoRepay ? (
-                  <PaperSwitch
-                    checked={Boolean(account.autoRepay)}
-                    onChange={handleToggleAutoRepay}
-                    aria-label="自动还款"
-                  />
+                  <div className="flex items-center gap-2">
+                    {!account.autoRepay && !canEnableAutoRepay && (
+                      <span className="text-[10px] text-(--ink-faint)">需先完善账单设置</span>
+                    )}
+                    <PaperSwitch
+                      checked={Boolean(account.autoRepay)}
+                      disabled={!account.autoRepay && !canEnableAutoRepay}
+                      onChange={handleToggleAutoRepay}
+                      aria-label="自动还款"
+                    />
+                  </div>
                 ) : (
                   <span
                     className={cn(
@@ -375,14 +371,6 @@ export const AccountDetailSubPage: React.FC<AccountDetailSubPageProps> = ({
                   </span>
                 )}
               </div>
-              {account.creditLimit !== undefined && (
-                <div className="flex justify-between py-2">
-                  <span className="text-(--ink-tertiary)">信用额度</span>
-                  <span className="font-medium text-(--ink-primary)">
-                    ¥{centsToYuan(account.creditLimit)}
-                  </span>
-                </div>
-              )}
             </>
           )}
 

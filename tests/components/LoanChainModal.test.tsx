@@ -169,17 +169,18 @@ describe('LoanChainModal', () => {
     expect(screen.getByText('客户商务宴请')).toBeInTheDocument();
     expect(screen.getByText('待报销')).toBeInTheDocument();
     expect(screen.getByText('+¥480.00')).toBeInTheDocument();
-    expect(screen.getByText(/📎 凭证已附/)).toBeInTheDocument();
+    expect(screen.getByText('凭证已附')).toBeInTheDocument();
+    expect(screen.queryByText(/📎/)).toBeNull();
 
-    const reimbTab = screen.getByRole('button', { name: '报销' });
+    const reimbTab = screen.getByRole('button', { name: /^报销/ });
     fireEvent.click(reimbTab);
     expect(screen.getByText('客户商务宴请')).toBeInTheDocument();
 
-    const loanTab = screen.getByRole('button', { name: '借贷' });
+    const loanTab = screen.getByRole('button', { name: /^借贷/ });
     fireEvent.click(loanTab);
     expect(screen.getByText('暂无未结借贷记录')).toBeInTheDocument();
 
-    const allTab = screen.getByRole('button', { name: '全部' });
+    const allTab = screen.getByRole('button', { name: /^全部/ });
     fireEvent.click(allTab);
     expect(screen.getByText('客户商务宴请')).toBeInTheDocument();
   });
@@ -230,7 +231,7 @@ describe('LoanChainModal', () => {
     });
 
     rerender(<LoanChainModal isOpen={true} onClose={vi.fn()} />);
-    expect(screen.getByRole('button', { name: '报销' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^报销/ })).toBeInTheDocument();
     usePreferenceStore.setState({ isReimbursementEnabled: true });
   });
 

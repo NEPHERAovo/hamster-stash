@@ -4,6 +4,7 @@ import {
   CreditCardIcon as CreditCard,
   ArrowUpRightIcon as ArrowUpRight,
   ArrowDownLeftIcon as ArrowDownLeft,
+  PaperclipIcon as Paperclip,
 } from '@phosphor-icons/react';
 import type { Transaction } from '../../types/transaction';
 import type { ActiveInstallment } from '../../domain/finance/amortization';
@@ -26,6 +27,7 @@ interface HubItem {
   kind: 'loan' | 'reimb' | 'installment';
   title: string;
   subtitle: string;
+  hasVoucher?: boolean;
   amount: number;
   isExpenseOrDebt: boolean;
   statusLabel: string;
@@ -47,17 +49,26 @@ export const LoanChainModal: React.FC<LoanChainModalProps> = ({
     isReimbursementEnabled || settlementSummary.pendingReimbursements.length > 0;
   const effectiveFilterKind = !showReimbTab && filterKind === 'reimb' ? 'all' : filterKind;
 
+  const loanCount = settlementSummary.pendingLoans.length;
+  const reimbCount = settlementSummary.pendingReimbursements.length;
+  const installmentCount = (settlementSummary.pendingInstallments || []).length;
+  const totalCount = loanCount + reimbCount + installmentCount;
+
   const filterOptions = useMemo(() => {
-    const opts = [
-      { value: 'all', label: '全部' },
-      { value: 'loan', label: '借贷' },
+    const opts: { value: string; label: string; count?: number }[] = [
+      { value: 'all', label: '全部', count: totalCount > 0 ? totalCount : undefined },
+      { value: 'loan', label: '借贷', count: loanCount > 0 ? loanCount : undefined },
     ];
     if (showReimbTab) {
-      opts.push({ value: 'reimb', label: '报销' });
+      opts.push({ value: 'reimb', label: '报销', count: reimbCount > 0 ? reimbCount : undefined });
     }
-    opts.push({ value: 'installment', label: '分期' });
+    opts.push({
+      value: 'installment',
+      label: '分期',
+      count: installmentCount > 0 ? installmentCount : undefined,
+    });
     return opts;
-  }, [showReimbTab]);
+  }, [showReimbTab, totalCount, loanCount, reimbCount, installmentCount]);
 
   const allItems = useMemo(() => {
     const excludedSet = new Set(settlementSummary.excludedTransactionIds || []);
@@ -95,12 +106,12 @@ export const LoanChainModal: React.FC<LoanChainModalProps> = ({
 
     for (const r of settlementSummary.pendingReimbursements) {
       const target = r.reimburseTarget ? ` · 报销给 ${r.reimburseTarget}` : '';
-      const voucherText = r.voucher ? ' · 📎 凭证已附' : '';
       list.push({
         id: r.id,
         kind: 'reimb',
         title: r.note || '公费垫付',
-        subtitle: `${r.date}${target}${voucherText}`,
+        subtitle: `${r.date}${target}`,
+        hasVoucher: Boolean(r.voucher),
         amount: r.amount,
         isExpenseOrDebt: false,
         statusLabel: '待报销',
@@ -212,8 +223,14 @@ export const LoanChainModal: React.FC<LoanChainModalProps> = ({
                         </span>
                       )}
                     </div>
-                    <div className="mt-0.5 truncate font-mono text-[11px] text-(--ink-tertiary)">
-                      {entry.subtitle}
+                    <div className="mt-0.5 flex items-center gap-1.5 font-mono text-[11px] text-(--ink-tertiary)">
+                      <span className="truncate">{entry.subtitle}</span>
+                      {entry.hasVoucher && (
+                        <span className="inline-flex shrink-0 items-center gap-0.5 text-(--ink-secondary)">
+                          <Paperclip className="size-3 shrink-0" />
+                          <span>凭证已附</span>
+                        </span>
+                      )}
                     </div>
                   </div>
                 </div>

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { TrashIcon as Trash2 } from '@phosphor-icons/react';
+import { CaretRightIcon as CaretRight, TrashIcon as Trash2 } from '@phosphor-icons/react';
 import type { Account } from '../../types/account';
 import { isCreditAccount } from '../../types/account';
 import { centsToYuan } from '../../domain/finance/balanceCalculator';
@@ -101,7 +101,7 @@ const SwipeableAccountRow: React.FC<SwipeableAccountRowProps> = ({
         </div>
       </div>
 
-      <div className="pointer-events-none shrink-0 text-right">
+      <div className="pointer-events-none flex shrink-0 items-center gap-1.5 text-right">
         <span
           className={cn(
             'font-mono text-sm font-semibold tabular-nums',
@@ -110,6 +110,7 @@ const SwipeableAccountRow: React.FC<SwipeableAccountRowProps> = ({
         >
           {isNegative ? `-¥ ${centsToYuan(Math.abs(account.balance))}` : `¥ ${centsToYuan(account.balance)}`}
         </span>
+        <CaretRight className="size-3.5 shrink-0 text-(--ink-faint)" />
       </div>
     </SwipeableRow>
   );

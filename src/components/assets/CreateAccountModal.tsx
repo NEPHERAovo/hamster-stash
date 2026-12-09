@@ -71,8 +71,11 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
   const [includeInNetWorth, setIncludeInNetWorth] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [activeDayPicker, setActiveDayPicker] = useState<'billing' | 'repayment' | null>(null);
+  const [isBillingExpanded, setIsBillingExpanded] = useState(false);
 
   const isCredit = type === 'credit';
+  const canEnableAutoRepay = Boolean(billingDay && repaymentDay && repaymentAccountId);
+  const hasBillingConfig = Boolean(billingDay || repaymentDay || repaymentAccountId || autoRepay);
 
   const availableSavingsAccounts = useMemo(() => {
     return accounts.filter((a) => !isCreditAccount(a) && a.id !== editingAccount?.id);
@@ -91,6 +94,7 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
     setRepaymentAccountId(undefined);
     setAutoRepay(false);
     setIncludeInNetWorth(true);
+    setIsBillingExpanded(false);
   };
 
   useEffect(() => {
@@ -110,6 +114,14 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
       setRepaymentDay(editingAccount.repaymentDay);
       setRepaymentAccountId(editingAccount.repaymentAccountId);
       setAutoRepay(Boolean(editingAccount.autoRepay));
+      setIsBillingExpanded(
+        Boolean(
+          editingAccount.billingDay ||
+            editingAccount.repaymentDay ||
+            editingAccount.repaymentAccountId ||
+            editingAccount.autoRepay
+        )
+      );
       setBalanceStr('');
     } else {
       resetForm();
@@ -276,139 +288,7 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
         </div>
 
         {isCredit && (
-          <div className="picker-fade-enter space-y-3 rounded-(--radius-md) border border-(--rule-hairline) bg-(--paper-sunken)/40 p-3">
-            <div className="grid grid-cols-2 gap-2.5">
-              <div className="space-y-1">
-                <label className="font-mono text-xs text-(--ink-tertiary)">每月出账日</label>
-                <PaperButton
-                  variant="sunken"
-                  size="compact"
-                  fullWidth
-                  onClick={() =>
-                    setActiveDayPicker((curr) => (curr === 'billing' ? null : 'billing'))
-                  }
-                  className="justify-between"
-                  leftIcon={<CalendarBlank className="size-3.5 text-(--ink-tertiary)" />}
-                  rightIcon={
-                    <CaretDown
-                      className={cn(
-                        'size-3 text-(--ink-tertiary) transition-transform',
-                        activeDayPicker === 'billing' && 'rotate-180'
-                      )}
-                    />
-                  }
-                >
-                  <span
-                    className={cn(
-                      'truncate',
-                      billingDay ? 'font-mono text-(--ink-primary)' : 'text-(--ink-tertiary)'
-                    )}
-                  >
-                    {billingDay ? `每月 ${billingDay} 日` : '未设置'}
-                  </span>
-                </PaperButton>
-              </div>
-
-              <div className="space-y-1">
-                <label className="font-mono text-xs text-(--ink-tertiary)">每月还款日</label>
-                <PaperButton
-                  variant="sunken"
-                  size="compact"
-                  fullWidth
-                  onClick={() =>
-                    setActiveDayPicker((curr) => (curr === 'repayment' ? null : 'repayment'))
-                  }
-                  className="justify-between"
-                  leftIcon={<CalendarBlank className="size-3.5 text-(--ink-tertiary)" />}
-                  rightIcon={
-                    <CaretDown
-                      className={cn(
-                        'size-3 text-(--ink-tertiary) transition-transform',
-                        activeDayPicker === 'repayment' && 'rotate-180'
-                      )}
-                    />
-                  }
-                >
-                  <span
-                    className={cn(
-                      'truncate',
-                      repaymentDay ? 'font-mono text-(--ink-primary)' : 'text-(--ink-tertiary)'
-                    )}
-                  >
-                    {repaymentDay ? `每月 ${repaymentDay} 日` : '未设置'}
-                  </span>
-                </PaperButton>
-              </div>
-            </div>
-
-            {activeDayPicker !== null && (
-              <PaperDayPicker
-                title={activeDayPicker === 'billing' ? '选择每月出账日' : '选择每月还款日'}
-                selectedDay={activeDayPicker === 'billing' ? billingDay : repaymentDay}
-                onSelectDay={(d) => {
-                  if (activeDayPicker === 'billing') {
-                    setBillingDay(d);
-                  } else {
-                    setRepaymentDay(d);
-                  }
-                  setActiveDayPicker(null);
-                }}
-                onClear={() => {
-                  if (activeDayPicker === 'billing') {
-                    setBillingDay(undefined);
-                  } else {
-                    setRepaymentDay(undefined);
-                  }
-                  setAutoRepay(false);
-                  setActiveDayPicker(null);
-                }}
-              />
-            )}
-
-            <div className="space-y-1.5">
-              <label className="font-mono text-xs text-(--ink-tertiary)">关联还款账户</label>
-              {availableSavingsAccounts.length === 0 ? (
-                <div className="text-xs text-(--ink-tertiary)">暂无可用储蓄账户</div>
-              ) : (
-                <div className="flex flex-wrap gap-1.5">
-                  <PaperChip
-                    selected={!repaymentAccountId}
-                    onClick={() => {
-                      setRepaymentAccountId(undefined);
-                      setAutoRepay(false);
-                    }}
-                  >
-                    未关联
-                  </PaperChip>
-                  {availableSavingsAccounts.map((a) => (
-                    <PaperChip
-                      key={a.id}
-                      selected={repaymentAccountId === a.id}
-                      onClick={() => setRepaymentAccountId(a.id)}
-                      className="max-w-36"
-                    >
-                      {a.name}
-                    </PaperChip>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="flex items-center justify-between py-1">
-              <span className="text-xs font-medium text-(--ink-primary)">自动还款</span>
-              <PaperSwitch
-                checked={autoRepay}
-                onChange={(next) => {
-                  if (next && (!billingDay || !repaymentDay || !repaymentAccountId)) {
-                    toast.error('开启自动还款需先设置出账日、还款日和关联还款账户');
-                    return;
-                  }
-                  setAutoRepay(next);
-                }}
-                aria-label="自动还款"
-              />
-            </div>
-
+          <div className="picker-fade-enter space-y-3">
             <div className="space-y-1">
               <label className="font-mono text-xs text-(--ink-tertiary)">信用额度</label>
               <AmountInput
@@ -419,6 +299,171 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
                 variant="sunken"
                 aria-label="信用额度"
               />
+            </div>
+
+            <div className="rounded-(--radius-md) border border-(--rule-hairline) bg-(--paper-sunken)/40">
+              <PaperButton
+                type="button"
+                variant="ghost"
+                size="sm"
+                fullWidth
+                onClick={() => setIsBillingExpanded((prev) => !prev)}
+                aria-expanded={isBillingExpanded}
+                className="h-auto justify-between rounded-(--radius-md) border-0 px-3 py-2.5 text-left font-normal hover:bg-(--paper-hover)/50"
+              >
+                <span className="text-xs font-medium text-(--ink-primary)">账单日与自动还款</span>
+                <span className="flex items-center gap-1.5 font-mono text-[11px] text-(--ink-tertiary)">
+                  <span>{hasBillingConfig ? '已配置' : '可选'}</span>
+                  <CaretDown
+                    className={cn(
+                      'size-3.5 transition-transform duration-200',
+                      isBillingExpanded && 'rotate-180'
+                    )}
+                  />
+                </span>
+              </PaperButton>
+
+              {isBillingExpanded && (
+                <div className="picker-fade-enter space-y-3 border-t border-dashed border-(--rule-hairline) p-3">
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div className="space-y-1">
+                      <label className="font-mono text-xs text-(--ink-tertiary)">每月出账日</label>
+                      <PaperButton
+                        variant="sunken"
+                        size="compact"
+                        fullWidth
+                        onClick={() =>
+                          setActiveDayPicker((curr) => (curr === 'billing' ? null : 'billing'))
+                        }
+                        className="justify-between"
+                        leftIcon={<CalendarBlank className="size-3.5 text-(--ink-tertiary)" />}
+                        rightIcon={
+                          <CaretDown
+                            className={cn(
+                              'size-3 text-(--ink-tertiary) transition-transform',
+                              activeDayPicker === 'billing' && 'rotate-180'
+                            )}
+                          />
+                        }
+                      >
+                        <span
+                          className={cn(
+                            'truncate',
+                            billingDay ? 'font-mono text-(--ink-primary)' : 'text-(--ink-tertiary)'
+                          )}
+                        >
+                          {billingDay ? `每月 ${billingDay} 日` : '未设置'}
+                        </span>
+                      </PaperButton>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="font-mono text-xs text-(--ink-tertiary)">每月还款日</label>
+                      <PaperButton
+                        variant="sunken"
+                        size="compact"
+                        fullWidth
+                        onClick={() =>
+                          setActiveDayPicker((curr) => (curr === 'repayment' ? null : 'repayment'))
+                        }
+                        className="justify-between"
+                        leftIcon={<CalendarBlank className="size-3.5 text-(--ink-tertiary)" />}
+                        rightIcon={
+                          <CaretDown
+                            className={cn(
+                              'size-3 text-(--ink-tertiary) transition-transform',
+                              activeDayPicker === 'repayment' && 'rotate-180'
+                            )}
+                          />
+                        }
+                      >
+                        <span
+                          className={cn(
+                            'truncate',
+                            repaymentDay ? 'font-mono text-(--ink-primary)' : 'text-(--ink-tertiary)'
+                          )}
+                        >
+                          {repaymentDay ? `每月 ${repaymentDay} 日` : '未设置'}
+                        </span>
+                      </PaperButton>
+                    </div>
+                  </div>
+
+                  {activeDayPicker !== null && (
+                    <PaperDayPicker
+                      title={activeDayPicker === 'billing' ? '选择每月出账日' : '选择每月还款日'}
+                      selectedDay={activeDayPicker === 'billing' ? billingDay : repaymentDay}
+                      onSelectDay={(d) => {
+                        if (activeDayPicker === 'billing') {
+                          setBillingDay(d);
+                        } else {
+                          setRepaymentDay(d);
+                        }
+                        setActiveDayPicker(null);
+                      }}
+                      onClear={() => {
+                        if (activeDayPicker === 'billing') {
+                          setBillingDay(undefined);
+                        } else {
+                          setRepaymentDay(undefined);
+                        }
+                        setAutoRepay(false);
+                        setActiveDayPicker(null);
+                      }}
+                    />
+                  )}
+
+                  <div className="space-y-1.5">
+                    <label className="font-mono text-xs text-(--ink-tertiary)">关联还款账户</label>
+                    {availableSavingsAccounts.length === 0 ? (
+                      <div className="text-xs text-(--ink-tertiary)">暂无可用储蓄账户</div>
+                    ) : (
+                      <div className="flex flex-wrap gap-1.5">
+                        <PaperChip
+                          selected={!repaymentAccountId}
+                          onClick={() => {
+                            setRepaymentAccountId(undefined);
+                            setAutoRepay(false);
+                          }}
+                        >
+                          未关联
+                        </PaperChip>
+                        {availableSavingsAccounts.map((a) => (
+                          <PaperChip
+                            key={a.id}
+                            selected={repaymentAccountId === a.id}
+                            onClick={() => setRepaymentAccountId(a.id)}
+                            className="max-w-36"
+                          >
+                            {a.name}
+                          </PaperChip>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex items-center justify-between py-1">
+                    <span className="text-xs font-medium text-(--ink-primary)">自动还款</span>
+                    <div className="flex items-center gap-2">
+                      {!autoRepay && !canEnableAutoRepay && (
+                        <span className="font-mono text-[10px] text-(--ink-faint)">待完善</span>
+                      )}
+                      <PaperSwitch
+                        checked={autoRepay}
+                        disabled={!autoRepay && !canEnableAutoRepay}
+                        onChange={(next) => {
+                          if (next && !canEnableAutoRepay) {
+                            toast.error('开启自动还款需先设置出账日、还款日和关联还款账户');
+                            return;
+                          }
+                          setAutoRepay(next);
+                        }}
+                        aria-label="自动还款"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}
