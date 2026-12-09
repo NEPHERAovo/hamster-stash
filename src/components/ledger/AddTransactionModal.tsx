@@ -730,11 +730,19 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
               placeholder="添加备注..."
               variant="ghost"
               size="sm"
-              className="rounded-none border-0 border-b border-dashed border-(--rule-hairline) px-0 py-1 transition-colors focus-within:border-(--ink-tertiary)"
+              className="rounded-none border-0 border-b border-dashed border-(--rule-hairline) px-0 py-1 transition-colors focus-within:border-(--ink-tertiary) focus-within:bg-transparent"
               inputClassName="text-xs text-(--ink-primary) placeholder:text-(--ink-faint)"
             />
           </div>
         </div>
+
+        {isKeyboardOpen && (
+          <div
+            aria-hidden="true"
+            data-sheet-keyboard-apron="true"
+            className="pointer-events-none absolute inset-x-0 top-full h-16 bg-(--paper-sheet)"
+          />
+        )}
 
         <div
           data-sheet-keypad="true"
