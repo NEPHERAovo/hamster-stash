@@ -153,18 +153,34 @@ export const ItemListSubPage: React.FC = () => {
         </PaperSummaryCard>
 
         <div className="tab-stagger-2 w-full space-y-3">
-          <div className="no-scrollbar flex items-center justify-between gap-1.5 overflow-x-auto border-b border-(--rule-hairline) pb-2.5">
-            <SegToggle
-              options={[
-                { value: 'all', label: '全部' },
-                { value: 'physical', label: '物品' },
-                { value: 'subscription', label: '订阅' },
-              ]}
-              value={kindFilter}
-              onChange={(val) => setKindFilter(val as KindTab)}
-              size="xs"
-              fullWidth={false}
-            />
+          <div className="space-y-2 border-b border-(--rule-hairline) pb-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <SegToggle
+                options={[
+                  { value: 'all', label: '全部' },
+                  { value: 'physical', label: '物品' },
+                  { value: 'subscription', label: '订阅' },
+                ]}
+                value={kindFilter}
+                onChange={(val) => setKindFilter(val as KindTab)}
+                size="xs"
+                fullWidth={false}
+              />
+
+              <PaperSelect
+                aria-label="排序方式"
+                size="xs"
+                variant="sunken"
+                popupAlign="right"
+                popupMinWidth={168}
+                containerClassName="w-auto shrink-0"
+                options={SORT_OPTIONS}
+                value={sortOption}
+                onChange={(_, val) => {
+                  if (val) setSortOption(val as ItemSortOption);
+                }}
+              />
+            </div>
 
             <SegToggle
               options={[
@@ -175,21 +191,7 @@ export const ItemListSubPage: React.FC = () => {
               value={activeTab}
               onChange={(val) => setActiveTab(val as FilterTab)}
               size="xs"
-              fullWidth={false}
-            />
-
-            <PaperSelect
-              aria-label="排序方式"
-              size="xs"
-              variant="sunken"
-              popupAlign="right"
-              popupMinWidth={168}
-              containerClassName="w-auto shrink-0"
-              options={SORT_OPTIONS}
-              value={sortOption}
-              onChange={(_, val) => {
-                if (val) setSortOption(val as ItemSortOption);
-              }}
+              fullWidth
             />
           </div>
 
