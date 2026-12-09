@@ -821,12 +821,6 @@ describe('AddTransactionModal - Amortization (分期支出)', () => {
         act(() => {
           noteInput.focus();
           fireEvent.focusIn(noteInput);
-        });
-
-        expect(keypadEl?.className).toContain('hidden');
-        expect(upperEl?.style.paddingBottom).toBe('80px');
-
-        act(() => {
           mockVV.height = 504;
           mockVV.offsetTop = 340;
           mockVV.dispatch('resize');

@@ -52,7 +52,6 @@ export function useVirtualKeyboardOffset({
 }: UseVirtualKeyboardOffsetOptions): VirtualKeyboardLayout {
   const [layout, setLayout] = useState<VirtualKeyboardLayout>(RESTING_LAYOUT);
   const isTextFocusedRef = useRef(false);
-  const sawKeyboardShrinkRef = useRef(false);
   const isComposingRef = useRef(false);
   const baselineOverlayHeightRef = useRef(0);
   const baselineViewportHeightRef = useRef(0);
@@ -60,7 +59,6 @@ export function useVirtualKeyboardOffset({
   useEffect(() => {
     if (!enabled || typeof window === 'undefined') {
       isTextFocusedRef.current = false;
-      sawKeyboardShrinkRef.current = false;
       isComposingRef.current = false;
       setLayout(RESTING_LAYOUT);
       return;
@@ -97,32 +95,6 @@ export function useVirtualKeyboardOffset({
       });
     };
 
-    const resyncIosCaret = () => {
-      if (!isIos || !isTextFocusedRef.current || isComposingRef.current) return;
-      const scrollingEl = document.scrollingElement;
-      if (scrollingEl && scrollingEl.scrollTop !== 0) {
-        scrollingEl.scrollTop = 0;
-      }
-      const active = document.activeElement;
-      if (
-        !active ||
-        !sheetEl.contains(active) ||
-        !(active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement)
-      ) {
-        return;
-      }
-      const prevScrollLeft = active.scrollLeft;
-      active.scrollLeft = prevScrollLeft;
-      const end = active.selectionEnd;
-      if (end !== null && active.selectionStart === end && typeof active.setSelectionRange === 'function') {
-        try {
-          active.setSelectionRange(end, end);
-        } catch {
-          void 0;
-        }
-      }
-    };
-
     const syncLayout = () => {
       const overlayH = readOverlayHeight();
       const innerH = window.innerHeight;
@@ -130,7 +102,6 @@ export function useVirtualKeyboardOffset({
       const vvHeight = vv ? vv.height : innerH;
 
       if (!isTextFocusedRef.current) {
-        sawKeyboardShrinkRef.current = false;
         baselineOverlayHeightRef.current = overlayH;
         baselineViewportHeightRef.current = Math.max(overlayH, innerH, vvHeight);
         commitLayout(RESTING_LAYOUT);
@@ -147,31 +118,16 @@ export function useVirtualKeyboardOffset({
 
       const overlayShrink = Math.max(0, baselineOverlayHeightRef.current - overlayH);
       const totalKeyboardHeight = Math.max(0, baselineViewportHeightRef.current - vvHeight);
-      const isKeyboardPhysicallyOpen =
-        overlayShrink > KEYBOARD_HEIGHT_THRESHOLD_PX ||
-        totalKeyboardHeight > KEYBOARD_HEIGHT_THRESHOLD_PX;
 
-      if (isKeyboardPhysicallyOpen) {
-        sawKeyboardShrinkRef.current = true;
+      if (
+        overlayShrink > KEYBOARD_HEIGHT_THRESHOLD_PX ||
+        totalKeyboardHeight > KEYBOARD_HEIGHT_THRESHOLD_PX
+      ) {
         // Collapsing the keypad lets both iOS and Android anchor the upper sheet flush above the OS keyboard;
         // only iOS needs fixed clearance for its floating form accessory capsule.
         commitLayout({
           isKeyboardOpen: true,
           upperBottomPadding: isIos ? IOS_ACCESSORY_CLEARANCE_PX : 0,
-          collapseKeypad: true,
-        });
-        if (isIos) {
-          requestAnimationFrame(resyncIosCaret);
-        }
-        return;
-      }
-
-      if (isIos && !sawKeyboardShrinkRef.current) {
-        // Pre-collapse the keypad synchronously on iOS focusin before the keyboard slides up
-        // so the input does not shift underneath WebKit's already-painted native caret.
-        commitLayout({
-          isKeyboardOpen: true,
-          upperBottomPadding: IOS_ACCESSORY_CLEARANCE_PX,
           collapseKeypad: true,
         });
         return;
@@ -207,7 +163,6 @@ export function useVirtualKeyboardOffset({
         blurFrameId = null;
       }
       if (!isTextFocusedRef.current) {
-        sawKeyboardShrinkRef.current = false;
         const overlayH = readOverlayHeight();
         baselineOverlayHeightRef.current = Math.max(baselineOverlayHeightRef.current, overlayH);
         baselineViewportHeightRef.current = Math.max(
@@ -236,17 +191,10 @@ export function useVirtualKeyboardOffset({
         );
         if (!stillInside) {
           isTextFocusedRef.current = false;
-          sawKeyboardShrinkRef.current = false;
           isComposingRef.current = false;
           syncLayout();
         }
       });
-    };
-
-    const handleViewportScroll = () => {
-      if (isIos && isTextFocusedRef.current) {
-        requestAnimationFrame(resyncIosCaret);
-      }
     };
 
     sheetEl.addEventListener('focusin', handleFocusIn);
@@ -255,7 +203,6 @@ export function useVirtualKeyboardOffset({
     sheetEl.addEventListener('compositionend', handleCompositionEnd);
     window.addEventListener('resize', syncLayout);
     window.visualViewport?.addEventListener('resize', syncLayout);
-    window.visualViewport?.addEventListener('scroll', handleViewportScroll);
 
     return () => {
       clearFocusSyncTimers();
@@ -268,9 +215,44 @@ export function useVirtualKeyboardOffset({
       sheetEl.removeEventListener('compositionend', handleCompositionEnd);
       window.removeEventListener('resize', syncLayout);
       window.visualViewport?.removeEventListener('resize', syncLayout);
-      window.visualViewport?.removeEventListener('scroll', handleViewportScroll);
     };
   }, [enabled, overlayRef, sheetRef]);
+
+  useEffect(() => {
+    if (!enabled || !layout.isKeyboardOpen || typeof window === 'undefined') return;
+    if (!shouldUseIosSwitchOverlay()) return;
+    const sheetEl = sheetRef.current;
+    if (!sheetEl) return;
+
+    const refreshCaret = () => {
+      if (isComposingRef.current) return;
+      const active = document.activeElement;
+      if (
+        !active ||
+        !sheetEl.contains(active) ||
+        !(active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement)
+      ) {
+        return;
+      }
+      const prevScrollLeft = active.scrollLeft;
+      active.scrollLeft = prevScrollLeft;
+      const end = active.selectionEnd;
+      if (end !== null && active.selectionStart === end && typeof active.setSelectionRange === 'function') {
+        try {
+          active.setSelectionRange(end, end);
+        } catch {
+          void 0;
+        }
+      }
+    };
+
+    const rafId = requestAnimationFrame(refreshCaret);
+    const timerId = window.setTimeout(refreshCaret, 120);
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.clearTimeout(timerId);
+    };
+  }, [enabled, layout.isKeyboardOpen, sheetRef]);
 
   return layout;
 }
