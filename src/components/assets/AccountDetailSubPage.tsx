@@ -280,7 +280,7 @@ export const AccountDetailSubPage: React.FC<AccountDetailSubPageProps> = ({
   const renderSettingInfoRow = (label: string, valueText: string, isUnset = false) => {
     if (!onEditAccount) {
       return (
-        <div className="flex justify-between py-2">
+        <div className="flex h-11 items-center justify-between">
           <span className="text-(--ink-tertiary)">{label}</span>
           <span className={cn('font-medium', isUnset ? 'text-(--ink-tertiary)' : 'text-(--ink-primary)')}>
             {valueText}
@@ -289,22 +289,24 @@ export const AccountDetailSubPage: React.FC<AccountDetailSubPageProps> = ({
       );
     }
     return (
-      <PaperButton
-        type="button"
-        variant="ghost"
-        size="flush"
-        fullWidth
-        onClick={onEditAccount}
-        className="-mx-1 h-auto w-[calc(100%+0.5rem)] justify-between rounded-(--radius-xs) px-1 py-2 font-mono text-xs font-normal hover:bg-(--paper-hover)/60"
-      >
-        <span className="text-(--ink-tertiary)">{label}</span>
-        <span className="flex items-center gap-1">
-          <span className={cn('font-medium', isUnset ? 'text-(--ink-tertiary)' : 'text-(--ink-primary)')}>
-            {valueText}
+      <div className="flex h-11 items-center">
+        <PaperButton
+          type="button"
+          variant="ghost"
+          size="flush"
+          fullWidth
+          onClick={onEditAccount}
+          className="-mx-1.5 h-9 w-[calc(100%+0.75rem)] justify-between rounded-(--radius-xs) px-1.5 font-mono text-xs font-normal hover:bg-(--paper-hover)/60"
+        >
+          <span className="text-(--ink-tertiary)">{label}</span>
+          <span className="flex items-center gap-1">
+            <span className={cn('font-medium', isUnset ? 'text-(--ink-tertiary)' : 'text-(--ink-primary)')}>
+              {valueText}
+            </span>
+            <CaretRight className="size-3 shrink-0 text-(--ink-faint)" />
           </span>
-          <CaretRight className="size-3 shrink-0 text-(--ink-faint)" />
-        </span>
-      </PaperButton>
+        </PaperButton>
+      </div>
     );
   };
 
@@ -453,7 +455,7 @@ export const AccountDetailSubPage: React.FC<AccountDetailSubPageProps> = ({
                 linkedRepaymentAccount ? linkedRepaymentAccount.name : '未关联',
                 !linkedRepaymentAccount
               )}
-              <div className="flex items-center justify-between py-2">
+              <div className="flex h-11 items-center justify-between">
                 <span className="text-(--ink-tertiary)">自动还款</span>
                 {onToggleAutoRepay ? (
                   <div className="flex items-center gap-2">
@@ -492,7 +494,7 @@ export const AccountDetailSubPage: React.FC<AccountDetailSubPageProps> = ({
             </>
           )}
 
-          <div className="flex items-center justify-between py-2">
+          <div className="flex h-11 items-center justify-between">
             <span className="text-(--ink-tertiary)">计入净资产与统计</span>
             {onToggleIncludeInNetWorth ? (
               <PaperSwitch
