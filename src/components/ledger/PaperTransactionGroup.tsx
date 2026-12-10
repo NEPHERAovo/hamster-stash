@@ -91,7 +91,7 @@ export const PaperTransactionGroup: React.FC<SkinTransactionGroupProps> = ({
                   {dayWeek}
                 </span>
                 <span className="text-[10px] text-(--ink-faint)">
-                  · {txList.length}笔
+                  {txList.length}笔
                 </span>
               </div>
               {hasPostedFlow && (

@@ -9,7 +9,6 @@ import { SegToggle } from '../ui/SegToggle';
 import { PaperButton } from '../ui/PaperButton';
 import { PaperInput } from '../ui/PaperInput';
 import { PaperEmptyState } from '../ui/PaperEmptyState';
-import { centsToYuan } from '../../domain/finance/balanceCalculator';
 import { fuzzyMatchTransaction } from '../../utils/fuzzySearch';
 import { useLedgerStore } from '../../stores/useLedgerStore';
 import { useThemeStore } from '../../stores/useThemeStore';
@@ -23,7 +22,6 @@ export interface TransactionGroupProps {
   accounts: Account[];
   onSelectTransaction?: (tx: Transaction) => void;
   onSearchStateChange?: (searching: boolean) => void;
-  onFilteredCountChange?: (count: number) => void;
   pageSize?: number;
   freshTxId?: string | null;
   onClearFreshTx?: () => void;
@@ -41,7 +39,6 @@ export const TransactionGroup: React.FC<TransactionGroupProps> = ({
   accounts,
   onSelectTransaction,
   onSearchStateChange,
-  onFilteredCountChange,
   pageSize = 15,
   freshTxId: externalFreshTxId,
   onClearFreshTx,
@@ -146,24 +143,6 @@ export const TransactionGroup: React.FC<TransactionGroupProps> = ({
 
     return list;
   }, [transactions, searchTransactions, effectiveFilter, searchQuery, catMap, acctMap, majorThresholdYuan]);
-
-  useEffect(() => {
-    onFilteredCountChange?.(filteredTransactions.length);
-  }, [filteredTransactions.length, onFilteredCountChange]);
-
-  const filteredSummary = useMemo(() => {
-    let expenseCents = 0;
-    let incomeCents = 0;
-    for (const t of filteredTransactions) {
-      if (t.type === 'expense') {
-        const offset = offsetMap.get(t.id) || 0;
-        expenseCents += Math.max(0, t.amount - offset);
-      } else if (t.type === 'income' && !t.offsetTransactionId) {
-        incomeCents += t.amount;
-      }
-    }
-    return { expenseCents, incomeCents };
-  }, [filteredTransactions, offsetMap]);
 
   const groups = useMemo(() => {
     const acc: Record<string, Transaction[]> = {};
@@ -274,63 +253,13 @@ export const TransactionGroup: React.FC<TransactionGroupProps> = ({
       emptyTitle = `暂无 ≥ ¥${majorThresholdYuan} 的大额流水`;
     }
 
-    const canResetFilter = isSearching || effectiveFilter !== 'all';
-
     return (
       <PaperEmptyState
         title={emptyTitle}
         variant="dashed"
         animate={shouldAnimateEmpty}
         className={contained ? 'mx-0' : 'mx-4'}
-      >
-        {canResetFilter && (
-          <div className="mt-3">
-            <PaperButton
-              size="xs"
-              variant="secondary"
-              onClick={() => {
-                setSearchQuery('');
-                setFilter('all');
-                setIsSearchFocused(false);
-              }}
-            >
-              清空筛选
-            </PaperButton>
-          </div>
-        )}
-      </PaperEmptyState>
-    );
-  };
-
-  const renderFilterSummaryBar = () => {
-    if (!isSearching && effectiveFilter === 'all') return null;
-
-    const parts: string[] = [];
-    if (isSearching && searchTransactions) {
-      parts.push(`全账本 ${filteredTransactions.length} 笔`);
-    } else if (effectiveFilter === 'major') {
-      parts.push(`大额 ≥¥${majorThresholdYuan} · ${filteredTransactions.length} 笔`);
-    } else if (effectiveFilter === 'reimbursable') {
-      parts.push(`待报销 ${filteredTransactions.length} 笔`);
-    } else {
-      parts.push(`匹配 ${filteredTransactions.length} 笔`);
-    }
-    if (filteredSummary.expenseCents > 0) {
-      parts.push(`支 ¥${centsToYuan(filteredSummary.expenseCents)}`);
-    }
-    if (filteredSummary.incomeCents > 0) {
-      parts.push(`收 ¥${centsToYuan(filteredSummary.incomeCents)}`);
-    }
-
-    return (
-      <div
-        className={cn(
-          contained ? 'mx-0' : 'mx-4',
-          'mb-2 flex items-center justify-between gap-2 font-mono text-[10px] tracking-wide text-(--ink-tertiary) tabular-nums'
-        )}
-      >
-        <span className="truncate">{parts.join(' · ')}</span>
-      </div>
+      />
     );
   };
 
@@ -427,7 +356,6 @@ export const TransactionGroup: React.FC<TransactionGroupProps> = ({
 
         return (
           <section key={surfaceKey} className={cn(surfaceAnimClass, 'relative mt-2 pb-4')} id="ledgerSurface">
-            {renderFilterSummaryBar()}
             {uiStyle === 'modern' ? (
               <ModernTransactionGroup
                 visibleDates={visibleDates}

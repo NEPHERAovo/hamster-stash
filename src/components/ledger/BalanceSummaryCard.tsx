@@ -1,4 +1,5 @@
 import React from 'react';
+import { CaretRightIcon as CaretRight } from '@phosphor-icons/react';
 import { centsToYuan } from '../../domain/finance/balanceCalculator';
 import type { MonthSummary } from '../../domain/finance/balanceCalculator';
 import type { FutureCashflowOverview } from '../../domain/finance/plannedTransaction';
@@ -136,28 +137,31 @@ export const BalanceSummaryCard: React.FC<BalanceSummaryCardProps> = ({
       )}
 
       {showNextMonthPlanned && cashflowOverview && (
-        onJumpToMonth ? (
-          <PaperButton
-            type="button"
-            variant="ghost"
-            size="flush"
-            fullWidth
-            onClick={() => onJumpToMonth(cashflowOverview.nextMonthKey)}
-            className="-mx-1 mt-2 min-h-8 w-[calc(100%+0.5rem)] justify-between gap-2 rounded-(--radius-xs) border-t border-dashed border-(--rule-hairline)/70 px-1 pt-2 pb-0.5 font-mono text-[11px] font-normal tabular-nums hover:bg-(--paper-hover)/60"
-          >
-            <span className="text-(--ink-tertiary)">下月待入账</span>
-            <span className="font-semibold text-(--ink-secondary)">
-              ¥{centsToYuan(cashflowOverview.nextMonthPlannedExpense)} ›
-            </span>
-          </PaperButton>
-        ) : (
-          <div className="mt-2 flex items-center justify-between gap-2 border-t border-dashed border-(--rule-hairline)/70 pt-2 font-mono text-[11px] tabular-nums">
-            <span className="text-(--ink-tertiary)">下月待入账</span>
-            <span className="font-semibold text-(--ink-secondary)">
-              ¥{centsToYuan(cashflowOverview.nextMonthPlannedExpense)}
-            </span>
-          </div>
-        )
+        <div className="mt-2 border-t border-dashed border-(--rule-hairline)/70 pt-2 font-mono text-[11px] tabular-nums">
+          {onJumpToMonth ? (
+            <PaperButton
+              type="button"
+              variant="ghost"
+              size="flush"
+              fullWidth
+              onClick={() => onJumpToMonth(cashflowOverview.nextMonthKey)}
+              className="-mx-1.5 -my-1 w-[calc(100%+0.75rem)] justify-between gap-2 rounded-(--radius-xs) px-1.5 py-1 font-mono text-[11px] font-normal tabular-nums hover:bg-(--paper-hover)/60"
+            >
+              <span className="text-(--ink-tertiary)">下月待入账</span>
+              <span className="inline-flex items-center gap-0.5 font-semibold text-(--ink-secondary)">
+                <span>¥{centsToYuan(cashflowOverview.nextMonthPlannedExpense)}</span>
+                <CaretRight className="size-3 shrink-0 text-(--ink-faint)" />
+              </span>
+            </PaperButton>
+          ) : (
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-(--ink-tertiary)">下月待入账</span>
+              <span className="font-semibold text-(--ink-secondary)">
+                ¥{centsToYuan(cashflowOverview.nextMonthPlannedExpense)}
+              </span>
+            </div>
+          )}
+        </div>
       )}
     </PaperSummaryCard>
   );

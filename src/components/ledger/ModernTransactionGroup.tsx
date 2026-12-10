@@ -65,7 +65,7 @@ export const ModernTransactionGroup: React.FC<SkinTransactionGroupProps> = ({
                   {dayWeek}
                 </span>
                 <span className="text-[11px] text-(--ink-tertiary)">
-                  · {txList.length}笔
+                  {txList.length}笔
                 </span>
               </div>
               {hasPostedFlow && (

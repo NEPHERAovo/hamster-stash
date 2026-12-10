@@ -639,12 +639,12 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
             <div className="flex min-w-0 items-center gap-1.5">
               {!editingTransaction && continuousSavedCount > 0 && (
                 <span className="shrink-0 rounded-(--badge-radius) bg-(--color-income-bg) px-1.5 py-0.5 font-mono text-[10px] font-semibold text-(--color-income) tabular-nums">
-                  ✓ 已记 {continuousSavedCount} 笔
+                  已记 {continuousSavedCount} 笔
                 </span>
               )}
               {editingAmortizeMonths && (
                 <span className="shrink-0 rounded-(--badge-radius) bg-(--paper-sunken) px-1.5 py-0.5 font-mono text-[10px] font-medium text-(--ink-secondary) tabular-nums">
-                  分期原账 · {editingAmortizeMonths}期
+                  分期 {editingAmortizeMonths} 期
                 </span>
               )}
               {editingTransaction && (
