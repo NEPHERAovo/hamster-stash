@@ -20,6 +20,7 @@ export const LiquidGlassSwitch: React.FC<PaperSwitchProps> = ({
   checked,
   onChange,
   disabled = false,
+  animate = true,
   title,
   id,
   className,
@@ -205,13 +206,28 @@ export const LiquidGlassSwitch: React.FC<PaperSwitchProps> = ({
   useEffect(() => {
     if (isDraggingRef.current) return;
     const nextTarget = checked ? 1 : 0;
+    if (!animate) {
+      stopLoop();
+      const s = springRef.current;
+      s.progress = nextTarget;
+      s.targetProgress = nextTarget;
+      s.progressV = 0;
+      s.trigger = 0;
+      s.triggerV = 0;
+      s.deform = 0;
+      s.deformV = 0;
+      s.flowSkew = 0;
+      s.flowSkewV = 0;
+      renderFrame();
+      return;
+    }
     if (springRef.current.targetProgress !== nextTarget) {
       springRef.current.targetProgress = nextTarget;
       runLoop();
     } else {
       renderFrame();
     }
-  }, [checked, renderFrame, runLoop]);
+  }, [animate, checked, renderFrame, runLoop, stopLoop]);
 
   useEffect(() => {
     const root = rootRef.current;
@@ -370,7 +386,8 @@ export const LiquidGlassSwitch: React.FC<PaperSwitchProps> = ({
         {!glActive && (
           <span
             className={cn(
-              'liquid-switch-thumb pointer-events-none absolute top-1/2 block size-3.5 -translate-y-1/2 rounded-full bg-(--paper-sheet) shadow-2xs transition-all duration-200',
+              'liquid-switch-thumb pointer-events-none absolute top-1/2 block size-3.5 -translate-y-1/2 rounded-full bg-(--paper-sheet) shadow-2xs',
+              animate && 'transition-all duration-200',
               checked ? 'left-[18px]' : 'left-0.5'
             )}
           />

@@ -9,6 +9,7 @@ export interface PaperSwitchProps {
   checked: boolean;
   onChange: (checked: boolean) => void;
   disabled?: boolean;
+  animate?: boolean;
   title?: string;
   id?: string;
   className?: string;
@@ -27,6 +28,7 @@ export const PaperSwitch: React.FC<PaperSwitchProps> = (props) => {
     checked,
     onChange,
     disabled = false,
+    animate = true,
     title,
     id,
     className,
@@ -52,7 +54,8 @@ export const PaperSwitch: React.FC<PaperSwitchProps> = (props) => {
       disabled={disabled}
       onClick={handleToggle}
       className={cn(
-        'relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors select-none',
+        'relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border select-none',
+        animate && 'transition-colors',
         checked
           ? 'border-(--color-income) bg-(--color-income)'
           : 'border-(--rule-hairline) bg-(--paper-sunken)',
@@ -62,7 +65,8 @@ export const PaperSwitch: React.FC<PaperSwitchProps> = (props) => {
     >
       <span
         className={cn(
-          'pointer-events-none absolute top-1/2 block size-3.5 -translate-y-1/2 rounded-full bg-(--paper-sheet) shadow-2xs transition-all duration-200',
+          'pointer-events-none absolute top-1/2 block size-3.5 -translate-y-1/2 rounded-full bg-(--paper-sheet) shadow-2xs',
+          animate && 'transition-all duration-200',
           checked ? 'left-[18px]' : 'left-0.5'
         )}
       />

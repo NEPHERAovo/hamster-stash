@@ -144,6 +144,8 @@ export const WebDavSyncSection: React.FC = () => {
   const [rollbackSnapshots, setRollbackSnapshots] = useState<SyncRollbackSnapshotSummary[]>([]);
   const [isRollbackOpen, setIsRollbackOpen] = useState(false);
   const [restoringSnapshotId, setRestoringSnapshotId] = useState<string | null>(null);
+  const [isConfigLoaded, setIsConfigLoaded] = useState(false);
+  const [canAnimateSwitches, setCanAnimateSwitches] = useState(false);
 
   useEffect(() => {
     let mounted = true;
@@ -205,6 +207,7 @@ export const WebDavSyncSection: React.FC = () => {
           if (pending?.plan) {
             setReviewPlan(pending.plan);
           }
+          setIsConfigLoaded(true);
         }
       );
     return () => {
@@ -217,6 +220,14 @@ export const WebDavSyncSection: React.FC = () => {
       }
     };
   }, []);
+
+  useEffect(() => {
+    if (!isConfigLoaded) return;
+    const frameId = requestAnimationFrame(() => {
+      setCanAnimateSwitches(true);
+    });
+    return () => cancelAnimationFrame(frameId);
+  }, [isConfigLoaded]);
 
   const formatSyncTime = (iso?: string | null) => {
     if (!iso) return '从未同步';
@@ -864,6 +875,7 @@ export const WebDavSyncSection: React.FC = () => {
           <span className="text-[13px] font-medium text-(--ink-primary)">每日自动同步</span>
           <PaperSwitch
             checked={autoSyncDaily}
+            animate={canAnimateSwitches}
             onChange={handleToggleAutoSync}
             aria-label="每日自动同步"
           />
@@ -873,6 +885,7 @@ export const WebDavSyncSection: React.FC = () => {
           <span className="text-[13px] font-medium text-(--ink-primary)">备份凭证附件</span>
           <PaperSwitch
             checked={syncAttachments}
+            animate={canAnimateSwitches}
             onChange={handleToggleSyncAttachments}
             aria-label="备份凭证附件"
           />
@@ -883,6 +896,7 @@ export const WebDavSyncSection: React.FC = () => {
             <span className="text-[13px] font-medium text-(--ink-primary)">端到端加密</span>
             <PaperSwitch
               checked={encryptionEnabled}
+              animate={canAnimateSwitches}
               onChange={handleToggleEncryption}
               aria-label="端到端加密"
             />
