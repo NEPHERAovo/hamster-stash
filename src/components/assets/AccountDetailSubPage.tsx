@@ -1,10 +1,16 @@
 import React, { useMemo, useState, useEffect, useRef } from 'react';
-import { ScalesIcon as Scale, TrashIcon as Trash2, ArrowsLeftRightIcon as ArrowLeftRight } from '@phosphor-icons/react';
+import {
+  ScalesIcon as Scale,
+  TrashIcon as Trash2,
+  ArrowsLeftRightIcon as ArrowLeftRight,
+  CaretRightIcon as CaretRight,
+} from '@phosphor-icons/react';
 import type { Account } from '../../types/account';
 import { isCreditAccount } from '../../types/account';
 import type { Transaction } from '../../types/transaction';
 import type { Category } from '../../types/category';
 import { centsToYuan } from '../../domain/finance/balanceCalculator';
+import { isPlannedTransaction } from '../../domain/finance/plannedTransaction';
 import { TransactionItem } from '../ledger/TransactionItem';
 import { IconBadge } from '../ui/IconBadge';
 import { toast } from '../../stores/useToastStore';
@@ -15,12 +21,14 @@ import { computeAccountMonthlyBalanceTrends } from '../../domain/finance/periodS
 import { MonthlyTrendBar } from '../stats/MonthlyTrendBar';
 import { PaperSwitch } from '../ui/PaperSwitch';
 import { PaperButton } from '../ui/PaperButton';
+import { SegToggle } from '../ui/SegToggle';
 
 export interface AccountDetailSubPageProps {
   account: Account;
   transactions: Transaction[];
   categories: Category[];
   accounts: Account[];
+  onEditAccount?: () => void;
   onOpenReconcile?: () => void;
   onOpenTransfer?: (account: Account) => void;
   onToggleIncludeInNetWorth?: (account: Account, nextValue: boolean) => Promise<void>;
@@ -34,6 +42,7 @@ export const AccountDetailSubPage: React.FC<AccountDetailSubPageProps> = ({
   transactions,
   categories,
   accounts,
+  onEditAccount,
   onOpenReconcile,
   onOpenTransfer,
   onToggleIncludeInNetWorth,
@@ -45,6 +54,20 @@ export const AccountDetailSubPage: React.FC<AccountDetailSubPageProps> = ({
   const iconName = account.icon || (isCredit ? 'credit-card' : 'wallet');
   const catMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
   const acctMap = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
+  const [flowScope, setFlowScope] = useState<'all' | 'month'>('all');
+
+  const { offsetMap, expenseNoteMap } = useMemo(() => {
+    const oMap = new Map<string, number>();
+    const nMap = new Map<string, string>();
+    for (const t of transactions) {
+      if (t.type === 'expense') {
+        nMap.set(t.id, t.note || catMap.get(t.categoryId)?.name || '支出');
+      } else if (t.type === 'income' && t.offsetTransactionId) {
+        oMap.set(t.offsetTransactionId, (oMap.get(t.offsetTransactionId) || 0) + t.amount);
+      }
+    }
+    return { offsetMap: oMap, expenseNoteMap: nMap };
+  }, [transactions, catMap]);
 
   const PAGE_SIZE = 20;
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
@@ -154,32 +177,35 @@ export const AccountDetailSubPage: React.FC<AccountDetailSubPageProps> = ({
     return () => observer.disconnect();
   }, [hasMore, accountTxs.length]);
 
-  const { monthIn, monthOut, netFlow } = useMemo(() => {
-    let monthIn = 0;
-    let monthOut = 0;
+  const { flowIn, flowOut, netFlow } = useMemo(() => {
+    let totalIn = 0;
+    let totalOut = 0;
 
     for (const t of accountTxs) {
+      if (isPlannedTransaction(t)) continue;
+      if (flowScope === 'month' && !t.date.startsWith(currentMonthKey)) continue;
+
       if (t.accountId === account.id) {
-        if (t.type === 'expense') monthOut += t.amount;
-        if (t.type === 'income') monthIn += t.amount;
-        if (t.type === 'transfer') monthOut += t.amount;
+        if (t.type === 'expense') totalOut += t.amount;
+        if (t.type === 'income') totalIn += t.amount;
+        if (t.type === 'transfer') totalOut += t.amount;
         if (t.type === 'loan') {
-          if (t.loanDirection === 'lend' && t.loanRole === 'origin') monthOut += t.amount;
-          if (t.loanDirection === 'borrow' && t.loanRole === 'origin') monthIn += t.amount;
-          if (t.loanDirection === 'lend' && t.loanRole === 'repayment') monthIn += t.amount;
-          if (t.loanDirection === 'borrow' && t.loanRole === 'repayment') monthOut += t.amount;
+          if (t.loanDirection === 'lend' && t.loanRole === 'origin') totalOut += t.amount;
+          if (t.loanDirection === 'borrow' && t.loanRole === 'origin') totalIn += t.amount;
+          if (t.loanDirection === 'lend' && t.loanRole === 'repayment') totalIn += t.amount;
+          if (t.loanDirection === 'borrow' && t.loanRole === 'repayment') totalOut += t.amount;
         }
       } else if (t.toAccountId === account.id && t.type === 'transfer') {
-        monthIn += t.amount;
+        totalIn += t.amount;
       }
     }
 
     return {
-      monthIn,
-      monthOut,
-      netFlow: monthIn - monthOut,
+      flowIn: totalIn,
+      flowOut: totalOut,
+      netFlow: totalIn - totalOut,
     };
-  }, [accountTxs, account.id]);
+  }, [accountTxs, account.id, flowScope, currentMonthKey]);
 
   const handleDeleteClick = async () => {
     if (accounts.length <= 1) {
@@ -243,18 +269,70 @@ export const AccountDetailSubPage: React.FC<AccountDetailSubPageProps> = ({
     balanceLabel = '当前欠款';
   }
 
+  const creditUsedCents = isCredit && account.balance < 0 ? Math.abs(account.balance) : 0;
+  const creditLimit = account.creditLimit ?? 0;
+  const creditOverLimitCents =
+    isCredit && creditLimit > 0 ? Math.max(0, creditUsedCents - creditLimit) : 0;
+  const creditUtilPercent =
+    isCredit && creditLimit > 0 ? Math.round((creditUsedCents / creditLimit) * 100) : 0;
+  const flowPrefix = flowScope === 'month' ? '本月' : '累计';
+
+  const renderSettingInfoRow = (label: string, valueText: string, isUnset = false) => {
+    if (!onEditAccount) {
+      return (
+        <div className="flex justify-between py-2">
+          <span className="text-(--ink-tertiary)">{label}</span>
+          <span className={cn('font-medium', isUnset ? 'text-(--ink-tertiary)' : 'text-(--ink-primary)')}>
+            {valueText}
+          </span>
+        </div>
+      );
+    }
+    return (
+      <PaperButton
+        type="button"
+        variant="ghost"
+        size="flush"
+        fullWidth
+        onClick={onEditAccount}
+        className="-mx-1 h-auto w-[calc(100%+0.5rem)] justify-between rounded-(--radius-xs) px-1 py-2 font-mono text-xs font-normal hover:bg-(--paper-hover)/60"
+      >
+        <span className="text-(--ink-tertiary)">{label}</span>
+        <span className="flex items-center gap-1">
+          <span className={cn('font-medium', isUnset ? 'text-(--ink-tertiary)' : 'text-(--ink-primary)')}>
+            {valueText}
+          </span>
+          <CaretRight className="size-3 shrink-0 text-(--ink-faint)" />
+        </span>
+      </PaperButton>
+    );
+  };
+
   return (
     <div className="w-full px-4 pt-1 pb-6">
       <div className="mb-4 rounded-(--radius-md) border border-(--rule-hairline) bg-(--paper-sheet) p-4 shadow-xs">
-        <div className="mb-3 flex items-center gap-3">
-          <IconBadge icon={iconName} tone="income" size="lg" />
-          <div>
-            <div className="text-sm font-bold text-(--ink-primary)">{account.name}</div>
-            <div className="font-mono text-[11px] text-(--ink-tertiary)">
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <IconBadge
+              icon={iconName}
+              tone={isCredit && isNegative ? 'expense' : 'income'}
+              size="md"
+            />
+            <div className="truncate font-mono text-[11px] text-(--ink-tertiary)">
               {isCredit ? '信用账户' : '储蓄账户'}
               {account.note ? ` · ${account.note}` : ''}
             </div>
           </div>
+          <SegToggle
+            options={[
+              { value: 'all', label: '累计' },
+              { value: 'month', label: '本月' },
+            ]}
+            value={flowScope}
+            onChange={(val) => setFlowScope(val as 'all' | 'month')}
+            size="xs"
+            fullWidth={false}
+          />
         </div>
 
         <div className="mb-3.5">
@@ -269,25 +347,55 @@ export const AccountDetailSubPage: React.FC<AccountDetailSubPageProps> = ({
           >
             {isNegative ? `-¥${centsToYuan(Math.abs(account.balance))}` : `¥${centsToYuan(account.balance)}`}
           </div>
-          {isCredit && account.creditLimit && (
-            <div className="mt-1 font-mono text-[11px] text-(--ink-tertiary)">
-              额度 ¥{centsToYuan(account.creditLimit)} · 剩余可用 ¥
-              {centsToYuan(Math.max(0, account.creditLimit + account.balance))}
+          {isCredit && creditLimit > 0 && (
+            <div className="mt-2 space-y-1">
+              <div className="flex items-center justify-between gap-2 font-mono text-[11px] text-(--ink-tertiary) tabular-nums">
+                <span className="truncate">
+                  额度 ¥{centsToYuan(creditLimit)} · 剩余可用 ¥
+                  {centsToYuan(Math.max(0, creditLimit + account.balance))}
+                </span>
+                {creditOverLimitCents > 0 ? (
+                  <span className="shrink-0 font-semibold text-(--color-expense)">
+                    超额 ¥{centsToYuan(creditOverLimitCents)}
+                  </span>
+                ) : (
+                  <span className="shrink-0 text-[10px] text-(--ink-faint)">
+                    已用 {creditUtilPercent}%
+                  </span>
+                )}
+              </div>
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-(--paper-sunken)">
+                <div
+                  className={cn(
+                    'h-full rounded-full transition-all duration-300',
+                    creditOverLimitCents > 0 || creditUtilPercent >= 80
+                      ? 'bg-(--color-expense)'
+                      : 'bg-(--color-accent)'
+                  )}
+                  style={{ width: `${Math.min(100, creditUtilPercent)}%` }}
+                />
+              </div>
             </div>
           )}
         </div>
 
         <div className="mb-3.5 grid grid-cols-3 border-y border-dashed border-(--rule-hairline) py-3 text-center">
           <div className="flex flex-col gap-0.5">
-            <span className="text-[10px] font-semibold tracking-wider text-(--ink-tertiary) uppercase">收入</span>
-            <span className="font-mono text-[13px] font-bold text-(--color-income) tabular-nums">+¥{centsToYuan(monthIn)}</span>
+            <span className="text-[10px] font-semibold tracking-wider text-(--ink-tertiary) uppercase">
+              {flowPrefix}流入
+            </span>
+            <span className="font-mono text-[13px] font-bold text-(--color-income) tabular-nums">+¥{centsToYuan(flowIn)}</span>
           </div>
           <div className="flex flex-col gap-0.5">
-            <span className="text-[10px] font-semibold tracking-wider text-(--ink-tertiary) uppercase">支出</span>
-            <span className="font-mono text-[13px] font-bold text-(--color-expense) tabular-nums">-¥{centsToYuan(monthOut)}</span>
+            <span className="text-[10px] font-semibold tracking-wider text-(--ink-tertiary) uppercase">
+              {flowPrefix}流出
+            </span>
+            <span className="font-mono text-[13px] font-bold text-(--color-expense) tabular-nums">-¥{centsToYuan(flowOut)}</span>
           </div>
           <div className="flex flex-col gap-0.5">
-            <span className="text-[10px] font-semibold tracking-wider text-(--ink-tertiary) uppercase">结余</span>
+            <span className="text-[10px] font-semibold tracking-wider text-(--ink-tertiary) uppercase">
+              净变动
+            </span>
             <span className={cn('font-mono text-[13px] font-bold tabular-nums', isNetPositive ? 'text-(--color-income)' : 'text-(--color-expense)')}>
               {isNetPositive ? `+¥${centsToYuan(netFlow)}` : `-¥${centsToYuan(Math.abs(netFlow))}`}
             </span>
@@ -328,30 +436,39 @@ export const AccountDetailSubPage: React.FC<AccountDetailSubPageProps> = ({
         <div className="divide-y divide-(--rule-hairline)">
           {isCredit && (
             <>
-              <div className="flex justify-between py-2">
-                <span className="text-(--ink-tertiary)">每月出账日</span>
-                <span className="font-medium text-(--ink-primary)">
-                  {account.billingDay ? `每月 ${account.billingDay} 日` : '未设置'}
-                </span>
-              </div>
-              <div className="flex justify-between py-2">
-                <span className="text-(--ink-tertiary)">每月还款日</span>
-                <span className="font-medium text-(--ink-primary)">
-                  {account.repaymentDay ? `每月 ${account.repaymentDay} 日` : '未设置'}
-                </span>
-              </div>
-              <div className="flex justify-between py-2">
-                <span className="text-(--ink-tertiary)">关联还款账户</span>
-                <span className="font-medium text-(--ink-primary)">
-                  {linkedRepaymentAccount ? linkedRepaymentAccount.name : '未关联'}
-                </span>
-              </div>
+              {renderSettingInfoRow(
+                '每月出账日',
+                account.billingDay ? `每月 ${account.billingDay} 日` : '未设置',
+                !account.billingDay
+              )}
+              {renderSettingInfoRow(
+                '每月还款日',
+                account.repaymentDay ? `每月 ${account.repaymentDay} 日` : '未设置',
+                !account.repaymentDay
+              )}
+              {renderSettingInfoRow(
+                '关联还款账户',
+                linkedRepaymentAccount ? linkedRepaymentAccount.name : '未关联',
+                !linkedRepaymentAccount
+              )}
               <div className="flex items-center justify-between py-2">
                 <span className="text-(--ink-tertiary)">自动还款</span>
                 {onToggleAutoRepay ? (
                   <div className="flex items-center gap-2">
                     {!account.autoRepay && !canEnableAutoRepay && (
-                      <span className="text-[10px] text-(--ink-faint)">需先完善账单设置</span>
+                      onEditAccount ? (
+                        <PaperButton
+                          type="button"
+                          variant="ghost"
+                          size="xs"
+                          onClick={onEditAccount}
+                          className="h-auto px-1 py-0.5 font-mono text-[10px] text-(--color-accent)"
+                        >
+                          去设置 ›
+                        </PaperButton>
+                      ) : (
+                        <span className="text-[10px] text-(--ink-faint)">需先完善账单设置</span>
+                      )
                     )}
                     <PaperSwitch
                       checked={Boolean(account.autoRepay)}
@@ -396,19 +513,17 @@ export const AccountDetailSubPage: React.FC<AccountDetailSubPageProps> = ({
         </div>
       </div>
 
-      {account.type !== 'credit' && (
-        <MonthlyTrendBar
-          title="月度资产走势"
-          trends={accountTrends}
-          barColor="var(--color-income)"
-          onStepPrev={handleStepTrendPrev}
-          onStepNext={handleStepTrendNext}
-          onSwipePrev={handleSwipeTrendPrev}
-          onSwipeNext={handleSwipeTrendNext}
-          canStepNext={canStepTrendNext}
-          className="mb-4"
-        />
-      )}
+      <MonthlyTrendBar
+        title={isCredit ? '月度欠款走势' : '月度资产走势'}
+        trends={accountTrends}
+        barColor={isCredit ? 'var(--color-expense)' : 'var(--color-income)'}
+        onStepPrev={handleStepTrendPrev}
+        onStepNext={handleStepTrendNext}
+        onSwipePrev={handleSwipeTrendPrev}
+        onSwipeNext={handleSwipeTrendNext}
+        canStepNext={canStepTrendNext}
+        className="mb-4"
+      />
 
       <div className="mb-4 space-y-2">
         <div className="flex items-center justify-between px-1">
@@ -440,9 +555,12 @@ export const AccountDetailSubPage: React.FC<AccountDetailSubPageProps> = ({
                     category={catMap.get(tx.categoryId)}
                     account={acctMap.get(tx.accountId)}
                     toAccount={tx.toAccountId ? acctMap.get(tx.toAccountId) : undefined}
+                    viewingAccountId={account.id}
                     isLastInGroup={idx === group.items.length - 1}
                     showDate
                     hideAccountName
+                    offsetAmount={offsetMap.get(tx.id)}
+                    offsetTargetNote={tx.offsetTransactionId ? expenseNoteMap.get(tx.offsetTransactionId) : undefined}
                     onClick={() => onSelectTransaction?.(tx)}
                   />
                 ))}

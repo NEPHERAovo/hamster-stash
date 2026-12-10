@@ -5,6 +5,7 @@ import {
 } from '@phosphor-icons/react';
 import { PaperModal } from '../ui/PaperModal';
 import { PaperButton } from '../ui/PaperButton';
+import { PaperChip } from '../ui/PaperChip';
 import { IosHapticSwitchOverlay } from '../ui/IosHapticSwitchOverlay';
 import { triggerHaptic } from '../../utils/haptics';
 import { PaperIconButton } from '../ui/PaperIconButton';
@@ -12,12 +13,13 @@ import { PaperSelect } from '../ui/PaperSelect';
 import { PaperInput } from '../ui/PaperInput';
 import { AmountInput } from '../ui/AmountInput';
 import { PaperDateField } from '../ui/PaperDateField';
-import type { Account } from '../../types/account';
+import { isCreditAccount, type Account } from '../../types/account';
 import type { Transaction } from '../../types/transaction';
 import { centsToYuan, yuanToCents } from '../../domain/finance/balanceCalculator';
 import { todayDate } from '../../utils/date';
 import { toast } from '../../stores/useToastStore';
 import { confirmAction } from '../../stores/useConfirmStore';
+import { cn } from '../../utils/cn';
 
 export interface TransferModalProps {
   isOpen: boolean;
@@ -142,30 +144,91 @@ export const TransferModal: React.FC<TransferModalProps> = ({
     }
   };
 
-  const activeAccounts = accounts.filter((a) => !a.isArchived);
+  const selectableAccounts = accounts.filter(
+    (a) =>
+      !a.isArchived ||
+      (editingTransaction &&
+        (a.id === editingTransaction.accountId || a.id === editingTransaction.toAccountId))
+  );
+
+  const fromAccount = selectableAccounts.find((a) => a.id === fromAccountId);
+  const toAccount = selectableAccounts.find((a) => a.id === toAccountId);
+  const transferCents = yuanToCents(amountYuan || '0');
+  const isCreditRepayment = Boolean(
+    !isEditing && toAccount && isCreditAccount(toAccount) && toAccount.balance < 0
+  );
+  const creditDebtCents = isCreditRepayment && toAccount ? Math.abs(toAccount.balance) : 0;
+
+  const formatSignedBal = (cents: number) =>
+    cents < 0 ? `-¥${centsToYuan(Math.abs(cents))}` : `¥${centsToYuan(cents)}`;
+
+  const handleFromAccountChange = (nextFrom: string) => {
+    if (nextFrom === toAccountId) {
+      setToAccountId(fromAccountId);
+    }
+    setFromAccountId(nextFrom);
+  };
+
+  const handleToAccountChange = (nextTo: string) => {
+    if (nextTo === fromAccountId) {
+      setFromAccountId(toAccountId);
+    }
+    setToAccountId(nextTo);
+  };
+
+  const fromAfterCents = fromAccount ? fromAccount.balance - transferCents : undefined;
+  const toAfterCents = toAccount ? toAccount.balance + transferCents : undefined;
+  const isFromOverdraft = Boolean(
+    fromAccount && !isCreditAccount(fromAccount) && transferCents > 0 && (fromAfterCents ?? 0) < 0
+  );
+
+  let modalTitle = '资金划转';
+  if (isEditing) {
+    modalTitle = '编辑资金划转';
+  } else if (isCreditRepayment) {
+    modalTitle = '账户还款';
+  }
+
+  let confirmBtnLabel = '确认划转';
+  if (isEditing) {
+    confirmBtnLabel = '更新划转';
+  } else if (isCreditRepayment) {
+    confirmBtnLabel = '确认还款';
+  }
 
   return (
     <PaperModal
       isOpen={isOpen}
       onClose={onClose}
-      title={isEditing ? '编辑资金划转' : '资金划转'}
+      title={modalTitle}
     >
       <form onSubmit={handleSubmit} className="space-y-4 p-4 select-none">
-        <div className="flex items-center justify-between gap-2.5 rounded-(--radius-md) border border-(--rule-hairline) bg-(--paper-sunken) p-3">
+        <div className="flex items-start justify-between gap-2.5 rounded-(--radius-md) border border-(--rule-hairline) bg-(--paper-sunken) p-3">
           <div className="min-w-0 flex-1">
             <label className="mb-1 block font-mono text-[10px] tracking-wider text-(--ink-tertiary) uppercase">
               转出账户
             </label>
             <PaperSelect
               value={fromAccountId}
-              onChange={(e) => setFromAccountId(e.target.value)}
+              onChange={(e) => handleFromAccountChange(e.target.value)}
             >
-              {activeAccounts.map((a) => (
+              {selectableAccounts.map((a) => (
                 <option key={a.id} value={a.id}>
-                  {a.name} (¥{centsToYuan(a.balance)})
+                  {a.name}
                 </option>
               ))}
             </PaperSelect>
+            {fromAccount && (
+              <div className="mt-1 truncate font-mono text-[10px] text-(--ink-tertiary) tabular-nums">
+                <span>{formatSignedBal(fromAccount.balance)}</span>
+                {transferCents > 0 && fromAfterCents !== undefined && (
+                  <span className={cn(isFromOverdraft && 'font-semibold text-(--color-expense)')}>
+                    {' → '}
+                    {formatSignedBal(fromAfterCents)}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
 
           <PaperIconButton
@@ -176,7 +239,7 @@ export const TransferModal: React.FC<TransferModalProps> = ({
             onClick={handleSwapAccounts}
             title="互换转出与转入账户"
             aria-label="互换转出与转入账户"
-            className="mt-4.5"
+            className="mt-5"
           />
 
           <div className="min-w-0 flex-1">
@@ -185,19 +248,44 @@ export const TransferModal: React.FC<TransferModalProps> = ({
             </label>
             <PaperSelect
               value={toAccountId}
-              onChange={(e) => setToAccountId(e.target.value)}
+              onChange={(e) => handleToAccountChange(e.target.value)}
             >
-              {activeAccounts.map((a) => (
+              {selectableAccounts.map((a) => (
                 <option key={a.id} value={a.id}>
-                  {a.name} (¥{centsToYuan(a.balance)})
+                  {a.name}
                 </option>
               ))}
             </PaperSelect>
+            {toAccount && (
+              <div className="mt-1 truncate font-mono text-[10px] text-(--ink-tertiary) tabular-nums">
+                <span>{formatSignedBal(toAccount.balance)}</span>
+                {transferCents > 0 && toAfterCents !== undefined && (
+                  <span className="text-(--color-income)">
+                    {' → '}
+                    {formatSignedBal(toAfterCents)}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
         </div>
 
         <div className="space-y-1.5">
-          <label className="font-mono text-xs text-(--ink-tertiary)">划转金额</label>
+          <div className="flex items-center justify-between gap-2">
+            <label className="font-mono text-xs text-(--ink-tertiary)">
+              {isCreditRepayment ? '还款金额' : '划转金额'}
+            </label>
+            {isCreditRepayment && creditDebtCents > 0 && (
+              <PaperChip
+                size="sm"
+                variant="income"
+                selected={transferCents === creditDebtCents}
+                onClick={() => setAmountYuan(centsToYuan(creditDebtCents))}
+              >
+                还清欠款 ¥{centsToYuan(creditDebtCents)}
+              </PaperChip>
+            )}
+          </div>
           <AmountInput
             value={amountYuan}
             onChange={setAmountYuan}
@@ -260,7 +348,7 @@ export const TransferModal: React.FC<TransferModalProps> = ({
               loading={isSubmitting}
               disabled={!amountYuan || parseFloat(amountYuan) <= 0 || fromAccountId === toAccountId}
             >
-              {isEditing ? '更新划转' : '确认划转'}
+              {confirmBtnLabel}
             </PaperButton>
             <IosHapticSwitchOverlay
               disabled={isSubmitting || !amountYuan || parseFloat(amountYuan) <= 0 || fromAccountId === toAccountId}

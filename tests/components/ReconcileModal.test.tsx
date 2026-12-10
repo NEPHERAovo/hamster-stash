@@ -95,7 +95,7 @@ describe('ReconcileModal', () => {
     fireEvent.click(screen.getByRole('button', { name: '0' }));
     fireEvent.click(screen.getByRole('button', { name: '0' }));
 
-    expect(screen.getByText('- ¥ 200.00 (调减)')).toBeInTheDocument();
+    expect(screen.getByText('欠款增加 ¥ 200.00')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '确认平账' }));
 

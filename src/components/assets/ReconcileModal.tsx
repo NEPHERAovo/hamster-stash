@@ -24,34 +24,64 @@ const ReconcileForm: React.FC<{
 }> = ({ account, onClose }) => {
   const { reconcileAccount } = useLedgerStore();
   const isCredit = isCreditAccount(account);
-  const [creditSign, setCreditSign] = useState<'debt' | 'surplus'>(() =>
-    account.balance <= 0 ? 'debt' : 'surplus'
-  );
+  const currentCents = account.balance;
+  const showSignToggle = isCredit || currentCents < 0;
+  const [creditSign, setCreditSign] = useState<'debt' | 'surplus'>(() => {
+    if (isCredit) return currentCents <= 0 ? 'debt' : 'surplus';
+    return currentCents < 0 ? 'debt' : 'surplus';
+  });
+  const [isPristine, setIsPristine] = useState(currentCents !== 0);
   const [loading, setLoading] = useState(false);
 
+  const initialExpr = currentCents === 0 ? '0' : centsToYuan(Math.abs(currentCents));
   const {
     expr,
+    setExpr,
     getLatestExpr,
     hasOperator,
     trailingOperator,
     evaluatedVal,
-    handleDigit,
-    handleOperator,
-    handleBackspace,
-    handleClear,
-  } = useCalculatorInput('0');
+    handleDigit: rawHandleDigit,
+    handleOperator: rawHandleOperator,
+    handleBackspace: rawHandleBackspace,
+    handleClear: rawHandleClear,
+  } = useCalculatorInput(initialExpr);
 
-  const currentCents = account.balance;
+  const handleDigit = (digit: string) => {
+    if (isPristine) {
+      setIsPristine(false);
+      setExpr(digit === '.' ? '0.' : digit);
+      return;
+    }
+    rawHandleDigit(digit);
+  };
+
+  const handleOperator = (op: '+' | '-' | '×' | '÷' | 'add-mul' | 'sub-div') => {
+    setIsPristine(false);
+    rawHandleOperator(op);
+  };
+
+  const handleBackspace = () => {
+    setIsPristine(false);
+    rawHandleBackspace();
+  };
+
+  const handleClear = () => {
+    setIsPristine(false);
+    rawHandleClear();
+  };
+
+  const isDebtMode = showSignToggle && creditSign === 'debt';
   const rawCents = yuanToCents(evaluatedVal);
-  const targetCents = isCredit && creditSign === 'debt' && rawCents > 0 ? -rawCents : rawCents;
+  const targetCents = isDebtMode && rawCents > 0 ? -rawCents : rawCents;
   const diffCents = targetCents - currentCents;
 
   const handleConfirm = async () => {
-    if (loading) return;
+    if (loading || diffCents === 0) return;
     triggerHaptic('confirm');
     const latestRawCents = yuanToCents(evaluateArithmetic(getLatestExpr()));
-    const latestTargetCents =
-      isCredit && creditSign === 'debt' && latestRawCents > 0 ? -latestRawCents : latestRawCents;
+    const latestTargetCents = isDebtMode && latestRawCents > 0 ? -latestRawCents : latestRawCents;
+    if (latestTargetCents === currentCents) return;
     setLoading(true);
     try {
       await reconcileAccount({
@@ -73,6 +103,18 @@ const ReconcileForm: React.FC<{
       ? `-¥ ${centsToYuan(Math.abs(currentCents))}`
       : `¥ ${centsToYuan(currentCents)}`;
 
+  const isCreditDebtContext = isCredit && isDebtMode && currentCents <= 0;
+  let diffDisplayText = '无差异';
+  if (diffCents > 0) {
+    diffDisplayText = isCreditDebtContext
+      ? `欠款减少 ¥ ${centsToYuan(diffCents)}`
+      : `+ ¥ ${centsToYuan(diffCents)} (调增)`;
+  } else if (diffCents < 0) {
+    diffDisplayText = isCreditDebtContext
+      ? `欠款增加 ¥ ${centsToYuan(Math.abs(diffCents))}`
+      : `- ¥ ${centsToYuan(Math.abs(diffCents))} (调减)`;
+  }
+
   return (
     <div>
       <div className="space-y-2.5 px-4 pt-3 pb-2.5">
@@ -90,14 +132,17 @@ const ReconcileForm: React.FC<{
           </span>
         </div>
 
-        {isCredit && (
+        {showSignToggle && (
           <SegToggle
             options={[
-              { value: 'debt', label: '欠款' },
-              { value: 'surplus', label: '余款' },
+              { value: 'debt', label: isCredit ? '欠款' : '负额' },
+              { value: 'surplus', label: isCredit ? '余款' : '正额' },
             ]}
             value={creditSign}
-            onChange={(val) => setCreditSign(val as 'debt' | 'surplus')}
+            onChange={(val) => {
+              setCreditSign(val as 'debt' | 'surplus');
+              setIsPristine(true);
+            }}
             size="xs"
             fullWidth
           />
@@ -109,9 +154,9 @@ const ReconcileForm: React.FC<{
         hasOperator={hasOperator}
         evaluatedVal={evaluatedVal}
         label="实际清点"
-        symbol={isCredit && creditSign === 'debt' ? '-¥' : '¥'}
+        symbol={isDebtMode ? '-¥' : '¥'}
         symbolClassName={
-          isCredit && creditSign === 'debt' ? 'text-(--color-expense)' : 'text-(--ink-tertiary)'
+          isDebtMode ? 'text-(--color-expense)' : 'text-(--ink-tertiary)'
         }
       />
 
@@ -125,9 +170,7 @@ const ReconcileForm: React.FC<{
             diffCents === 0 && 'text-(--ink-secondary)'
           )}
         >
-          {diffCents > 0 && `+ ¥ ${centsToYuan(diffCents)} (调增)`}
-          {diffCents < 0 && `- ¥ ${centsToYuan(Math.abs(diffCents))} (调减)`}
-          {diffCents === 0 && '无差异'}
+          {diffDisplayText}
         </span>
       </div>
 
@@ -142,7 +185,7 @@ const ReconcileForm: React.FC<{
         hasOperator={hasOperator}
         trailingOperator={trailingOperator}
         isEditing={true}
-        isSubmitting={loading}
+        isSubmitting={loading || diffCents === 0}
         confirmLabel="确认平账"
         showContinueButton={false}
         includeSafeBottom={false}

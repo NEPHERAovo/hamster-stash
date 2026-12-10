@@ -27,6 +27,7 @@ import { DataManageSubPage } from './components/settings/DataManageSubPage';
 import { ImportSubPage } from './components/settings/ImportSubPage';
 import { LoanChainModal } from './components/assets/LoanChainModal';
 import { ReconcileModal } from './components/assets/ReconcileModal';
+import { ReconcileRecordModal } from './components/assets/ReconcileRecordModal';
 import { CreateAccountModal } from './components/assets/CreateAccountModal';
 import { TransferModal } from './components/assets/TransferModal';
 import { Toast } from './components/ui/Toast';
@@ -81,6 +82,7 @@ export function App() {
   const [isDataManageOpen, setIsDataManageOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [reconcileAccountId, setReconcileAccountId] = useState<string | null>(null);
+  const [inspectingReconcileTxId, setInspectingReconcileTxId] = useState<string | null>(null);
   const [isTransferOpen, setIsTransferOpen] = useState(false);
   const [editingTransferTxId, setEditingTransferTxId] = useState<string | null>(null);
   const [transferDefaultFromId, setTransferDefaultFromId] = useState<string | undefined>(undefined);
@@ -119,8 +121,7 @@ export function App() {
       setTransferDefaultToId(undefined);
       setIsTransferOpen(true);
     } else if (targetTx.type === 'reconcile') {
-      const acct = accounts.find((a) => a.id === targetTx.accountId) || null;
-      if (acct) setReconcileAccountId(acct.id);
+      setInspectingReconcileTxId(targetTx.id);
     } else {
       setEditingTxId(targetTx.id);
       setIsAddOpen(true);
@@ -254,6 +255,19 @@ export function App() {
     [reconcileAccountId, accounts]
   );
 
+  const inspectingReconcileTx = useMemo(
+    () => (inspectingReconcileTxId ? transactions.find((t) => t.id === inspectingReconcileTxId) ?? null : null),
+    [inspectingReconcileTxId, transactions]
+  );
+
+  const inspectingReconcileAccount = useMemo(
+    () =>
+      inspectingReconcileTx
+        ? accounts.find((a) => a.id === inspectingReconcileTx.accountId) ?? null
+        : null,
+    [inspectingReconcileTx, accounts]
+  );
+
   const editingTx = useMemo(
     () => (editingTxId ? transactions.find((t) => t.id === editingTxId) ?? null : null),
     [editingTxId, transactions]
@@ -269,10 +283,38 @@ export function App() {
     [accounts]
   );
 
-  const totalNetWorth = useMemo(
-    () => accounts.reduce((acc, cur) => acc + (includedAccountIds.has(cur.id) ? cur.balance : 0), 0),
-    [accounts, includedAccountIds]
-  );
+  const { totalAssetsCents, totalLiabilitiesCents, totalAccountsNetWorth } = useMemo(() => {
+    let assetsCents = 0;
+    let liabilitiesCents = 0;
+    for (const cur of accounts) {
+      if (!includedAccountIds.has(cur.id)) continue;
+      if (cur.balance >= 0) {
+        assetsCents += cur.balance;
+      } else {
+        liabilitiesCents += Math.abs(cur.balance);
+      }
+    }
+    return {
+      totalAssetsCents: assetsCents,
+      totalLiabilitiesCents: liabilitiesCents,
+      totalAccountsNetWorth: assetsCents - liabilitiesCents,
+    };
+  }, [accounts, includedAccountIds]);
+
+  const loanNetBalance =
+    (settlementSummary?.lendPendingAmount || 0) - (settlementSummary?.borrowPendingAmount || 0);
+  const totalNetWorth = totalAccountsNetWorth + loanNetBalance;
+
+  const txCountByAccount = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const t of transactions) {
+      counts.set(t.accountId, (counts.get(t.accountId) || 0) + 1);
+      if (t.toAccountId && t.toAccountId !== t.accountId) {
+        counts.set(t.toAccountId, (counts.get(t.toAccountId) || 0) + 1);
+      }
+    }
+    return counts;
+  }, [transactions]);
 
   const pluginNavTabs = usePluginUIStore((s) => s.navTabs);
 
@@ -643,6 +685,9 @@ export function App() {
                 <div className="tab-stagger-1 w-full">
                   <NetWorthHeader
                     netWorthCents={totalNetWorth}
+                    assetsCents={totalAssetsCents}
+                    liabilitiesCents={totalLiabilitiesCents}
+                    loanNetCents={loanNetBalance}
                     summary={settlementSummary}
                     onClickLoanHub={() => setIsLoanHubOpen(true)}
                   />
@@ -661,8 +706,10 @@ export function App() {
                 <div className="tab-stagger-3 w-full">
                   <AccountList
                     accounts={accounts}
+                    txCountByAccount={txCountByAccount}
                     onSelectAccount={(acct) => setActiveDetailAccountId(acct.id)}
                     onDeleteAccount={handleDeleteAccount}
+                    onAddAccount={handleCreateNewAccount}
                   />
                 </div>
               </div>
@@ -712,6 +759,7 @@ export function App() {
             transactions={displayTransactions}
             categories={categories}
             accounts={accounts}
+            onEditAccount={() => setEditingAccountId(currentDetailAccount.id)}
             onOpenReconcile={() => setReconcileAccountId(currentDetailAccount.id)}
             onOpenTransfer={(acct) => {
               setEditingTransferTxId(null);
@@ -889,6 +937,7 @@ export function App() {
       <LoanChainModal
         isOpen={isLoanHubOpen}
         onClose={() => setIsLoanHubOpen(false)}
+        onSelectTransaction={handleSelectTransaction}
       />
 
       <BudgetConfigModal
@@ -917,6 +966,19 @@ export function App() {
         account={reconcileAccount}
         isOpen={Boolean(reconcileAccount)}
         onClose={() => setReconcileAccountId(null)}
+      />
+
+      <ReconcileRecordModal
+        transaction={inspectingReconcileTx}
+        account={inspectingReconcileAccount}
+        isOpen={Boolean(inspectingReconcileTx)}
+        onClose={() => setInspectingReconcileTxId(null)}
+        onDelete={async (txId) => {
+          await useLedgerStore.getState().deleteTransaction(txId);
+        }}
+        onReconcileAgain={(acct) => {
+          setReconcileAccountId(acct.id);
+        }}
       />
 
       <TransferModal

@@ -7,12 +7,14 @@ import { toast } from '../../stores/useToastStore';
 import { confirmAction } from '../../stores/useConfirmStore';
 import { SwipeableRow } from '../ui/SwipeableRow';
 import { PaperCard } from '../ui/PaperCard';
+import { PaperButton } from '../ui/PaperButton';
 import { IconBadge } from '../ui/IconBadge';
 import { DotSeparated } from '../ui/DotSeparated';
 import { cn } from '../../utils/cn';
 
 export interface AccountListProps {
   accounts: Account[];
+  txCountByAccount?: Map<string, number>;
   onSelectAccount: (account: Account) => void;
   onDeleteAccount?: (account: Account) => void;
   onAddAccount?: () => void;
@@ -20,6 +22,7 @@ export interface AccountListProps {
 
 interface SwipeableAccountRowProps {
   account: Account;
+  txCount?: number;
   canDelete: boolean;
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
@@ -29,6 +32,7 @@ interface SwipeableAccountRowProps {
 
 const SwipeableAccountRow: React.FC<SwipeableAccountRowProps> = ({
   account,
+  txCount = 0,
   canDelete,
   isOpen,
   onOpenChange,
@@ -48,9 +52,13 @@ const SwipeableAccountRow: React.FC<SwipeableAccountRowProps> = ({
       toast.error('系统至少需保留一个资金账户');
       return;
     }
+    const msg =
+      txCount > 0
+        ? `该账户下已有 ${txCount} 条交易流水，删除账户将同时清除关联流水，是否确认删除？`
+        : `确认删除账户「${account.name}」吗？`;
     const confirmed = await confirmAction({
       title: '删除账户',
-      message: `确认删除账户「${account.name}」吗？`,
+      message: msg,
       confirmText: '确认删除',
       isDestructive: true,
     });
@@ -89,7 +97,7 @@ const SwipeableAccountRow: React.FC<SwipeableAccountRowProps> = ({
             )}
             {availableCreditCents !== undefined && (
               <span>
-                剩余 ¥{centsToYuan(availableCreditCents)}
+                可用额度 ¥{centsToYuan(availableCreditCents)}
               </span>
             )}
             {account.includeInNetWorth === false && (
@@ -118,8 +126,10 @@ const SwipeableAccountRow: React.FC<SwipeableAccountRowProps> = ({
 
 export const AccountList: React.FC<AccountListProps> = ({
   accounts,
+  txCountByAccount,
   onSelectAccount,
   onDeleteAccount,
+  onAddAccount,
 }) => {
   const canDelete = accounts.length > 1;
   const [openAccountId, setOpenAccountId] = useState<string | null>(null);
@@ -133,6 +143,15 @@ export const AccountList: React.FC<AccountListProps> = ({
     [accounts]
   );
 
+  const savingsExcludedCount = useMemo(
+    () => savingsAccounts.filter((a) => a.includeInNetWorth === false).length,
+    [savingsAccounts]
+  );
+  const creditExcludedCount = useMemo(
+    () => creditAccounts.filter((a) => a.includeInNetWorth === false).length,
+    [creditAccounts]
+  );
+
   const savingsTotal = useMemo(
     () => savingsAccounts.reduce((sum, a) => sum + (a.includeInNetWorth === false ? 0 : a.balance), 0),
     [savingsAccounts]
@@ -142,6 +161,9 @@ export const AccountList: React.FC<AccountListProps> = ({
     () => creditAccounts.reduce((sum, a) => sum + (a.includeInNetWorth === false ? 0 : Math.min(0, a.balance)), 0),
     [creditAccounts]
   );
+
+  const formattedSavingsTotal =
+    savingsTotal < 0 ? `-¥${centsToYuan(Math.abs(savingsTotal))}` : `¥${centsToYuan(savingsTotal)}`;
 
   const handleDeleteAccount = (acct: Account) => {
     if (openAccountId === acct.id) {
@@ -153,12 +175,14 @@ export const AccountList: React.FC<AccountListProps> = ({
   return (
     <div className="w-full space-y-4">
       <div className="space-y-1.5">
-        <div className="flex items-center justify-between px-1 select-none">
-          <span className="font-mono text-xs tracking-wider text-(--ink-tertiary) uppercase">
+        <div className="flex items-center justify-between gap-2 px-1 select-none">
+          <span className="shrink-0 font-mono text-xs tracking-wider text-(--ink-tertiary) uppercase">
             储蓄账户
           </span>
-          <span className="font-mono text-[11px] text-(--ink-faint)">
-            共 {savingsAccounts.length} 项 · 合计 ¥{centsToYuan(savingsTotal)}
+          <span className="truncate font-mono text-[11px] text-(--ink-faint) tabular-nums">
+            共 {savingsAccounts.length} 项
+            {savingsExcludedCount > 0 ? `（${savingsExcludedCount}项不计入）` : ''} · 合计{' '}
+            {formattedSavingsTotal}
           </span>
         </div>
 
@@ -168,14 +192,20 @@ export const AccountList: React.FC<AccountListProps> = ({
           className="overflow-hidden shadow-xs transition-all duration-200 select-none"
         >
           {savingsAccounts.length === 0 ? (
-            <div className="py-6 text-center text-xs text-(--ink-tertiary)">
-              暂无储蓄账户
+            <div className="flex flex-col items-center gap-2 py-6 text-center text-xs text-(--ink-tertiary)">
+              <span>暂无储蓄账户</span>
+              {onAddAccount && (
+                <PaperButton size="xs" variant="secondary" onClick={onAddAccount}>
+                  新建账户
+                </PaperButton>
+              )}
             </div>
           ) : (
             savingsAccounts.map((acct) => (
               <SwipeableAccountRow
                 key={acct.id}
                 account={acct}
+                txCount={txCountByAccount?.get(acct.id) || 0}
                 canDelete={canDelete}
                 isOpen={openAccountId === acct.id}
                 onOpenChange={(open) => setOpenAccountId(open ? acct.id : null)}
@@ -189,12 +219,14 @@ export const AccountList: React.FC<AccountListProps> = ({
 
       {creditAccounts.length > 0 && (
         <div className="space-y-1.5">
-          <div className="flex items-center justify-between px-1 select-none">
-            <span className="font-mono text-xs tracking-wider text-(--ink-tertiary) uppercase">
+          <div className="flex items-center justify-between gap-2 px-1 select-none">
+            <span className="shrink-0 font-mono text-xs tracking-wider text-(--ink-tertiary) uppercase">
               信用账户
             </span>
-            <span className="font-mono text-[11px] text-(--ink-faint)">
-              共 {creditAccounts.length} 项 · 欠款 ¥{centsToYuan(Math.abs(creditDebtTotal))}
+            <span className="truncate font-mono text-[11px] text-(--ink-faint) tabular-nums">
+              共 {creditAccounts.length} 项
+              {creditExcludedCount > 0 ? `（${creditExcludedCount}项不计入）` : ''} · 欠款 ¥
+              {centsToYuan(Math.abs(creditDebtTotal))}
             </span>
           </div>
 
@@ -207,6 +239,7 @@ export const AccountList: React.FC<AccountListProps> = ({
               <SwipeableAccountRow
                 key={acct.id}
                 account={acct}
+                txCount={txCountByAccount?.get(acct.id) || 0}
                 canDelete={canDelete}
                 isOpen={openAccountId === acct.id}
                 onOpenChange={(open) => setOpenAccountId(open ? acct.id : null)}

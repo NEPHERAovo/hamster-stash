@@ -10,6 +10,7 @@ export interface AmountInputProps {
   size?: 'sm' | 'md' | 'lg';
   variant?: 'sunken' | 'surface' | 'ghost';
   currencySymbol?: string;
+  symbolClassName?: string;
   className?: string;
   id?: string;
   'aria-label'?: string;
@@ -24,6 +25,7 @@ export const AmountInput: React.FC<AmountInputProps> = ({
   size = 'md',
   variant = 'sunken',
   currencySymbol = '¥',
+  symbolClassName,
   className,
   id,
   'aria-label': ariaLabel = '金额输入',
@@ -72,7 +74,8 @@ export const AmountInput: React.FC<AmountInputProps> = ({
       <span
         className={cn(
           'shrink-0 font-mono text-(--ink-tertiary) transition-colors select-none',
-          sizeSymbolStyles[size]
+          sizeSymbolStyles[size],
+          symbolClassName
         )}
       >
         {currencySymbol}

@@ -76,6 +76,11 @@ export const NetWorthTrendCard: React.FC<NetWorthTrendCardProps> = ({
     });
   }, [points]);
 
+  const hasAnyLoanInWindow = useMemo(
+    () => chartItems.some((item) => item.loanNetBalance !== 0),
+    [chartItems]
+  );
+
   if (accounts.length === 0 || chartItems.length === 0) {
     return null;
   }
@@ -96,8 +101,8 @@ export const NetWorthTrendCard: React.FC<NetWorthTrendCardProps> = ({
       headerRight={
         <SegToggle
           options={[
-            { value: '6', label: '6月' },
-            { value: '12', label: '12月' },
+            { value: '6', label: '近6月' },
+            { value: '12', label: '近12月' },
           ]}
           value={rangeMonths}
           onChange={(val) => setRangeMonths(val as '6' | '12')}
@@ -105,14 +110,17 @@ export const NetWorthTrendCard: React.FC<NetWorthTrendCardProps> = ({
           fullWidth={false}
         />
       }
-      renderExtra={(item) =>
-        item.loanNetBalance !== 0 ? (
-          <DotSeparated className="mb-1.5 flex flex-wrap items-center gap-1 font-mono text-[10px] text-(--ink-tertiary) tabular-nums">
+      renderExtra={(item) => {
+        if (!hasAnyLoanInWindow) return null;
+        return (
+          <DotSeparated className="mb-1.5 flex min-h-3.5 flex-wrap items-center gap-1 font-mono text-[10px] text-(--ink-tertiary) tabular-nums">
             <span>账户 {formatAmountYuan(item.accountsBalance)}</span>
-            <span>借贷净额 {formatSignedYuan(item.loanNetBalance)}</span>
+            {item.loanNetBalance !== 0 && (
+              <span>借贷净额 {formatSignedYuan(item.loanNetBalance)}</span>
+            )}
           </DotSeparated>
-        ) : null
-      }
+        );
+      }}
     />
   );
 };

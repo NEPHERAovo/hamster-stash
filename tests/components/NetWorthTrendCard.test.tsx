@@ -55,7 +55,7 @@ describe('NetWorthTrendCard', () => {
     expect(within(readout).getByText('2026年10月')).toBeInTheDocument();
     expect(within(readout).getByText('¥2000.00')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: '12月' }));
+    fireEvent.click(screen.getByRole('button', { name: '近12月' }));
     expect(screen.getByTestId('networth-point-2025-12')).toBeInTheDocument();
   });
 

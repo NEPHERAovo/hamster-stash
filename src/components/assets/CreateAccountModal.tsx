@@ -14,9 +14,10 @@ import { PaperIconButton } from '../ui/PaperIconButton';
 import type { Account, AccountType } from '../../types/account';
 import { isCreditAccount } from '../../types/account';
 import type { UpdateAccountInput } from '../../domain/account/accountService';
-import { getCategoryIcon } from '../../utils/categoryIcons';
+import { getCategoryIcon, getIconLabel } from '../../utils/categoryIcons';
 import { centsToYuan } from '../../domain/finance/balanceCalculator';
 import { toast } from '../../stores/useToastStore';
+import { confirmAction } from '../../stores/useConfirmStore';
 import { cn } from '../../utils/cn';
 
 export interface CreateAccountModalProps {
@@ -136,13 +137,46 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
   };
 
   const handleTypeChange = (nextType: AccountType) => {
-    setType(nextType);
-    if (nextType === 'credit') {
-      setIcon('credit-card');
-    } else {
-      setIcon('landmark');
+    if (nextType === type) return;
+    const applySwitch = () => {
+      setType(nextType);
+      if (nextType === 'credit' && icon === 'landmark') {
+        setIcon('credit-card');
+      } else if (nextType === 'savings' && icon === 'credit-card') {
+        setIcon('landmark');
+      }
+    };
+    if (isEditing && type === 'credit' && nextType === 'savings' && (creditLimitStr.trim() || hasBillingConfig)) {
+      void confirmAction({
+        title: '切换为储蓄账户',
+        message: '切换为储蓄账户将清除信用额度、账单日与自动还款配置，是否继续？',
+        confirmText: '确认切换',
+        isDestructive: true,
+      }).then((confirmed) => {
+        if (confirmed) applySwitch();
+      });
+      return;
     }
+    applySwitch();
   };
+
+  const billingSummaryText = useMemo(() => {
+    const parts: string[] = [];
+    if (billingDay) parts.push(`${billingDay}日出账`);
+    if (repaymentDay) parts.push(`${repaymentDay}日还`);
+    if (autoRepay) parts.push('自动');
+    if (parts.length > 0) return parts.join(' · ');
+    if (repaymentAccountId) return '已关联还款账户';
+    return '可选';
+  }, [billingDay, repaymentDay, repaymentAccountId, autoRepay]);
+
+  const missingAutoRepayItems = useMemo(() => {
+    const missing: string[] = [];
+    if (!billingDay) missing.push('出账日');
+    if (!repaymentDay) missing.push('还款日');
+    if (!repaymentAccountId) missing.push('还款账户');
+    return missing;
+  }, [billingDay, repaymentDay, repaymentAccountId]);
 
   const handleConfirm = async (e?: React.SyntheticEvent) => {
     e?.preventDefault();
@@ -262,6 +296,24 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
           />
         </div>
 
+        {!isEditing && (
+          <div className="space-y-1.5">
+            <label className="font-mono text-xs text-(--ink-tertiary)">
+              {isCredit ? '当前欠款' : '初始余额'}
+            </label>
+            <AmountInput
+              value={balanceStr}
+              onChange={setBalanceStr}
+              placeholder="0.00"
+              size="sm"
+              variant="sunken"
+              currencySymbol={isCredit ? '-¥' : '¥'}
+              symbolClassName={isCredit ? 'text-(--color-expense)' : undefined}
+              aria-label={isCredit ? '初始欠款' : '初始余额'}
+            />
+          </div>
+        )}
+
         <div className="space-y-1.5">
           <label className="font-mono text-xs text-(--ink-tertiary)">账户备注</label>
           <PaperInput
@@ -277,6 +329,7 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
           <div className="flex items-center justify-between">
             {ACCOUNT_ICONS.map((iconName) => {
               const IconComp = getCategoryIcon(iconName);
+              const iconLabel = getIconLabel(iconName);
               const isSelected = icon === iconName;
               return (
                 <PaperIconButton
@@ -284,6 +337,8 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
                   icon={IconComp}
                   size="md"
                   variant={isSelected ? 'primary' : 'sunken'}
+                  title={iconLabel}
+                  aria-label={iconLabel}
                   onClick={() => setIcon(iconName)}
                 />
               );
@@ -317,7 +372,7 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
               >
                 <span className="text-xs font-medium text-(--ink-primary)">账单日与自动还款</span>
                 <span className="flex items-center gap-1.5 font-mono text-[11px] text-(--ink-tertiary)">
-                  <span>{hasBillingConfig ? '已配置' : '可选'}</span>
+                  <span>{billingSummaryText}</span>
                   <CaretDown
                     className={cn(
                       'size-3.5 transition-transform duration-200',
@@ -450,7 +505,9 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
                     <span className="text-xs font-medium text-(--ink-primary)">自动还款</span>
                     <div className="flex items-center gap-2">
                       {!autoRepay && !canEnableAutoRepay && (
-                        <span className="font-mono text-[10px] text-(--ink-faint)">待完善</span>
+                        <span className="font-mono text-[10px] text-(--ink-faint)">
+                          缺{missingAutoRepayItems.join('/')}
+                        </span>
                       )}
                       <PaperSwitch
                         checked={autoRepay}
@@ -469,22 +526,6 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
                 </div>
               )}
             </div>
-          </div>
-        )}
-
-        {!isEditing && (
-          <div className="space-y-1.5">
-            <label className="font-mono text-xs text-(--ink-tertiary)">
-              {isCredit ? '当前欠款' : '初始余额'}
-            </label>
-            <AmountInput
-              value={balanceStr}
-              onChange={setBalanceStr}
-              placeholder="0.00"
-              size="sm"
-              variant="sunken"
-              aria-label={isCredit ? '初始欠款' : '初始余额'}
-            />
           </div>
         )}
 

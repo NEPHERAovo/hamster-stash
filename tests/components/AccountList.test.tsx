@@ -60,7 +60,7 @@ describe('AccountList Component', () => {
     expect(screen.getByText('日常工资卡')).toBeInTheDocument();
     expect(screen.getByText('招行信用卡')).toBeInTheDocument();
     expect(screen.getByText('23日还款')).toBeInTheDocument();
-    expect(screen.getByText('剩余 ¥18500.00')).toBeInTheDocument();
+    expect(screen.getByText('可用额度 ¥18500.00')).toBeInTheDocument();
     expect(screen.getByText('-¥ 1500.00')).toBeInTheDocument();
   });
 

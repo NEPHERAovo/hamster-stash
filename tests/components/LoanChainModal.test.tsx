@@ -57,7 +57,7 @@ describe('LoanChainModal', () => {
 
     render(<LoanChainModal isOpen={true} onClose={vi.fn()} />);
 
-    expect(screen.getByText('暂无借贷与分期记录')).toBeInTheDocument();
+    expect(screen.getByText('暂无待结算记录')).toBeInTheDocument();
   });
 
   it('renders pending loan card details without action buttons', () => {

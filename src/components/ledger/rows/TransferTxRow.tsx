@@ -6,6 +6,7 @@ import { centsToYuan } from '../../../domain/finance/balanceCalculator';
 import { CategoryBadge } from '../../ui/CategoryBadge';
 import { DotSeparated } from '../../ui/DotSeparated';
 import { PluginSlot } from '../../../plugin-sdk/components/PluginSlot';
+import { cn } from '../../../utils/cn';
 import { formatRowDateTime, getBaseRowClass } from './rowHelpers';
 
 export interface TransferTxRowProps {
@@ -13,6 +14,7 @@ export interface TransferTxRowProps {
   category?: Category;
   account?: Account;
   toAccount?: Account;
+  viewingAccountId?: string;
   isFresh?: boolean;
   isLastInGroup?: boolean;
   showDate?: boolean;
@@ -24,6 +26,7 @@ export const TransferTxRow: React.FC<TransferTxRowProps> = ({
   category,
   account,
   toAccount,
+  viewingAccountId,
   isFresh = false,
   isLastInGroup = false,
   showDate = false,
@@ -35,6 +38,18 @@ export const TransferTxRow: React.FC<TransferTxRowProps> = ({
 
   const fromName = account?.name || '转出账户';
   const toName = toAccount?.name || '转入账户';
+
+  const isInboundForViewer = Boolean(viewingAccountId && transaction.toAccountId === viewingAccountId);
+  const isOutboundForViewer = Boolean(viewingAccountId && transaction.accountId === viewingAccountId);
+  let amountText = `⇄ ${formattedAmount}`;
+  let amountClass = 'text-(--cat-transit)';
+  if (isInboundForViewer && !isOutboundForViewer) {
+    amountText = `+${formattedAmount}`;
+    amountClass = 'text-(--color-income)';
+  } else if (isOutboundForViewer && !isInboundForViewer) {
+    amountText = `-${formattedAmount}`;
+    amountClass = 'text-(--color-expense)';
+  }
 
   return (
     <div
@@ -79,8 +94,8 @@ export const TransferTxRow: React.FC<TransferTxRowProps> = ({
       </div>
 
       <div className="ml-2.5 shrink-0 text-right">
-        <span className="font-mono text-sm font-semibold tracking-tight text-(--cat-transit) tabular-nums">
-          ⇄ {formattedAmount}
+        <span className={cn('font-mono text-sm font-semibold tracking-tight tabular-nums', amountClass)}>
+          {amountText}
         </span>
       </div>
     </div>

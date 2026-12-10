@@ -13,6 +13,7 @@ export interface TransactionItemProps {
   category?: Category;
   account?: Account;
   toAccount?: Account;
+  viewingAccountId?: string;
   isFresh?: boolean;
   isLastInGroup?: boolean;
   showDate?: boolean;
