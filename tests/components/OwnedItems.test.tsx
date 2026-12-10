@@ -205,7 +205,7 @@ describe('OwnedItems Plugin Components', () => {
     fireEvent.click(screen.getByRole('button', { name: '订阅' }));
     expect(screen.getByRole('button', { name: '在订0' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '已退0' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '查看全部' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '查看全部' })).toBeNull();
   });
 
   it('reorders items in ItemListSubPage when selecting time, cost, and daily cost sort options', () => {
@@ -255,12 +255,12 @@ describe('OwnedItems Plugin Components', () => {
     expect(sortPill.textContent).toContain('时间 ↓');
 
     fireEvent.click(sortPill);
-    fireEvent.click(screen.getByRole('option', { name: '按费用 · 从高到低' }));
+    fireEvent.click(screen.getByRole('option', { name: '费用：从高到低' }));
     expect(sortPill.textContent).toContain('费用 ↓');
     expect(getCardNames()).toEqual(['物品A_最贵但早买', '物品C_日均最高', '物品B_最便宜最新']);
 
     fireEvent.click(sortPill);
-    fireEvent.click(screen.getByRole('option', { name: '按日均 · 从高到低' }));
+    fireEvent.click(screen.getByRole('option', { name: '日均：从高到低' }));
     expect(sortPill.textContent).toContain('日均 ↓');
     expect(getCardNames()).toEqual(['物品C_日均最高', '物品A_最贵但早买', '物品B_最便宜最新']);
   });

@@ -6,13 +6,11 @@ import {
   centsToYuan,
   cn,
   IconBadge,
-  PaperButton,
   PaperCard,
   PaperSummaryCard,
   PaperSelect,
   type PaperSelectOption,
   SegToggle,
-  DotSeparated,
 } from '../../../plugin-sdk';
 import type { Item, ItemSortOption, ItemStatus } from '../types';
 import { usePluginItemStore } from '../store/usePluginItemStore';
@@ -28,12 +26,12 @@ type FilterTab = 'using' | 'sold' | 'all';
 type KindTab = 'all' | 'physical' | 'subscription';
 
 const SORT_OPTIONS: PaperSelectOption[] = [
-  { value: 'date-desc', label: '按时间 · 从新到旧', shortLabel: '时间 ↓' },
-  { value: 'date-asc', label: '按时间 · 从旧到新', shortLabel: '时间 ↑' },
-  { value: 'cost-desc', label: '按费用 · 从高到低', shortLabel: '费用 ↓' },
-  { value: 'cost-asc', label: '按费用 · 从低到高', shortLabel: '费用 ↑' },
-  { value: 'daily-desc', label: '按日均 · 从高到低', shortLabel: '日均 ↓' },
-  { value: 'daily-asc', label: '按日均 · 从低到高', shortLabel: '日均 ↑' },
+  { value: 'date-desc', label: '时间：从新到旧', shortLabel: '时间 ↓' },
+  { value: 'date-asc', label: '时间：从旧到新', shortLabel: '时间 ↑' },
+  { value: 'cost-desc', label: '费用：从高到低', shortLabel: '费用 ↓' },
+  { value: 'cost-asc', label: '费用：从低到高', shortLabel: '费用 ↑' },
+  { value: 'daily-desc', label: '日均：从高到低', shortLabel: '日均 ↓' },
+  { value: 'daily-asc', label: '日均：从低到高', shortLabel: '日均 ↑' },
 ];
 
 export const ItemListSubPage: React.FC = () => {
@@ -149,11 +147,14 @@ export const ItemListSubPage: React.FC = () => {
         {filteredItems.map((item) => {
           const metrics = metricsMap.get(item.id) ?? computeItemMetrics(item, transactions);
           const isSub = item.kind === 'subscription';
-          let dateMetaText = `${item.buyDate} 购入 · 已使用 ${metrics.holdingDays} 天`;
+          let dateRangeText = `${item.buyDate} 购入`;
+          let holdingText = `已用 ${metrics.holdingDays} 天`;
           if (item.endDate) {
-            dateMetaText = `${item.buyDate} ~ ${item.endDate} · 共 ${metrics.holdingDays} 天`;
+            dateRangeText = `${item.buyDate} 至 ${item.endDate}`;
+            holdingText = `共 ${metrics.holdingDays} 天`;
           } else if (isSub) {
-            dateMetaText = `${item.buyDate} 起订 · 订阅 ${metrics.holdingDays} 天`;
+            dateRangeText = `${item.buyDate} 起订`;
+            holdingText = `已订 ${metrics.holdingDays} 天`;
           }
 
           return (
@@ -186,8 +187,9 @@ export const ItemListSubPage: React.FC = () => {
                         </span>
                       )}
                     </div>
-                    <div className="mt-0.5 font-mono text-[10px] text-(--ink-tertiary)">
-                      {dateMetaText}
+                    <div className="mt-0.5 flex flex-wrap items-center gap-x-2 font-mono text-[10px] text-(--ink-tertiary)">
+                      <span>{dateRangeText}</span>
+                      <span>{holdingText}</span>
                     </div>
                   </div>
                 </div>
@@ -232,19 +234,6 @@ export const ItemListSubPage: React.FC = () => {
       <div className="space-y-2.5 py-12 text-center text-xs text-(--ink-tertiary)">
         <Package className="stroke-1.2 mx-auto size-8 text-(--ink-tertiary) opacity-40" />
         <p>{items.length > 0 ? '当前筛选条件下暂无记录' : '暂无记录'}</p>
-        {items.length > 0 && (kindFilter !== 'all' || activeTab !== 'all') && (
-          <PaperButton
-            type="button"
-            variant="secondary"
-            size="xs"
-            onClick={() => {
-              setKindFilter('all');
-              setActiveTab('all');
-            }}
-          >
-            查看全部
-          </PaperButton>
-        )}
       </div>
     );
   }
@@ -258,10 +247,10 @@ export const ItemListSubPage: React.FC = () => {
               <span className="font-mono text-[11px] font-medium text-(--ink-tertiary)">
                 总览
               </span>
-              <DotSeparated className="flex items-center gap-2 font-mono text-[11px] text-(--ink-secondary)">
+              <div className="flex items-center gap-3 font-mono text-[11px] text-(--ink-secondary)">
                 <span>物品 {overallSummary.physicalCount || 0}</span>
                 <span>订阅 {overallSummary.subscriptionCount || 0}</span>
-              </DotSeparated>
+              </div>
             </div>
 
             <div className="grid grid-cols-2 divide-x divide-dashed divide-(--rule-hairline) pt-1">

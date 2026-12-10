@@ -55,11 +55,14 @@ export const ItemSummaryStub: React.FC<ItemSummaryStubProps> = ({
   const disposed = isItemDisposed(item.status);
   const statusLabel = resolveStatusLabel(isSub, disposed, item.status);
   const stampColorClass = resolveStampColorClass(disposed, item.status);
-  let dateSummaryText = `${item.buyDate} 购入 · 已使用 ${metrics.holdingDays} 天`;
+  let dateRangeText = `${item.buyDate} 购入`;
+  let holdingText = `已用 ${metrics.holdingDays} 天`;
   if (item.endDate) {
-    dateSummaryText = `${item.buyDate} ~ ${item.endDate} · 共 ${metrics.holdingDays} 天`;
+    dateRangeText = `${item.buyDate} 至 ${item.endDate}`;
+    holdingText = `共 ${metrics.holdingDays} 天`;
   } else if (isSub) {
-    dateSummaryText = `${item.buyDate} 起订 · 订阅 ${metrics.holdingDays} 天`;
+    dateRangeText = `${item.buyDate} 起订`;
+    holdingText = `已订 ${metrics.holdingDays} 天`;
   }
 
   return (
@@ -72,9 +75,12 @@ export const ItemSummaryStub: React.FC<ItemSummaryStubProps> = ({
               <h2 className="text-base leading-snug font-bold text-(--ink-solid)">
                 {item.name}
               </h2>
-              <div className="mt-0.5 font-mono text-[10px] text-(--ink-tertiary)">
-                {dateSummaryText}
-                {isSub && !disposed && item.nextRenewalDate && ` · 下期 ${item.nextRenewalDate}`}
+              <div className="mt-0.5 flex flex-wrap items-center gap-x-2 font-mono text-[10px] text-(--ink-tertiary)">
+                <span>{dateRangeText}</span>
+                <span>{holdingText}</span>
+                {isSub && !disposed && item.nextRenewalDate && (
+                  <span>下期 {item.nextRenewalDate}</span>
+                )}
               </div>
             </div>
           </div>
