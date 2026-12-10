@@ -100,7 +100,7 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
                 <span>{metaPill}</span>
               </div>
             )}
-            <h1 className="truncate text-lg font-semibold text-(--ink-solid) sm:text-xl">
+            <h1 className="truncate text-lg leading-snug font-semibold text-(--ink-solid) sm:text-xl">
               {resolvedTitle}
             </h1>
             {subtitle && (
@@ -121,7 +121,7 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
                   <span>{metaPill}</span>
                 </div>
               )}
-              <h1 className="truncate font-serif text-2xl leading-none tracking-tight text-(--ink-solid) not-italic sm:text-[28px]">
+              <h1 className="truncate font-serif text-2xl leading-snug tracking-tight text-(--ink-solid) not-italic sm:text-[28px]">
                 {onTitleClick ? (
                   <PaperButton
                     type="button"
@@ -130,7 +130,7 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
                     onClick={onTitleClick}
                     title={titleActionLabel}
                     aria-label={titleActionLabel ? `${resolvedTitle}，${titleActionLabel}` : resolvedTitle}
-                    className="h-auto max-w-full gap-1 border-0 p-0 font-serif text-2xl leading-none font-normal tracking-tight text-(--ink-solid) not-italic hover:bg-transparent hover:opacity-75 active:opacity-60 sm:text-[28px]"
+                    className="h-auto max-w-full gap-1 border-0 p-0 font-serif text-2xl leading-snug font-normal tracking-tight text-(--ink-solid) not-italic hover:bg-transparent hover:opacity-75 active:opacity-60 sm:text-[28px]"
                   >
                     <span key={titleTransitionKey ?? resolvedTitle} className={cn('inline-block truncate', titleAnimClass)}>
                       {resolvedTitle}
