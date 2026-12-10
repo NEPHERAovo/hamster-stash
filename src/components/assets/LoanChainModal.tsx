@@ -32,7 +32,7 @@ interface HubItem {
   id: string;
   kind: 'loan' | 'reimb' | 'installment';
   title: string;
-  subtitle: string;
+  metaItems: string[];
   hasVoucher?: boolean;
   amount: number;
   isExpenseOrDebt: boolean;
@@ -96,15 +96,17 @@ export const LoanChainModal: React.FC<LoanChainModalProps> = ({
       if (l.loanParty) {
         title = isLend ? `借给 ${l.loanParty}` : `向 ${l.loanParty} 借入`;
       }
-      const notePrefix = l.note ? `${l.note} · ` : '';
-      const repaidText = repaid > 0 ? ` · 已还 ¥${centsToYuan(repaid)}` : '';
-      const subtitle = `${notePrefix}本金 ¥${centsToYuan(l.amount)}${repaidText} · ${l.date}`;
+      const metaItems: string[] = [];
+      if (l.note) metaItems.push(l.note);
+      metaItems.push(`本金 ¥${centsToYuan(l.amount)}`);
+      if (repaid > 0) metaItems.push(`已还 ¥${centsToYuan(repaid)}`);
+      metaItems.push(l.date);
 
       list.push({
         id: l.id,
         kind: 'loan',
         title,
-        subtitle,
+        metaItems,
         amount: rem,
         isExpenseOrDebt: !isLend,
         statusLabel,
@@ -114,12 +116,13 @@ export const LoanChainModal: React.FC<LoanChainModalProps> = ({
     }
 
     for (const r of settlementSummary.pendingReimbursements) {
-      const target = r.reimburseTarget ? ` · 报销给 ${r.reimburseTarget}` : '';
+      const metaItems: string[] = [r.date];
+      if (r.reimburseTarget) metaItems.push(`报销给 ${r.reimburseTarget}`);
       list.push({
         id: r.id,
         kind: 'reimb',
         title: r.note || '公费垫付',
-        subtitle: `${r.date}${target}`,
+        metaItems,
         hasVoucher: Boolean(r.voucher),
         amount: r.amount,
         isExpenseOrDebt: false,
@@ -134,7 +137,11 @@ export const LoanChainModal: React.FC<LoanChainModalProps> = ({
         id: inst.transaction.id,
         kind: 'installment',
         title: inst.transaction.note || '分期消费',
-        subtitle: `剩余 ${inst.remainingMonths}/${inst.months} 期 · 月供约 ¥${centsToYuan(inst.monthlyAmount)} · 总额 ¥${centsToYuan(inst.totalAmount)}`,
+        metaItems: [
+          `剩余 ${inst.remainingMonths}/${inst.months} 期`,
+          `月供约 ¥${centsToYuan(inst.monthlyAmount)}`,
+          `总额 ¥${centsToYuan(inst.totalAmount)}`,
+        ],
         amount: inst.remainingDebt,
         isExpenseOrDebt: true,
         statusLabel: '分期待还',
@@ -317,8 +324,10 @@ export const LoanChainModal: React.FC<LoanChainModalProps> = ({
                             </span>
                           )}
                         </div>
-                        <div className="mt-0.5 flex items-center gap-1.5 font-mono text-[11px] text-(--ink-tertiary)">
-                          <span className="truncate">{entry.subtitle}</span>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 font-mono text-[11px] text-(--ink-tertiary) tabular-nums">
+                          {entry.metaItems.map((meta, idx) => (
+                            <span key={`${entry.id}-meta-${idx}`}>{meta}</span>
+                          ))}
                           {entry.hasVoucher && (
                             <span className="inline-flex shrink-0 items-center gap-0.5 text-(--ink-secondary)">
                               <Paperclip className="size-3 shrink-0" />

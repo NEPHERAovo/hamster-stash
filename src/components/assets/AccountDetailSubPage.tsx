@@ -318,9 +318,11 @@ export const AccountDetailSubPage: React.FC<AccountDetailSubPageProps> = ({
               tone={isCredit && isNegative ? 'expense' : 'income'}
               size="md"
             />
-            <div className="truncate font-mono text-[11px] text-(--ink-tertiary)">
-              {isCredit ? '信用账户' : '储蓄账户'}
-              {account.note ? ` · ${account.note}` : ''}
+            <div className="flex min-w-0 items-center gap-2 font-mono text-[11px] text-(--ink-tertiary)">
+              <span className="shrink-0">{isCredit ? '信用账户' : '储蓄账户'}</span>
+              {account.note && (
+                <span className="truncate text-(--ink-faint)">{account.note}</span>
+              )}
             </div>
           </div>
           <SegToggle
@@ -350,10 +352,10 @@ export const AccountDetailSubPage: React.FC<AccountDetailSubPageProps> = ({
           {isCredit && creditLimit > 0 && (
             <div className="mt-2 space-y-1">
               <div className="flex items-center justify-between gap-2 font-mono text-[11px] text-(--ink-tertiary) tabular-nums">
-                <span className="truncate">
-                  额度 ¥{centsToYuan(creditLimit)} · 剩余可用 ¥
-                  {centsToYuan(Math.max(0, creditLimit + account.balance))}
-                </span>
+                <div className="flex min-w-0 flex-wrap items-center gap-x-2.5">
+                  <span>额度 ¥{centsToYuan(creditLimit)}</span>
+                  <span>剩余可用 ¥{centsToYuan(Math.max(0, creditLimit + account.balance))}</span>
+                </div>
                 {creditOverLimitCents > 0 ? (
                   <span className="shrink-0 font-semibold text-(--color-expense)">
                     超额 ¥{centsToYuan(creditOverLimitCents)}
@@ -459,12 +461,11 @@ export const AccountDetailSubPage: React.FC<AccountDetailSubPageProps> = ({
                       onEditAccount ? (
                         <PaperButton
                           type="button"
-                          variant="ghost"
+                          variant="secondary"
                           size="xs"
                           onClick={onEditAccount}
-                          className="h-auto px-1 py-0.5 font-mono text-[10px] text-(--color-accent)"
                         >
-                          去设置 ›
+                          去设置
                         </PaperButton>
                       ) : (
                         <span className="text-[10px] text-(--ink-faint)">需先完善账单设置</span>

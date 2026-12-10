@@ -119,8 +119,10 @@ describe('Credit Account Features', () => {
     expect(screen.getByText('当前欠款')).toBeInTheDocument();
     expect(screen.getAllByText('-¥2800.00').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('月度欠款走势')).toBeInTheDocument();
-    expect(screen.getByText('信用账户 · 海淘专用')).toBeInTheDocument();
-    expect(screen.getByText('额度 ¥50000.00 · 剩余可用 ¥47200.00')).toBeInTheDocument();
+    expect(screen.getByText('信用账户')).toBeInTheDocument();
+    expect(screen.getByText('海淘专用')).toBeInTheDocument();
+    expect(screen.getByText('额度 ¥50000.00')).toBeInTheDocument();
+    expect(screen.getByText('剩余可用 ¥47200.00')).toBeInTheDocument();
     expect(screen.getByText('每月 5 日')).toBeInTheDocument();
     expect(screen.getByText('每月 25 日')).toBeInTheDocument();
     expect(screen.getByText('招商银行储蓄卡')).toBeInTheDocument();

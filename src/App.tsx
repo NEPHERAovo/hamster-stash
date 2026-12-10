@@ -303,22 +303,13 @@ export function App() {
     [accounts]
   );
 
-  const { totalAssetsCents, totalLiabilitiesCents, totalAccountsNetWorth } = useMemo(() => {
-    let assetsCents = 0;
-    let liabilitiesCents = 0;
+  const totalAccountsNetWorth = useMemo(() => {
+    let total = 0;
     for (const cur of accounts) {
       if (!includedAccountIds.has(cur.id)) continue;
-      if (cur.balance >= 0) {
-        assetsCents += cur.balance;
-      } else {
-        liabilitiesCents += Math.abs(cur.balance);
-      }
+      total += cur.balance;
     }
-    return {
-      totalAssetsCents: assetsCents,
-      totalLiabilitiesCents: liabilitiesCents,
-      totalAccountsNetWorth: assetsCents - liabilitiesCents,
-    };
+    return total;
   }, [accounts, includedAccountIds]);
 
   const loanNetBalance =
@@ -736,9 +727,6 @@ export function App() {
                 <div className="tab-stagger-1 w-full">
                   <NetWorthHeader
                     netWorthCents={totalNetWorth}
-                    assetsCents={totalAssetsCents}
-                    liabilitiesCents={totalLiabilitiesCents}
-                    loanNetCents={loanNetBalance}
                     summary={settlementSummary}
                     onClickLoanHub={() => setIsLoanHubOpen(true)}
                   />

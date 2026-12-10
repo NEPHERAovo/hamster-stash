@@ -8,13 +8,9 @@ import type { PendingSettlementSummary } from '../../domain/transaction/transact
 import { cn } from '../../utils/cn';
 import { PaperSummaryCard } from '../ui/PaperSummaryCard';
 import { PaperButton } from '../ui/PaperButton';
-import { DotSeparated } from '../ui/DotSeparated';
 
 export interface NetWorthHeaderProps {
   netWorthCents: number;
-  assetsCents?: number;
-  liabilitiesCents?: number;
-  loanNetCents?: number;
   summary?: PendingSettlementSummary | null;
   onClickLoanHub?: () => void;
   className?: string;
@@ -22,9 +18,6 @@ export interface NetWorthHeaderProps {
 
 export const NetWorthHeader: React.FC<NetWorthHeaderProps> = ({
   netWorthCents,
-  assetsCents,
-  liabilitiesCents,
-  loanNetCents,
   summary,
   onClickLoanHub,
   className,
@@ -44,29 +37,16 @@ export const NetWorthHeader: React.FC<NetWorthHeaderProps> = ({
     ? `-¥ ${centsToYuan(Math.abs(netWorthCents))}`
     : `¥ ${centsToYuan(netWorthCents)}`;
 
-  const hasBreakdown =
-    assetsCents !== undefined ||
-    liabilitiesCents !== undefined ||
-    (loanNetCents !== undefined && loanNetCents !== 0);
-
   const pendingCount = summary
     ? summary.pendingLoans.length +
       summary.pendingReimbursements.length +
       (summary.pendingInstallments?.length || 0)
     : 0;
-  const hasPending = pendingCount > 0;
+  const hasPending = Boolean(summary) && pendingCount > 0;
   const pendingInflow = summary ? summary.lendPendingAmount + summary.reimbPendingAmount : 0;
   const pendingOutflow = summary
     ? summary.borrowPendingAmount + (summary.installmentPendingAmount || 0)
     : 0;
-
-  let formattedLoanNet = '';
-  if (loanNetCents !== undefined && loanNetCents !== 0) {
-    formattedLoanNet =
-      loanNetCents > 0
-        ? `+¥${centsToYuan(loanNetCents)}`
-        : `-¥${centsToYuan(Math.abs(loanNetCents))}`;
-  }
 
   let netPendingFormatted = '¥0.00';
   if (summary && summary.netPendingAmount > 0) {
@@ -89,63 +69,51 @@ export const NetWorthHeader: React.FC<NetWorthHeaderProps> = ({
 
       <div
         className={cn(
-          'mb-1.5 font-mono text-2xl leading-tight font-bold tracking-tight tabular-nums sm:text-3xl',
+          'font-mono text-2xl leading-tight font-bold tracking-tight tabular-nums sm:text-3xl',
+          hasPending && 'mb-2.5',
           isNegative ? 'text-(--color-expense)' : 'text-(--ink-solid)'
         )}
       >
         {formattedNetWorth}
       </div>
 
-      {hasBreakdown && (
-        <DotSeparated className="mb-2 flex flex-wrap items-center gap-1 font-mono text-[10px] text-(--ink-tertiary) tabular-nums">
-          {assetsCents !== undefined && <span>资产 ¥{centsToYuan(assetsCents)}</span>}
-          {liabilitiesCents !== undefined && liabilitiesCents > 0 && (
-            <span>负债 ¥{centsToYuan(liabilitiesCents)}</span>
-          )}
-          {formattedLoanNet && <span>借贷净额 {formattedLoanNet}</span>}
-        </DotSeparated>
-      )}
-
-      {summary && (
-        <PaperButton
-          type="button"
-          variant="ghost"
-          size="flush"
-          fullWidth
-          onClick={onClickLoanHub}
-          className="-mx-1 mt-1 h-auto w-[calc(100%+0.5rem)] justify-between rounded-(--radius-sm) px-1 pt-2.5 pb-0.5 text-left font-normal rule-dashed-t hover:bg-(--paper-hover)/50"
-        >
-          <div className="flex min-w-0 items-center gap-2.5">
-            <div className="paper-icon-box size-6 text-(--color-accent)">
-              <ArrowLeftRight className="stroke-1.8 size-3.5" />
-            </div>
-            <div className="min-w-0">
-              <div className="text-xs font-semibold text-(--ink-primary)">待结算</div>
-              {hasPending && (
-                <div className="truncate font-mono text-[10px] text-(--ink-tertiary) tabular-nums">
-                  待收款 ¥{centsToYuan(pendingInflow)} · 待还款 ¥{centsToYuan(pendingOutflow)}
+      {hasPending && summary && (
+        <div className="pt-2 rule-dashed-t">
+          <PaperButton
+            type="button"
+            variant="ghost"
+            size="flush"
+            fullWidth
+            onClick={onClickLoanHub}
+            className="-mx-1.5 -my-1 w-[calc(100%+0.75rem)] justify-between gap-2 rounded-(--radius-sm) px-1.5 py-1 text-left font-normal hover:bg-(--paper-hover)/50"
+          >
+            <div className="flex min-w-0 items-center gap-2.5">
+              <div className="paper-icon-box size-6 shrink-0 text-(--color-accent)">
+                <ArrowLeftRight className="stroke-1.8 size-3.5" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-(--ink-primary)">待结算</div>
+                <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 font-mono text-[10px] text-(--ink-tertiary) tabular-nums">
+                  {pendingInflow > 0 && <span>待收 ¥{centsToYuan(pendingInflow)}</span>}
+                  {pendingOutflow > 0 && <span>待还 ¥{centsToYuan(pendingOutflow)}</span>}
                 </div>
-              )}
+              </div>
             </div>
-          </div>
-          <div className="flex shrink-0 items-center gap-1.5">
-            {hasPending ? (
+            <div className="flex shrink-0 items-center gap-1">
               <span
                 className={cn(
-                  'rounded-(--btn-radius) bg-(--paper-sunken) px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums',
+                  'font-mono text-xs font-semibold tabular-nums',
                   summary.netPendingAmount > 0 && 'text-(--color-income)',
                   summary.netPendingAmount < 0 && 'text-(--color-expense)',
-                  summary.netPendingAmount === 0 && 'text-(--color-accent)'
+                  summary.netPendingAmount === 0 && 'text-(--ink-secondary)'
                 )}
               >
-                净待结 {netPendingFormatted}
+                {netPendingFormatted}
               </span>
-            ) : (
-              <span className="font-mono text-[11px] text-(--ink-tertiary)">无待办</span>
-            )}
-            <CaretRight className="size-3.5 shrink-0 text-(--ink-faint)" />
-          </div>
-        </PaperButton>
+              <CaretRight className="size-3.5 shrink-0 text-(--ink-faint)" />
+            </div>
+          </PaperButton>
+        </div>
       )}
     </PaperSummaryCard>
   );

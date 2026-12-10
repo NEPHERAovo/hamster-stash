@@ -5,7 +5,6 @@ import { computeNetWorthMonthlyTrends } from '../../domain/finance/periodStats';
 import { centsToYuan } from '../../domain/finance/balanceCalculator';
 import { currentYearMonth, stepYearMonth } from '../../utils/date';
 import { MonthlyTrendBar, type TrendItem } from '../stats/MonthlyTrendBar';
-import { DotSeparated } from '../ui/DotSeparated';
 import { SegToggle } from '../ui/SegToggle';
 
 export interface NetWorthTrendCardProps {
@@ -114,12 +113,12 @@ export const NetWorthTrendCard: React.FC<NetWorthTrendCardProps> = ({
       renderExtra={(item) => {
         if (!hasAnyLoanInWindow) return null;
         return (
-          <DotSeparated className="mb-1.5 flex min-h-3.5 flex-wrap items-center gap-1 font-mono text-[10px] text-(--ink-tertiary) tabular-nums">
+          <div className="mb-1.5 flex min-h-3.5 flex-wrap items-center gap-3 font-mono text-[10px] text-(--ink-tertiary) tabular-nums">
             <span>账户 {formatAmountYuan(item.accountsBalance)}</span>
             {item.loanNetBalance !== 0 && (
               <span>借贷净额 {formatSignedYuan(item.loanNetBalance)}</span>
             )}
-          </DotSeparated>
+          </div>
         );
       }}
     />

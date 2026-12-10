@@ -9,7 +9,6 @@ import { SwipeableRow } from '../ui/SwipeableRow';
 import { PaperCard } from '../ui/PaperCard';
 import { PaperButton } from '../ui/PaperButton';
 import { IconBadge } from '../ui/IconBadge';
-import { DotSeparated } from '../ui/DotSeparated';
 import { cn } from '../../utils/cn';
 
 export interface AccountListProps {
@@ -88,7 +87,7 @@ const SwipeableAccountRow: React.FC<SwipeableAccountRowProps> = ({
           <div className="truncate text-[13px] font-semibold text-(--ink-primary)">
             {account.name}
           </div>
-          <DotSeparated className="flex flex-wrap items-center gap-1 font-mono text-[10px] text-(--ink-tertiary)">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 font-mono text-[10px] text-(--ink-tertiary)">
             {account.note && <span>{account.note}</span>}
             {isCredit && account.repaymentDay && (
               <span className="font-semibold text-(--color-accent)">
@@ -105,7 +104,7 @@ const SwipeableAccountRow: React.FC<SwipeableAccountRowProps> = ({
                 不计净资产
               </span>
             )}
-          </DotSeparated>
+          </div>
         </div>
       </div>
 
@@ -179,11 +178,13 @@ export const AccountList: React.FC<AccountListProps> = ({
           <span className="shrink-0 font-mono text-xs tracking-wider text-(--ink-tertiary) uppercase">
             储蓄账户
           </span>
-          <span className="truncate font-mono text-[11px] text-(--ink-faint) tabular-nums">
-            共 {savingsAccounts.length} 项
-            {savingsExcludedCount > 0 ? `（${savingsExcludedCount}项不计入）` : ''} · 合计{' '}
-            {formattedSavingsTotal}
-          </span>
+          <div className="flex min-w-0 items-center gap-2.5 font-mono text-[11px] text-(--ink-faint) tabular-nums">
+            <span className="truncate">
+              共 {savingsAccounts.length} 项
+              {savingsExcludedCount > 0 ? `（${savingsExcludedCount}项不计入）` : ''}
+            </span>
+            <span className="shrink-0">合计 {formattedSavingsTotal}</span>
+          </div>
         </div>
 
         <PaperCard
@@ -223,11 +224,13 @@ export const AccountList: React.FC<AccountListProps> = ({
             <span className="shrink-0 font-mono text-xs tracking-wider text-(--ink-tertiary) uppercase">
               信用账户
             </span>
-            <span className="truncate font-mono text-[11px] text-(--ink-faint) tabular-nums">
-              共 {creditAccounts.length} 项
-              {creditExcludedCount > 0 ? `（${creditExcludedCount}项不计入）` : ''} · 欠款 ¥
-              {centsToYuan(Math.abs(creditDebtTotal))}
-            </span>
+            <div className="flex min-w-0 items-center gap-2.5 font-mono text-[11px] text-(--ink-faint) tabular-nums">
+              <span className="truncate">
+                共 {creditAccounts.length} 项
+                {creditExcludedCount > 0 ? `（${creditExcludedCount}项不计入）` : ''}
+              </span>
+              <span className="shrink-0">欠款 ¥{centsToYuan(Math.abs(creditDebtTotal))}</span>
+            </div>
           </div>
 
           <PaperCard
