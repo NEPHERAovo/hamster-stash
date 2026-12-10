@@ -48,21 +48,6 @@ export const DonutChart: React.FC<DonutChartProps> = ({
 
   return (
     <div className={cn('flex w-full items-center justify-between gap-4 px-1', className)}>
-      <div className="min-w-0 flex-1 space-y-1 select-none">
-        <div className="font-mono text-[11px] font-medium text-(--ink-tertiary)">
-          {centerLabel}
-        </div>
-        <div
-          className={cn(
-            'font-mono leading-tight font-bold tracking-tight tabular-nums',
-            getDonutAmountSizeClass(displayText.length),
-            getDonutAmountColor(isBalanceMode, displayAmount)
-          )}
-        >
-          {displayText}
-        </div>
-      </div>
-
       <div className="relative size-[104px] shrink-0 sm:size-[112px]">
         <svg key={periodKey} viewBox="0 0 130 130" className="donut-ring-spin size-full -rotate-90">
           {visibleItems.map((item) => {
@@ -102,6 +87,21 @@ export const DonutChart: React.FC<DonutChartProps> = ({
             );
           })}
         </svg>
+      </div>
+
+      <div className="min-w-0 flex-1 space-y-1 text-right select-none">
+        <div className="font-mono text-[11px] font-medium text-(--ink-tertiary)">
+          {centerLabel}
+        </div>
+        <div
+          className={cn(
+            'font-mono leading-tight font-bold tracking-tight tabular-nums',
+            getDonutAmountSizeClass(displayText.length),
+            getDonutAmountColor(isBalanceMode, displayAmount)
+          )}
+        >
+          {displayText}
+        </div>
       </div>
     </div>
   );

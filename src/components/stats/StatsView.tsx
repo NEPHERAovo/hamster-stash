@@ -580,14 +580,14 @@ export const StatsView: React.FC<StatsViewProps> = ({
           variant="ghost"
           size="sm"
           onClick={() => setIsDatePickerOpen(true)}
-          className="group h-auto max-w-[calc(100%-88px)] min-w-0 gap-1.5 border-0 px-2.5 py-1 font-normal hover:bg-(--paper-sunken)/70"
+          className="group h-auto max-w-[calc(100%-88px)] min-w-0 gap-1.5 border-0 px-2.5 py-1 leading-snug font-normal hover:bg-(--paper-sunken)/70"
           title="点击选择日期"
         >
           <span
             key={`${mode}-${periodInfo.key}`}
             className={cn('inline-flex min-w-0 items-center gap-1.5', periodTitleAnim)}
           >
-            <span className="truncate font-serif text-lg tracking-tight text-(--ink-solid) not-italic sm:text-xl">
+            <span className="truncate font-serif text-lg leading-snug tracking-tight text-(--ink-solid) not-italic sm:text-xl">
               {paperPeriodTitle === modernPeriodTitle ? (
                 paperPeriodTitle
               ) : (
