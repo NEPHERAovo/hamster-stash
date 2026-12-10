@@ -103,7 +103,7 @@ describe('CategoryManageSubPage', () => {
     expect(screen.getByText('宠物')).toBeDefined();
 
     const dragHandles = screen.getAllByTitle('排序');
-    expect(dragHandles.length).toBe(3);
+    expect(dragHandles.length).toBe(4);
   });
 
   it('opens edit modal when clicking category row and updates category', async () => {
@@ -146,7 +146,7 @@ describe('CategoryManageSubPage', () => {
     render(<CategoryManageSubPage />);
 
     const handles = screen.getAllByTitle('排序');
-    expect(handles.length).toBe(3);
+    expect(handles.length).toBe(4);
 
     const dataTransfer = {
       effectAllowed: 'none',

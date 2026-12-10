@@ -170,27 +170,24 @@ export const CategoryManageSubPage: React.FC = () => {
     };
   }, []);
 
-  const activeCategories = useMemo(
+  const typeCategories = useMemo(
     () =>
       categories
-        .filter((c) => c.type === activeType && !c.isArchived)
+        .filter((c) => c.type === activeType)
         .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0)),
     [categories, activeType]
   );
 
-  const archivedCategories = useMemo(
-    () =>
-      categories
-        .filter((c) => c.type === activeType && c.isArchived)
-        .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0)),
-    [categories, activeType]
+  const activeCategoryCount = useMemo(
+    () => typeCategories.filter((c) => !c.isArchived).length,
+    [typeCategories]
   );
 
   const [dragList, setDragList] = useState<Category[] | null>(null);
   const dragListRef = useRef<Category[] | null>(null);
   dragListRef.current = dragList;
 
-  const displayActiveCategories = dragList ?? activeCategories;
+  const displayCategories = dragList ?? typeCategories;
 
   const commitReorder = useCallback(
     async (newList: Category[]) => {
@@ -209,7 +206,7 @@ export const CategoryManageSubPage: React.FC = () => {
       activeDragIndexRef.current = startIndex;
       setDraggingIndex(startIndex);
       setGhostPos({ x: clientX, y: clientY });
-      const initialList = [...activeCategories];
+      const initialList = [...typeCategories];
       dragListRef.current = initialList;
       setDragList(initialList);
 
@@ -254,7 +251,7 @@ export const CategoryManageSubPage: React.FC = () => {
         );
 
         if (targetIdx !== curIdx && targetIdx >= 0 && targetIdx < totalActiveRows) {
-          const currentList = dragListRef.current ?? [...activeCategories];
+          const currentList = dragListRef.current ?? [...typeCategories];
           const next = [...currentList];
           const [moved] = next.splice(curIdx, 1);
           next.splice(targetIdx, 0, moved);
@@ -302,7 +299,7 @@ export const CategoryManageSubPage: React.FC = () => {
       window.addEventListener('touchend', onWindowTouchEnd);
       window.addEventListener('touchcancel', onWindowTouchEnd);
     },
-    [activeCategories, commitReorder]
+    [typeCategories, commitReorder]
   );
 
   const handleRowTouchStart = useCallback(
@@ -356,7 +353,7 @@ export const CategoryManageSubPage: React.FC = () => {
   const handleDragStartHtml5 = (e: React.DragEvent, index: number) => {
     e.dataTransfer.effectAllowed = 'move';
     e.dataTransfer.setData('text/plain', String(index));
-    const initialList = [...activeCategories];
+    const initialList = [...typeCategories];
     dragListRef.current = initialList;
     setDragList(initialList);
     setDraggingIndex(index);
@@ -369,7 +366,7 @@ export const CategoryManageSubPage: React.FC = () => {
 
   const handleDragEnterHtml5 = (targetIndex: number) => {
     if (draggingIndex === null || draggingIndex === targetIndex) return;
-    const currentList = dragListRef.current ?? [...activeCategories];
+    const currentList = dragListRef.current ?? [...typeCategories];
     if (targetIndex >= currentList.length) return;
     const next = [...currentList];
     const [moved] = next.splice(draggingIndex, 1);
@@ -402,7 +399,7 @@ export const CategoryManageSubPage: React.FC = () => {
 
   const handleToggleActive = async (cat: Category) => {
     const isCurrentlyActive = !cat.isArchived;
-    if (isCurrentlyActive && activeCategories.length <= 1) {
+    if (isCurrentlyActive && activeCategoryCount <= 1) {
       toast.error('至少需保留一个可用分类');
       return;
     }
@@ -469,7 +466,7 @@ export const CategoryManageSubPage: React.FC = () => {
   };
 
   const handleRemove = async (cat: Category) => {
-    if (activeCategories.length <= 1 && !cat.isArchived) {
+    if (activeCategoryCount <= 1 && !cat.isArchived) {
       toast.error('至少需保留一个可用分类');
       return;
     }
@@ -505,8 +502,8 @@ export const CategoryManageSubPage: React.FC = () => {
     submitLabel = '保存修改';
   }
 
-  const draggingCat = draggingIndex !== null ? displayActiveCategories[draggingIndex] : null;
-  const totalCategoryCount = displayActiveCategories.length + archivedCategories.length;
+  const draggingCat = draggingIndex !== null ? displayCategories[draggingIndex] : null;
+  const totalCategoryCount = displayCategories.length;
 
   return (
     <div className="w-full space-y-4 px-4 pt-2 pb-28 select-none">
@@ -536,7 +533,7 @@ export const CategoryManageSubPage: React.FC = () => {
           divided
           className="shadow-xs"
         >
-          {displayActiveCategories.map((cat, idx) => (
+          {displayCategories.map((cat, idx) => (
             <SwipeableCategoryRow
               key={cat.id}
               cat={cat}
@@ -559,34 +556,6 @@ export const CategoryManageSubPage: React.FC = () => {
           ))}
         </PaperCard>
       </div>
-
-      {archivedCategories.length > 0 && (
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between px-1 font-mono text-xs text-(--ink-tertiary)">
-            <span>已停用</span>
-            <span>{archivedCategories.length} 项</span>
-          </div>
-          <PaperCard
-            rounded="lg"
-            padding="none"
-            divided
-            className="shadow-xs"
-          >
-            {archivedCategories.map((cat, idx) => (
-              <SwipeableCategoryRow
-                key={cat.id}
-                cat={cat}
-                index={displayActiveCategories.length + idx}
-                isDragging={false}
-                showDragHandle={false}
-                onSelect={openEditModal}
-                onDelete={handleRemove}
-                onToggleActive={handleToggleActive}
-              />
-            ))}
-          </PaperCard>
-        </div>
-      )}
 
       {ghostPos && draggingCat && typeof document !== 'undefined' &&
         createPortal(

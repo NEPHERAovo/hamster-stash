@@ -118,7 +118,7 @@ export const DataManageSubPage: React.FC<DataManageSubPageProps> = ({
         <SettingRow
           icon={<UploadSimple className="stroke-1.75 size-3.5" />}
           title="导入账本"
-          value={<span>CSV · XLSX</span>}
+          value={<span>CSV / XLSX</span>}
           onClick={onOpenImport}
           chevron
         />

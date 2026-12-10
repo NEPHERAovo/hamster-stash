@@ -72,8 +72,8 @@ export const ImportStep3CategoryMatch: React.FC<ImportStep3CategoryMatchProps> =
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-3 rounded-(--radius-md) border border-(--rule-hairline) bg-(--paper-sheet) p-3 text-xs shadow-xs">
         <span className="text-[11px] text-(--ink-secondary)">
-          共 {extractedCategoryStats.length} 个分类
-          {missingCategoryCount > 0 ? ` · 未匹配 ${missingCategoryCount} 项` : ' · 已全部匹配'}
+          共 {extractedCategoryStats.length} 个分类，
+          {missingCategoryCount > 0 ? `未匹配 ${missingCategoryCount} 项` : '已全部匹配'}
         </span>
         <PaperButton
           variant="secondary"
@@ -189,7 +189,7 @@ export const ImportStep3CategoryMatch: React.FC<ImportStep3CategoryMatchProps> =
             )}
             {preFilterSummary.wealthDailyRowCount > 0 && (
               <span className="inline-flex items-center rounded-(--badge-radius) bg-(--color-income-bg) px-2 py-0.5 text-(--color-income)">
-                理财日收益 {preFilterSummary.wealthDailyRowCount} 笔 · 按月汇总
+                理财日收益 {preFilterSummary.wealthDailyRowCount} 笔（按月汇总）
               </span>
             )}
             {preFilterSummary.invalidAmountCount > 0 && (

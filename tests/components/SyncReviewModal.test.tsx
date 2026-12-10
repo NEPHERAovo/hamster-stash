@@ -261,8 +261,9 @@ describe('SyncReviewModal', () => {
       />
     );
 
-    expect(screen.getByText('深色 · 液态玻璃 · 幽林松柏')).toBeInTheDocument();
-    expect(screen.getByText('浅色 · 手帐拟物 · 竹青素笺')).toBeInTheDocument();
+    expect(screen.getByText('深色 / 液态玻璃 / 幽林松柏')).toBeInTheDocument();
+    expect(screen.getByText('浅色 / 手帐拟物 / 竹青素笺')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '确认合并' })).toBeInTheDocument();
     expect(screen.getByText('已启用')).toBeInTheDocument();
     expect(screen.getByText('已停用')).toBeInTheDocument();
   });

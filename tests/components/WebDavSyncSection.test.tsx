@@ -316,7 +316,8 @@ describe('WebDavSyncSection', () => {
     expect(await screen.findByText('同步前快照')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '查看' }));
 
-    expect(await screen.findByText('12 笔流水 · 3 个账户')).toBeInTheDocument();
+    expect(await screen.findByText('12 笔流水')).toBeInTheDocument();
+    expect(screen.getByText('3 个账户')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '回滚' }));
 
     await vi.waitFor(() => {

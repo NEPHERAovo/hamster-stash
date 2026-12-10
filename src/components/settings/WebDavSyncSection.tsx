@@ -937,10 +937,9 @@ export const WebDavSyncSection: React.FC = () => {
                           请求将转发至你指定的私有反代网关，数据仅在私有节点流转；自建服务需返回允许跨域头与 WebDAV 动词。
                         </div>
                         <PaperButton
-                          variant="ghost"
+                          variant="secondary"
                           size="xs"
                           onClick={() => setGuideModal('worker')}
-                          className="h-5 px-1.5 text-[10px] text-(--color-accent)"
                         >
                           查看 Cloudflare Worker 脚本参考
                         </PaperButton>
@@ -1122,8 +1121,9 @@ export const WebDavSyncSection: React.FC = () => {
                       <div className="font-mono text-[11px] font-medium text-(--ink-primary)">
                         {formatSyncTime(snap.createdAt)}
                       </div>
-                      <div className="font-mono text-[10px] text-(--ink-tertiary)">
-                        {snap.transactionCount} 笔流水 · {snap.accountCount} 个账户
+                      <div className="flex items-center gap-2.5 font-mono text-[10px] text-(--ink-tertiary)">
+                        <span>{snap.transactionCount} 笔流水</span>
+                        <span>{snap.accountCount} 个账户</span>
                       </div>
                     </div>
                     <PaperButton

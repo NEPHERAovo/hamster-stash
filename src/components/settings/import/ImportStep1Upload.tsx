@@ -141,8 +141,9 @@ export const ImportStep1Upload: React.FC<ImportStep1UploadProps> = ({
             </PaperChip>
           </div>
         )}
-        <div className="font-mono text-[11px] text-(--ink-tertiary)">
-          {fileSizeStr} · 共 {rowCount} 行
+        <div className="flex items-center justify-center gap-2.5 font-mono text-[11px] text-(--ink-tertiary)">
+          <span>{fileSizeStr}</span>
+          <span>共 {rowCount} 行</span>
         </div>
         {selectedFiles.length > 1 && onRemoveFile && (
           <div
@@ -234,7 +235,7 @@ export const ImportStep1Upload: React.FC<ImportStep1UploadProps> = ({
                 size="flush"
                 onClick={() => onSelectPreset(preset.id)}
                 className={cn(
-                  'flex h-auto flex-col items-start gap-1.5 rounded-(--radius-md) border p-3 text-left font-normal transition-all',
+                  'flex h-auto flex-col items-start gap-1.5 rounded-(--radius-md) border p-3 text-left font-normal whitespace-normal transition-all',
                   isSelected
                     ? 'border-(--ink-primary) bg-(--paper-sheet) shadow-xs ring-1 ring-(--ink-primary)'
                     : 'border-(--rule-hairline) bg-(--paper-sheet) hover:border-(--ink-tertiary)'

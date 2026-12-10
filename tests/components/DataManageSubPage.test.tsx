@@ -21,7 +21,7 @@ describe('DataManageSubPage', () => {
     expect(screen.getByText('账目导入与导出')).toBeInTheDocument();
     expect(screen.getByText('导入账本')).toBeInTheDocument();
     expect(screen.getByText('导出账本')).toBeInTheDocument();
-    expect(screen.getByText('CSV · XLSX')).toBeInTheDocument();
+    expect(screen.getByText('CSV / XLSX')).toBeInTheDocument();
     expect(screen.getByText('CSV')).toBeInTheDocument();
 
     fireEvent.click(screen.getByText('导入账本'));
