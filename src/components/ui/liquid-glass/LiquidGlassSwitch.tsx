@@ -355,6 +355,7 @@ export const LiquidGlassSwitch: React.FC<PaperSwitchProps> = ({
         type="button"
         role="switch"
         aria-checked={checked}
+        data-checked={checked ? 'true' : 'false'}
         aria-label={ariaLabel}
         title={title || ariaLabel}
         disabled={disabled}
@@ -385,10 +386,10 @@ export const LiquidGlassSwitch: React.FC<PaperSwitchProps> = ({
         />
         {!glActive && (
           <span
+            data-checked={checked ? 'true' : 'false'}
             className={cn(
               'liquid-switch-thumb pointer-events-none absolute top-1/2 block size-3.5 -translate-y-1/2 rounded-full bg-(--paper-sheet) shadow-2xs',
-              animate && 'transition-all duration-200',
-              checked ? 'left-[18px]' : 'left-0.5'
+              animate && 'transition-all duration-200'
             )}
           />
         )}

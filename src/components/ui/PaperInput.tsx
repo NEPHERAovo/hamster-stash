@@ -40,9 +40,9 @@ export const PaperInput = React.forwardRef<HTMLInputElement, PaperInputProps>(
       }
     };
     const variantStyles = {
-      sunken: 'bg-(--paper-sunken) border-(--rule-hairline) focus-within:border-(--border-strong)',
-      surface: 'paper-glass-blur bg-(--paper-sheet) border-(--rule-hairline) focus-within:border-(--border-strong) shadow-(--shadow-xs)',
-      ghost: 'bg-transparent border-transparent focus-within:border-(--rule-strong) focus-within:bg-(--paper-sheet)',
+      sunken: 'bg-(--paper-sunken) border-(--rule-hairline) focus-within:border-(--ink-primary)',
+      surface: 'paper-glass-blur bg-(--paper-sheet) border-(--rule-hairline) focus-within:border-(--ink-primary) shadow-(--shadow-xs)',
+      ghost: 'bg-transparent border-transparent focus-within:border-(--ink-primary) focus-within:bg-(--paper-sheet)',
     };
 
     const sizeStyles = {
@@ -94,9 +94,9 @@ export const PaperInput = React.forwardRef<HTMLInputElement, PaperInputProps>(
         {clearable && hasValue && onClear && !disabled && (
           <button
             type="button"
-            aria-label="清除搜索"
+            aria-label={isSearchField ? '清除搜索' : '清除输入'}
             onClick={onClear}
-            className="liquid-search-clear ml-1 shrink-0 cursor-pointer rounded-full p-0.5 text-(--ink-tertiary) transition-all duration-150 hover:bg-(--paper-sunken) hover:text-(--ink-primary) active:scale-90"
+            className="liquid-search-clear relative ml-1 shrink-0 cursor-pointer rounded-full p-0.5 text-(--ink-tertiary) transition-all duration-150 after:absolute after:-inset-1.5 after:content-[''] hover:bg-(--paper-sunken) hover:text-(--ink-primary) active:scale-90"
           >
             <X className="size-3.5 stroke-2" />
           </button>

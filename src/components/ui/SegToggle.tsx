@@ -57,6 +57,8 @@ export function SegToggle<T extends string | number>(props: SegToggleProps<T>) {
           <button
             key={useIosOverlay ? undefined : String(option.value)}
             type="button"
+            aria-pressed={isSelected}
+            data-seg-btn="true"
             onClick={handleSelect}
             className={cn(
               'inline-flex flex-1 cursor-pointer items-center justify-center gap-1 rounded-(--toggle-item-radius) font-medium whitespace-nowrap tabular-nums transition-[color,background-color,box-shadow] duration-150',

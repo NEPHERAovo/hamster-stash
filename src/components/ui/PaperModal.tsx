@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useId } from 'react';
 import { createPortal } from 'react-dom';
 import { XIcon as X } from '@phosphor-icons/react';
 import { cn } from '../../utils/cn';
@@ -25,6 +25,7 @@ export const PaperModal: React.FC<PaperModalProps> = ({
   children,
   className,
 }) => {
+  const titleId = useId();
   const { shouldRender, backdropRef, sheetRef, closeWithAnimation } = useSheetDismissGesture({
     isOpen,
     onClose,
@@ -42,6 +43,7 @@ export const PaperModal: React.FC<PaperModalProps> = ({
       )}
       role="dialog"
       aria-modal="true"
+      aria-labelledby={title ? titleId : undefined}
     >
       <div
         ref={backdropRef}
@@ -60,9 +62,8 @@ export const PaperModal: React.FC<PaperModalProps> = ({
       >
         {showHandle && (
           <div
-            className="flex cursor-pointer items-center justify-center py-2.5 select-none"
-            onClick={() => closeWithAnimation(240)}
-            title="关闭"
+            className="flex items-center justify-center py-2.5 select-none"
+            aria-hidden="true"
           >
             <div className="h-1 w-9 rounded-full bg-(--ink-tertiary)/30" />
           </div>
@@ -72,7 +73,7 @@ export const PaperModal: React.FC<PaperModalProps> = ({
           <div className="flex shrink-0 items-start justify-between border-b border-(--rule-hairline)/60 px-4 pt-3.5 pb-2.5">
             <div>
               {title && (
-                <h3 className="text-base font-semibold text-(--ink-primary)">
+                <h3 id={titleId} className="text-base font-semibold text-(--ink-primary)">
                   {title}
                 </h3>
               )}
@@ -88,8 +89,9 @@ export const PaperModal: React.FC<PaperModalProps> = ({
               <button
                 type="button"
                 onClick={() => closeWithAnimation(240)}
-                className="cursor-pointer rounded-full p-1 text-(--ink-tertiary) transition-colors hover:bg-(--paper-sunken) hover:text-(--ink-primary)"
+                className="paper-icon-btn relative cursor-pointer rounded-full p-1 text-(--ink-tertiary) transition-colors hover:bg-(--paper-sunken) hover:text-(--ink-primary)"
                 title="关闭"
+                aria-label="关闭"
               >
                 <X className="size-4" />
               </button>

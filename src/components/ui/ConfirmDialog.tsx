@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useConfirmStore } from '../../stores/useConfirmStore';
 import { PaperButton } from './PaperButton';
@@ -8,6 +8,8 @@ import { useCloseWatcher } from '../../hooks/useCloseWatcher';
 
 export const ConfirmDialog: React.FC = () => {
   const [mounted, setMounted] = useState(false);
+  const cancelBtnRef = useRef<HTMLButtonElement>(null);
+  const confirmBtnRef = useRef<HTMLButtonElement>(null);
   const isOpen = useConfirmStore((s) => s.isOpen);
   const options = useConfirmStore((s) => s.options);
   const handleResolve = useConfirmStore((s) => s.handleResolve);
@@ -22,18 +24,10 @@ export const ConfirmDialog: React.FC = () => {
   });
 
   useEffect(() => {
-    if (!isOpen) return;
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        handleResolve(true);
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, handleResolve]);
+    if (!mounted || !isOpen || !options) return;
+    const target = options.isDestructive ? cancelBtnRef.current : confirmBtnRef.current;
+    target?.focus();
+  }, [mounted, isOpen, options]);
 
   if (!mounted || !isOpen || !options) {
     return null;
@@ -81,6 +75,7 @@ export const ConfirmDialog: React.FC = () => {
 
         <div className="mt-1 flex items-center gap-2.5 border-t border-dashed border-(--rule-hairline)/60 pt-4">
           <PaperButton
+            ref={cancelBtnRef}
             type="button"
             variant="sunken"
             size="sm"
@@ -91,6 +86,7 @@ export const ConfirmDialog: React.FC = () => {
           </PaperButton>
           <div className="relative flex-1">
             <PaperButton
+              ref={confirmBtnRef}
               type="button"
               variant={options.isDestructive ? 'danger' : 'primary'}
               size="sm"

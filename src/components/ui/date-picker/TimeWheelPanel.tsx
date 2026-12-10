@@ -76,6 +76,16 @@ const TimeWheelColumn: React.FC<TimeWheelColumnProps> = ({
         lastHapticIdxRef.current = centerIdx;
         triggerHaptic('tick');
       }
+      if (
+        (isUserScrollingRef.current || isDraggingRef.current) &&
+        centerIdx !== activeIdxRef.current
+      ) {
+        activeIdxRef.current = centerIdx;
+        const liveVal = items[centerIdx];
+        if (liveVal && liveVal !== selectedValueRef.current) {
+          onChangeRef.current(liveVal);
+        }
+      }
 
       for (let i = startI; i <= endI; i++) {
         const el = nodes[i];
@@ -108,7 +118,7 @@ const TimeWheelColumn: React.FC<TimeWheelColumnProps> = ({
 
       visibleRangeRef.current = [nextMin, nextMax];
     },
-    []
+    [items]
   );
 
   const commitSettledPosition = useCallback(
@@ -168,8 +178,14 @@ const TimeWheelColumn: React.FC<TimeWheelColumnProps> = ({
         ph.vel *= Math.exp(-dragDecay * dt);
 
         if (outOfBounds && Math.abs(ph.vel) < 160) {
+          const boundIdx = ph.pos < 0 ? 0 : items.length - 1;
           ph.targetPos = ph.pos < 0 ? 0 : maxScroll;
           ph.mode = 'snap';
+          const boundVal = items[boundIdx];
+          if (boundVal && boundVal !== selectedValueRef.current) {
+            activeIdxRef.current = boundIdx;
+            onChangeRef.current(boundVal);
+          }
         } else if (!outOfBounds && Math.abs(ph.vel) < 95) {
           const snappedIdx = Math.max(
             0,
@@ -177,6 +193,11 @@ const TimeWheelColumn: React.FC<TimeWheelColumnProps> = ({
           );
           ph.targetPos = snappedIdx * TIME_ITEM_HEIGHT;
           ph.mode = 'snap';
+          const snappedVal = items[snappedIdx];
+          if (snappedVal && snappedVal !== selectedValueRef.current) {
+            activeIdxRef.current = snappedIdx;
+            onChangeRef.current(snappedVal);
+          }
         }
         applyCylinderProjection(ph.pos);
       } else if (ph.mode === 'snap') {
@@ -202,7 +223,7 @@ const TimeWheelColumn: React.FC<TimeWheelColumnProps> = ({
     };
 
     rafIdRef.current = requestAnimationFrame(tick);
-  }, [applyCylinderProjection, commitSettledPosition, items.length, maxScroll]);
+  }, [applyCylinderProjection, commitSettledPosition, items, maxScroll]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -367,6 +388,12 @@ const TimeWheelColumn: React.FC<TimeWheelColumnProps> = ({
       ph.targetPos = snappedIdx * TIME_ITEM_HEIGHT;
       ph.vel = clampedVel * 0.25;
       ph.mode = 'snap';
+      const snappedVal = items[snappedIdx];
+      if (snappedVal && snappedVal !== selectedValueRef.current) {
+        activeIdxRef.current = snappedIdx;
+        setActiveIdx(snappedIdx);
+        onChangeRef.current(snappedVal);
+      }
     }
     startAnimation();
   };

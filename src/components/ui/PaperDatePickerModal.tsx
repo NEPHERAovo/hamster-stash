@@ -375,11 +375,16 @@ export const PaperDatePickerModal: React.FC<PaperDatePickerModalProps> = ({
           {['今天', '昨天', '前天'].map((label, idx) => {
             const targetDate = idx === 0 ? todayDate() : addDaysToToday(-idx);
             const isSelected = selectedDate === targetDate;
+            const isDisabled =
+              Boolean(minDate && targetDate < minDate) ||
+              Boolean(maxDate && targetDate > maxDate);
             return (
               <button
                 key={label}
                 type="button"
+                disabled={isDisabled}
                 onClick={() => {
+                  if (isDisabled) return;
                   setSelectedDate(targetDate);
                   setViewMonth(parseLocalDate(targetDate));
                 }}
@@ -387,7 +392,8 @@ export const PaperDatePickerModal: React.FC<PaperDatePickerModalProps> = ({
                   'cursor-pointer rounded-(--badge-radius) px-2.5 py-0.5 font-mono text-xs transition-colors',
                   isSelected
                     ? 'bg-(--btn-primary-bg) font-semibold text-(--btn-primary-fg)'
-                    : 'bg-(--paper-sunken)/70 text-(--ink-secondary) hover:bg-(--paper-sunken) hover:text-(--ink-primary)'
+                    : 'bg-(--paper-sunken)/70 text-(--ink-secondary) hover:bg-(--paper-sunken) hover:text-(--ink-primary)',
+                  isDisabled && 'pointer-events-none opacity-35'
                 )}
               >
                 {label}
@@ -399,28 +405,63 @@ export const PaperDatePickerModal: React.FC<PaperDatePickerModalProps> = ({
     }
 
     if (mode === 'range') {
+      const clampDate = (d: string) => {
+        if (minDate && d < minDate) return minDate;
+        if (maxDate && d > maxDate) return maxDate;
+        return d;
+      };
       return (
-        <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
-          {rangeQuickPresets.map((preset) => (
-            <button
-              key={preset.label}
-              type="button"
-              onClick={() => {
-                const nextRange = preset.getRange();
-                setRange(nextRange);
-                setRangeStage('auto-start');
-                const targetMonth = parseLocalDate(nextRange.end);
-                if (targetMonth.isValid()) {
-                  setViewMonth(targetMonth);
-                  setYearPageStart(Math.floor(targetMonth.year() / 12) * 12);
-                }
-                setSubView('calendar');
-              }}
-              className="shrink-0 cursor-pointer rounded-(--badge-radius) bg-(--paper-sunken)/70 px-2 py-0.5 font-mono text-[11px] text-(--ink-secondary) hover:bg-(--paper-sunken) hover:text-(--ink-primary)"
-            >
-              {preset.label}
-            </button>
-          ))}
+        <div className="relative min-w-0 flex-1">
+          <div className="no-scrollbar flex min-w-0 items-center gap-1 overflow-x-auto pr-4">
+            {rangeQuickPresets.map((preset) => {
+              const raw = preset.getRange();
+              const isOutOfBounds =
+                Boolean(minDate && raw.end < minDate) ||
+                Boolean(maxDate && raw.start > maxDate);
+              const clampedStart = clampDate(raw.start);
+              const clampedEnd = clampDate(raw.end);
+              const nextRange =
+                clampedStart <= clampedEnd
+                  ? { start: clampedStart, end: clampedEnd }
+                  : { start: clampedEnd, end: clampedStart };
+              const isPresetActive =
+                !isOutOfBounds &&
+                range.start === nextRange.start &&
+                range.end === nextRange.end;
+              return (
+                <button
+                  key={preset.label}
+                  type="button"
+                  disabled={isOutOfBounds}
+                  aria-pressed={isPresetActive}
+                  onClick={() => {
+                    if (isOutOfBounds) return;
+                    setRange(nextRange);
+                    setRangeStage('auto-start');
+                    const targetMonth = parseLocalDate(nextRange.end);
+                    if (targetMonth.isValid()) {
+                      setViewMonth(targetMonth);
+                      setYearPageStart(Math.floor(targetMonth.year() / 12) * 12);
+                    }
+                    setSubView('calendar');
+                  }}
+                  className={cn(
+                    'shrink-0 cursor-pointer rounded-(--badge-radius) px-2 py-0.5 font-mono text-[11px] transition-colors',
+                    isPresetActive
+                      ? 'bg-(--btn-primary-bg) font-semibold text-(--btn-primary-fg)'
+                      : 'bg-(--paper-sunken)/70 text-(--ink-secondary) hover:bg-(--paper-sunken) hover:text-(--ink-primary)',
+                    isOutOfBounds && 'pointer-events-none opacity-35'
+                  )}
+                >
+                  {preset.label}
+                </button>
+              );
+            })}
+          </div>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 right-0 w-5 bg-linear-to-l from-(--paper-sheet) to-transparent"
+          />
         </div>
       );
     }
@@ -445,11 +486,11 @@ export const PaperDatePickerModal: React.FC<PaperDatePickerModalProps> = ({
         aria-hidden="true"
       />
 
-      <div className="paper-card relative w-full max-w-sm overflow-hidden rounded-(--radius-md) border border-(--rule-hairline) bg-(--paper-sheet) p-4 shadow-xl select-none sm:p-5">
-        <div className="flex items-center justify-between gap-2 border-b border-dashed border-(--rule-hairline)/60 pb-2.5">
+      <div className="paper-card relative flex max-h-[90dvh] w-full max-w-sm flex-col overflow-hidden rounded-(--radius-md) border border-(--rule-hairline) bg-(--paper-sheet) p-4 shadow-xl select-none sm:p-5">
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-dashed border-(--rule-hairline)/60 pb-2.5">
           {renderHeaderLeft()}
 
-          <div className="flex items-center gap-1">
+          <div className="flex shrink-0 items-center gap-1">
             {subView === 'year' && (
               <>
                 <PaperIconButton
@@ -496,39 +537,41 @@ export const PaperDatePickerModal: React.FC<PaperDatePickerModalProps> = ({
           </div>
         </div>
 
-        <DatePickerSubViews
-          mode={mode}
-          subView={subView}
-          onChangeSubView={setSubView}
-          viewMonth={viewMonth}
-          yearPageStart={yearPageStart}
-          selectedYear={selectedYear}
-          selectedMonth={selectedMonth}
-          selectedDate={selectedDate}
-          range={range}
-          minDate={minDate}
-          maxDate={maxDate}
-          calendarDays={calendarDays}
-          onSelectYear={handleSelectYear}
-          onSelectMonth={handleSelectMonth}
-          onSelectDay={handleSelectDay}
-          onPrevMonth={() => setViewMonth((prev) => prev.subtract(1, 'month'))}
-          onNextMonth={() => setViewMonth((prev) => prev.add(1, 'month'))}
-        />
-
-        {subView === 'calendar' && mode === 'datetime' && (
-          <TimeWheelPanel selectedTime={selectedTime} onChangeTime={setSelectedTime} />
-        )}
-
-        {mode === 'range' && (
-          <RangeSummaryBar
+        <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto">
+          <DatePickerSubViews
+            mode={mode}
+            subView={subView}
+            onChangeSubView={setSubView}
+            viewMonth={viewMonth}
+            yearPageStart={yearPageStart}
+            selectedYear={selectedYear}
+            selectedMonth={selectedMonth}
+            selectedDate={selectedDate}
             range={range}
-            stage={rangeStage}
-            onToggleEndpoint={handleToggleRangeEndpoint}
+            minDate={minDate}
+            maxDate={maxDate}
+            calendarDays={calendarDays}
+            onSelectYear={handleSelectYear}
+            onSelectMonth={handleSelectMonth}
+            onSelectDay={handleSelectDay}
+            onPrevMonth={() => setViewMonth((prev) => prev.subtract(1, 'month'))}
+            onNextMonth={() => setViewMonth((prev) => prev.add(1, 'month'))}
           />
-        )}
 
-        <div className="mt-3.5 flex items-center gap-2 border-t border-dashed border-(--rule-hairline)/60 pt-3">
+          {subView === 'calendar' && mode === 'datetime' && (
+            <TimeWheelPanel selectedTime={selectedTime} onChangeTime={setSelectedTime} />
+          )}
+
+          {mode === 'range' && (
+            <RangeSummaryBar
+              range={range}
+              stage={rangeStage}
+              onToggleEndpoint={handleToggleRangeEndpoint}
+            />
+          )}
+        </div>
+
+        <div className="mt-3.5 flex shrink-0 items-center gap-2 border-t border-dashed border-(--rule-hairline)/60 pt-3">
           <PaperButton
             type="button"
             variant="sunken"

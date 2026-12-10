@@ -33,7 +33,7 @@ export const PaperDayPicker: React.FC<PaperDayPickerProps> = ({
     >
       <div className="flex items-center justify-between">
         <span className="font-mono text-[11px] text-(--ink-tertiary)">
-          {title} (1-31日)
+          {title}
         </span>
         <button
           type="button"

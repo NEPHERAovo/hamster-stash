@@ -37,7 +37,7 @@ export const RangeSummaryBar: React.FC<RangeSummaryBarProps> = ({
       pinned && 'border-(--color-accent) bg-(--color-accent-bg) text-(--ink-solid)',
       !pinned &&
         pending &&
-        'border-dashed border-(--border-strong) bg-(--paper-sunken)/85 text-(--ink-solid)',
+        'border-dashed border-(--color-accent) bg-(--color-accent-bg)/35 text-(--ink-solid)',
       !pinned &&
         !pending &&
         'border-(--rule-hairline) bg-(--paper-sunken)/60 text-(--ink-primary) hover:border-(--border-strong) hover:bg-(--paper-sunken)'
@@ -60,9 +60,14 @@ export const RangeSummaryBar: React.FC<RangeSummaryBarProps> = ({
         >
           <span className="flex w-full items-center justify-between font-mono text-[10px] leading-none text-(--ink-tertiary)">
             <span className={cn(isStartPinned && 'font-semibold text-(--color-accent)')}>开始</span>
-            {isStartPinned && (
-              <PushPin weight="fill" className="size-3 shrink-0 text-(--color-accent)" aria-hidden="true" />
-            )}
+            <PushPin
+              weight={isStartPinned ? 'fill' : 'regular'}
+              className={cn(
+                'size-3 shrink-0',
+                isStartPinned ? 'text-(--color-accent)' : 'text-(--ink-faint)'
+              )}
+              aria-hidden="true"
+            />
           </span>
           <span className="mt-1 truncate font-mono text-xs font-semibold tabular-nums">
             {range.start || '----'}
@@ -83,19 +88,30 @@ export const RangeSummaryBar: React.FC<RangeSummaryBarProps> = ({
             <span
               className={cn(
                 isEndPinned && 'font-semibold text-(--color-accent)',
-                isEndPending && 'font-semibold text-(--ink-solid)'
+                isEndPending && 'font-semibold text-(--color-accent)'
               )}
             >
               结束
             </span>
-            {isEndPinned && (
-              <PushPin weight="fill" className="size-3 shrink-0 text-(--color-accent)" aria-hidden="true" />
-            )}
-            {isEndPending && (
-              <span className="size-1.5 shrink-0 rounded-full bg-(--color-accent)" aria-hidden="true" />
+            {isEndPending ? (
+              <span className="font-mono text-[9px] font-semibold text-(--color-accent)">待选</span>
+            ) : (
+              <PushPin
+                weight={isEndPinned ? 'fill' : 'regular'}
+                className={cn(
+                  'size-3 shrink-0',
+                  isEndPinned ? 'text-(--color-accent)' : 'text-(--ink-faint)'
+                )}
+                aria-hidden="true"
+              />
             )}
           </span>
-          <span className="mt-1 truncate font-mono text-xs font-semibold tabular-nums">
+          <span
+            className={cn(
+              'mt-1 truncate font-mono text-xs font-semibold tabular-nums',
+              isEndPending && 'text-(--ink-tertiary)'
+            )}
+          >
             {range.end || '----'}
           </span>
         </button>

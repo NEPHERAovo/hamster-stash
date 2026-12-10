@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { CalendarBlankIcon as CalendarBlank } from '@phosphor-icons/react';
+import { CalendarBlankIcon as CalendarBlank, XIcon as X } from '@phosphor-icons/react';
 import { cn } from '../../utils/cn';
 import { PaperButton, type PaperButtonProps } from './PaperButton';
 import {
@@ -16,6 +16,8 @@ export interface PaperDateFieldBaseProps {
   size?: PaperButtonProps['size'];
   variant?: 'sunken' | 'secondary';
   iconPosition?: 'left' | 'right';
+  clearable?: boolean;
+  onClear?: () => void;
   className?: string;
   disabled?: boolean;
   'aria-label'?: string;
@@ -47,6 +49,8 @@ export const PaperDateField: React.FC<PaperDateFieldProps> = (props) => {
     size = 'sm',
     variant = 'sunken',
     iconPosition = 'left',
+    clearable = false,
+    onClear,
     className,
     disabled = false,
   } = props;
@@ -59,36 +63,65 @@ export const PaperDateField: React.FC<PaperDateFieldProps> = (props) => {
   );
   const iconNode = <CalendarBlank className={iconClass} />;
 
+  const isEmpty =
+    props.mode === 'range'
+      ? !props.rangeValue.start && !props.rangeValue.end
+      : !props.value;
+
   let resolvedText = displayText;
   if (resolvedText === undefined) {
     if (props.mode === 'range') {
-      resolvedText = `${props.rangeValue.start} 至 ${props.rangeValue.end}`;
+      resolvedText = isEmpty
+        ? placeholder
+        : `${props.rangeValue.start || '----'} 至 ${props.rangeValue.end || '----'}`;
     } else {
       resolvedText = props.value || placeholder;
     }
   }
 
+  const showClear = clearable && !isEmpty && !disabled && Boolean(onClear);
+
+  const triggerButton = (
+    <PaperButton
+      type="button"
+      variant={variant}
+      size={size}
+      fullWidth
+      disabled={disabled}
+      aria-label={ariaLabel}
+      onClick={() => setIsOpen(true)}
+      leftIcon={iconPosition === 'left' ? iconNode : undefined}
+      rightIcon={iconPosition === 'right' ? iconNode : undefined}
+      className={cn(
+        iconPosition === 'right' ? 'justify-between font-normal' : 'justify-start gap-2',
+        variant === 'sunken' && 'border-(--rule-hairline) px-2.5 hover:border-(--border-strong)',
+        showClear && 'pr-7',
+        'font-mono text-xs',
+        isEmpty && displayText === undefined ? 'text-(--ink-tertiary)' : 'text-(--ink-primary)',
+        className
+      )}
+    >
+      <span className="truncate">{resolvedText}</span>
+    </PaperButton>
+  );
+
   return (
     <>
-      <PaperButton
-        type="button"
-        variant={variant}
-        size={size}
-        fullWidth
-        disabled={disabled}
-        aria-label={ariaLabel}
-        onClick={() => setIsOpen(true)}
-        leftIcon={iconPosition === 'left' ? iconNode : undefined}
-        rightIcon={iconPosition === 'right' ? iconNode : undefined}
-        className={cn(
-          iconPosition === 'right' ? 'justify-between font-normal' : 'justify-start gap-2',
-          variant === 'sunken' && 'border-(--rule-hairline) px-2.5 hover:border-(--border-strong)',
-          'font-mono text-xs text-(--ink-primary)',
-          className
-        )}
-      >
-        <span className="truncate">{resolvedText}</span>
-      </PaperButton>
+      {showClear ? (
+        <div className="relative w-full">
+          {triggerButton}
+          <button
+            type="button"
+            aria-label="清除日期"
+            onClick={onClear}
+            className="paper-icon-btn absolute top-1/2 right-1.5 flex size-5 -translate-y-1/2 items-center justify-center rounded-full text-(--ink-tertiary) hover:bg-(--paper-hover) hover:text-(--ink-primary)"
+          >
+            <X className="size-3 stroke-2" />
+          </button>
+        </div>
+      ) : (
+        triggerButton
+      )}
 
       {props.mode === 'range' ? (
         <PaperDatePickerModal

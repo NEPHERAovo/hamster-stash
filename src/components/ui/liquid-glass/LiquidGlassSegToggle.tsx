@@ -72,7 +72,10 @@ function paintSegmentedContent<T extends string | number>(
     const svgEl = btn.querySelector('svg');
     const iconSize = svgEl ? 13 : 0;
     const iconGap = svgEl ? 4 : 0;
-    const totalW = iconSize + iconGap + labelW + countW;
+    const availW = Math.max(12, btnW - 8);
+    const maxLabelW = Math.max(8, availW - iconSize - iconGap - countW);
+    const clampedLabelW = Math.min(labelW, maxLabelW);
+    const totalW = iconSize + iconGap + clampedLabelW + countW;
     let cursorX = cx - totalW * 0.5;
 
     if (svgEl && typeof Path2D !== 'undefined') {
@@ -98,8 +101,8 @@ function paintSegmentedContent<T extends string | number>(
     ctx.fillStyle = inkColor;
     ctx.font = `600 ${fontSize}px ${fontFamily}`;
     ctx.textAlign = 'left';
-    ctx.fillText(opt.label, cursorX, cy + 0.5);
-    cursorX += labelW;
+    ctx.fillText(opt.label, cursorX, cy + 0.5, maxLabelW);
+    cursorX += clampedLabelW;
 
     if (countText) {
       ctx.save();
@@ -603,6 +606,8 @@ export function LiquidGlassSegToggle<T extends string | number>({
               btnRefs.current[idx] = el;
             }}
             type="button"
+            aria-pressed={isSelected}
+            data-seg-btn="true"
             data-selected={isSelected}
             onClick={() => {
               if (suppressClickRef.current) {

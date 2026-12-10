@@ -22,10 +22,7 @@ export const PwaUpdateBanner: React.FC = () => {
           </div>
           <div className="min-w-0">
             <div className="truncate text-xs font-semibold text-(--ink-primary)">
-              发现新版本资源
-            </div>
-            <div className="truncate text-[10px] text-(--ink-tertiary)">
-              点击更新以加载最新离线缓存
+              发现新版本
             </div>
           </div>
         </div>

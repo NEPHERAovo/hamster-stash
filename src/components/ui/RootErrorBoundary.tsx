@@ -12,7 +12,7 @@ interface State {
   hasError: boolean;
   error: Error | null;
   componentStack: string | null;
-  isExporting: boolean;
+  exportingFormat: 'csv' | 'json' | null;
   copied: boolean;
 }
 
@@ -21,7 +21,7 @@ export class RootErrorBoundary extends Component<Props, State> {
     hasError: false,
     error: null,
     componentStack: null,
-    isExporting: false,
+    exportingFormat: null,
     copied: false,
   };
 
@@ -59,7 +59,7 @@ export class RootErrorBoundary extends Component<Props, State> {
 
   private handleExportCsv = async () => {
     try {
-      this.setState({ isExporting: true });
+      this.setState({ exportingFormat: 'csv' });
       const { openDB } = await import('idb');
       let transactions: Transaction[] = [];
       let categories: Category[] = [];
@@ -93,13 +93,13 @@ export class RootErrorBoundary extends Component<Props, State> {
     } catch (err) {
       alert(`CSV 导出失败: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
-      this.setState({ isExporting: false });
+      this.setState({ exportingFormat: null });
     }
   };
 
   private handleExportData = async () => {
     try {
-      this.setState({ isExporting: true });
+      this.setState({ exportingFormat: 'json' });
       const { openDB } = await import('idb');
       type RawRecord = { id?: string; deletedAt?: string };
       const readActive = async (db: Awaited<ReturnType<typeof openDB>>, store: string) =>
@@ -163,7 +163,7 @@ export class RootErrorBoundary extends Component<Props, State> {
     } catch (err) {
       alert(`数据导出失败: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
-      this.setState({ isExporting: false });
+      this.setState({ exportingFormat: null });
     }
   };
 
@@ -212,7 +212,8 @@ export class RootErrorBoundary extends Component<Props, State> {
 
   public render(): ReactNode {
     if (this.state.hasError) {
-      const { error, componentStack, isExporting, copied } = this.state;
+      const { error, componentStack, exportingFormat, copied } = this.state;
+      const isExporting = exportingFormat !== null;
       const fullTrace = [
         error?.stack || error?.message || 'No stack trace available',
         componentStack ? `\nComponent Stack:${componentStack}` : '',
@@ -258,41 +259,50 @@ export class RootErrorBoundary extends Component<Props, State> {
             <div className="space-y-2 pt-1">
               <button
                 type="button"
-                onClick={this.handleExportCsv}
-                disabled={isExporting}
-                className="flex h-9 w-full cursor-pointer items-center justify-center rounded-(--btn-radius) border border-(--rule-hairline) bg-(--paper-sunken) text-xs font-semibold text-(--ink-primary) transition-all hover:bg-(--paper-hover) active:scale-98 disabled:opacity-50"
-              >
-                {isExporting ? '正在导出...' : '导出账单明细 (CSV)'}
-              </button>
-              <button
-                type="button"
-                onClick={this.handleExportData}
-                disabled={isExporting}
-                className="flex h-9 w-full cursor-pointer items-center justify-center rounded-(--btn-radius) border border-(--rule-hairline) bg-(--paper-sunken) text-xs font-semibold text-(--ink-primary) transition-all hover:bg-(--paper-hover) active:scale-98 disabled:opacity-50"
-              >
-                {isExporting ? '正在导出...' : '导出当前数据 (JSON)'}
-              </button>
-              <button
-                type="button"
                 onClick={this.handleReload}
                 className="flex h-9 w-full cursor-pointer items-center justify-center rounded-(--btn-radius) bg-(--btn-primary-bg) text-xs font-semibold text-(--btn-primary-fg) transition-all active:scale-98"
               >
                 重新加载
               </button>
-              <button
-                type="button"
-                onClick={this.handleClearCachesAndReload}
-                className="flex h-8 w-full cursor-pointer items-center justify-center rounded-(--btn-radius) border border-(--rule-hairline) bg-(--paper-sheet) text-[11px] font-medium text-(--ink-secondary) transition-all hover:bg-(--paper-sunken) hover:text-(--ink-primary) active:scale-98"
-              >
-                清除缓存并重载
-              </button>
-              <button
-                type="button"
-                onClick={this.handleResetLocalData}
-                className="flex h-8 w-full cursor-pointer items-center justify-center rounded-(--btn-radius) border border-(--color-expense)/30 bg-(--color-expense-bg)/20 text-[11px] font-medium text-(--color-expense) transition-all hover:bg-(--color-expense-bg)/40 active:scale-98"
-              >
-                清空数据库并重置
-              </button>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={this.handleExportCsv}
+                  disabled={isExporting}
+                  className="flex h-9 w-full cursor-pointer items-center justify-center rounded-(--btn-radius) border border-(--rule-hairline) bg-(--paper-sunken) px-2 text-xs font-semibold text-(--ink-primary) transition-all hover:bg-(--paper-hover) active:scale-98 disabled:opacity-50"
+                >
+                  {exportingFormat === 'csv' ? '正在导出...' : '导出账单明细 (CSV)'}
+                </button>
+                <button
+                  type="button"
+                  onClick={this.handleExportData}
+                  disabled={isExporting}
+                  className="flex h-9 w-full cursor-pointer items-center justify-center rounded-(--btn-radius) border border-(--rule-hairline) bg-(--paper-sunken) px-2 text-xs font-semibold text-(--ink-primary) transition-all hover:bg-(--paper-hover) active:scale-98 disabled:opacity-50"
+                >
+                  {exportingFormat === 'json' ? '正在导出...' : '导出当前数据 (JSON)'}
+                </button>
+              </div>
+              <details className="rounded-(--radius-sm) border border-dashed border-(--rule-hairline) px-3 py-2">
+                <summary className="cursor-pointer font-mono text-[11px] text-(--ink-tertiary) hover:text-(--ink-primary)">
+                  高危修复选项
+                </summary>
+                <div className="mt-2 space-y-2">
+                  <button
+                    type="button"
+                    onClick={this.handleClearCachesAndReload}
+                    className="flex h-8 w-full cursor-pointer items-center justify-center rounded-(--btn-radius) border border-(--rule-hairline) bg-(--paper-sheet) text-[11px] font-medium text-(--ink-secondary) transition-all hover:bg-(--paper-sunken) hover:text-(--ink-primary) active:scale-98"
+                  >
+                    清除缓存并重载
+                  </button>
+                  <button
+                    type="button"
+                    onClick={this.handleResetLocalData}
+                    className="flex h-8 w-full cursor-pointer items-center justify-center rounded-(--btn-radius) border border-(--color-expense)/30 bg-(--color-expense-bg)/20 text-[11px] font-medium text-(--color-expense) transition-all hover:bg-(--color-expense-bg)/40 active:scale-98"
+                  >
+                    清空数据库并重置
+                  </button>
+                </div>
+              </details>
             </div>
           </div>
         </div>

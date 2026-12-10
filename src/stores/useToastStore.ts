@@ -20,9 +20,10 @@ export const useToastStore = create<ToastState>((set) => ({
     if (toastTimer) clearTimeout(toastTimer);
     const id = Date.now().toString();
     set({ currentToast: { id, text, type } });
+    const durationMs = type === 'error' || type === 'warning' ? 3500 : 2000;
     toastTimer = setTimeout(() => {
       set({ currentToast: null });
-    }, 2000);
+    }, durationMs);
   },
   hideToast: () => {
     if (toastTimer) clearTimeout(toastTimer);

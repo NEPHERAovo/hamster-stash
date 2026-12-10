@@ -1,9 +1,9 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { MagnifyingGlassIcon as Search } from '@phosphor-icons/react';
 import { PaperModal } from './PaperModal';
 import { PaperIconButton } from './PaperIconButton';
 import { PaperInput } from './PaperInput';
-import { getCategoryIcon } from '../../utils/categoryIcons';
+import { getCategoryIcon, normalizeIconName } from '../../utils/categoryIcons';
 import { cn } from '../../utils/cn';
 
 interface IconDefinition {
@@ -127,6 +127,14 @@ export const PaperIconPickerModal: React.FC<PaperIconPickerModalProps> = ({
 }) => {
   const [query, setQuery] = useState('');
 
+  useEffect(() => {
+    if (!isOpen) {
+      setQuery('');
+    }
+  }, [isOpen]);
+
+  const normalizedSelected = selectedIcon ? normalizeIconName(selectedIcon) : undefined;
+
   const trimmedQuery = query.trim().toLowerCase();
 
   const filteredGroups = useMemo(() => {
@@ -185,7 +193,7 @@ export const PaperIconPickerModal: React.FC<PaperIconPickerModalProps> = ({
                 <div className="grid grid-cols-8 gap-1.5">
                   {group.icons.map((ic) => {
                     const IconComp = getCategoryIcon(ic.name);
-                    const isSelected = selectedIcon === ic.name;
+                    const isSelected = normalizedSelected === ic.name;
                     return (
                       <PaperIconButton
                         key={ic.name}
@@ -194,7 +202,7 @@ export const PaperIconPickerModal: React.FC<PaperIconPickerModalProps> = ({
                         variant={isSelected ? 'primary' : 'sunken'}
                         className={cn(
                           'flex aspect-square h-auto w-full items-center justify-center transition-all',
-                          isSelected && 'ring-1 ring-(--color-income)'
+                          isSelected && 'ring-1 ring-(--color-accent)'
                         )}
                         onClick={() => handleChoose(ic.name)}
                         title={ic.label}

@@ -54,6 +54,7 @@ const ICON_MAP: Record<string, React.FC<CategoryIconProps>> = {
   clapperboard: adapt(FilmSlate),
   movie: adapt(FilmSlate),
   music: adapt(MusicNotes),
+  'music-notes': adapt(MusicNotes),
   tv: adapt(Television),
   gamepad: adapt(GameController),
   'gamepad-2': adapt(GameController),
@@ -63,6 +64,7 @@ const ICON_MAP: Record<string, React.FC<CategoryIconProps>> = {
   watch: adapt(Watch),
   sport: adapt(Barbell),
   fitness: adapt(Barbell),
+  barbell: adapt(Barbell),
 
   smartphone: adapt(DeviceMobile),
   phone: adapt(DeviceMobile),
@@ -70,6 +72,7 @@ const ICON_MAP: Record<string, React.FC<CategoryIconProps>> = {
   globe: adapt(Globe),
   subscription: adapt(Sparkle),
   software: adapt(Sparkle),
+  sparkles: adapt(Sparkle),
 
   'heart-pulse': adapt(Heartbeat),
   medical: adapt(Heartbeat),
@@ -130,6 +133,86 @@ const ICON_MAP: Record<string, React.FC<CategoryIconProps>> = {
 };
 
 const DefaultQuestionIcon = adapt(Question);
+
+const ICON_ALIASES: Record<string, string> = {
+  music: 'music-notes',
+  subscription: 'sparkles',
+  software: 'sparkles',
+  sport: 'barbell',
+  fitness: 'barbell',
+  package: 'box',
+  plane: 'airplane',
+  bicycle: 'bike',
+  home: 'house',
+  phone: 'smartphone',
+};
+
+const ICON_LABELS: Record<string, string> = {
+  smartphone: '手机',
+  laptop: '电脑',
+  camera: '相机',
+  headphones: '耳机',
+  gamepad: '游戏机',
+  watch: '手表',
+  tv: '电视',
+  cloud: '云服务',
+  sparkles: '会员',
+  armchair: '家具',
+  house: '房屋',
+  bed: '床品',
+  shirt: '服饰',
+  bag: '箱包',
+  box: '收纳',
+  gift: '礼物',
+  wrench: '维修',
+  'magic-wand': '美妆',
+  'spray-bottle': '洗护',
+  lightning: '电力',
+  water: '水费',
+  car: '汽车',
+  bike: '单车',
+  airplane: '机票',
+  'train-front': '火车',
+  bus: '公交',
+  taxi: '打车',
+  fuel: '加油',
+  'map-pin': '定位',
+  utensils: '堂食',
+  'bowl-food': '简餐',
+  coffee: '咖啡',
+  wine: '酒水',
+  'orange-slice': '生鲜',
+  'shopping-cart': '超市',
+  basket: '买菜',
+  clapperboard: '影视',
+  'music-notes': '音乐',
+  'book-open': '阅读',
+  'graduation-cap': '学习',
+  barbell: '健身',
+  'paw-print': '宠物',
+  baby: '母婴',
+  ticket: '门票',
+  users: '人情',
+  'credit-card': '银行卡',
+  wallet: '钱包',
+  coins: '零钱',
+  receipt: '票据',
+  'shield-check': '保险',
+  landmark: '机构',
+  trophy: '收益',
+  percent: '利率',
+  scale: '平账',
+  briefcase: '商务',
+};
+
+export function normalizeIconName(iconName: string): string {
+  return ICON_ALIASES[iconName] ?? iconName;
+}
+
+export function getIconLabel(iconName: string): string {
+  const canonical = normalizeIconName(iconName);
+  return ICON_LABELS[canonical] ?? ICON_LABELS[iconName] ?? iconName;
+}
 
 export function getCategoryIcon(iconName: string): React.FC<CategoryIconProps> {
   return ICON_MAP[iconName] || DefaultQuestionIcon;

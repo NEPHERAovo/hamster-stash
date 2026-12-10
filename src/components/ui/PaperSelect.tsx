@@ -66,6 +66,7 @@ export const PaperSelect = React.forwardRef<HTMLSelectElement, PaperSelectProps>
     ref
   ) => {
     const [isOpen, setIsOpen] = useState(false);
+    const [highlightedIdx, setHighlightedIdx] = useState(-1);
     const [placement, setPlacement] = useState<'bottom' | 'top'>('bottom');
     const [maxListHeight, setMaxListHeight] = useState<number>(260);
     const [popupCoords, setPopupCoords] = useState<{
@@ -75,7 +76,9 @@ export const PaperSelect = React.forwardRef<HTMLSelectElement, PaperSelectProps>
       width: number;
     }>({ left: 0, width: 0 });
     const containerRef = useRef<HTMLDivElement>(null);
+    const triggerRef = useRef<HTMLButtonElement>(null);
     const popupRef = useRef<HTMLDivElement>(null);
+    const optionRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
     const parsedOptions = useMemo<PaperSelectOption[]>(() => {
       if (options && options.length > 0) return options;
@@ -133,12 +136,19 @@ export const PaperSelect = React.forwardRef<HTMLSelectElement, PaperSelectProps>
       return parsedOptions.find((opt) => !opt.isHeader && opt.value === String(value));
     }, [parsedOptions, value]);
 
+    const selectableIndices = useMemo(
+      () =>
+        parsedOptions.reduce<number[]>((acc, opt, idx) => {
+          if (!opt.isHeader && !opt.disabled) acc.push(idx);
+          return acc;
+        }, []),
+      [parsedOptions]
+    );
+
     const displayLabel = useMemo(() => {
       if (selectedOption) return selectedOption.shortLabel || selectedOption.label;
-      if (placeholder) return placeholder;
-      const firstSelectable = parsedOptions.find((opt) => !opt.isHeader);
-      return firstSelectable?.shortLabel || firstSelectable?.label || '';
-    }, [selectedOption, placeholder, parsedOptions]);
+      return placeholder ?? '请选择';
+    }, [selectedOption, placeholder]);
 
     const updatePlacement = useCallback(() => {
       if (!containerRef.current) return;
@@ -174,12 +184,23 @@ export const PaperSelect = React.forwardRef<HTMLSelectElement, PaperSelectProps>
       }
     }, [popupAlign, popupMinWidth]);
 
+    const openMenu = () => {
+      if (disabled) return;
+      updatePlacement();
+      const selectedIdx = parsedOptions.findIndex(
+        (opt) => !opt.isHeader && !opt.disabled && opt.value === String(value)
+      );
+      setHighlightedIdx(selectedIdx >= 0 ? selectedIdx : (selectableIndices[0] ?? -1));
+      setIsOpen(true);
+    };
+
     const toggleOpen = () => {
       if (disabled) return;
       if (!isOpen) {
-        updatePlacement();
+        openMenu();
+        return;
       }
-      setIsOpen((prev) => !prev);
+      setIsOpen(false);
     };
 
     const handleSelect = (val: string) => {
@@ -190,6 +211,52 @@ export const PaperSelect = React.forwardRef<HTMLSelectElement, PaperSelectProps>
           currentTarget: { value: val, name: props.name },
         } as React.ChangeEvent<HTMLSelectElement>;
         onChange(fakeEvent, val);
+      }
+    };
+
+    const moveHighlight = (step: 1 | -1) => {
+      if (selectableIndices.length === 0) return;
+      const curPos = selectableIndices.indexOf(highlightedIdx);
+      let nextPos: number;
+      if (curPos < 0) {
+        nextPos = step === 1 ? 0 : selectableIndices.length - 1;
+      } else {
+        nextPos = (curPos + step + selectableIndices.length) % selectableIndices.length;
+      }
+      setHighlightedIdx(selectableIndices[nextPos]);
+    };
+
+    const handleTriggerKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>) => {
+      if (disabled) return;
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        if (!isOpen) {
+          openMenu();
+        } else {
+          moveHighlight(1);
+        }
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (!isOpen) {
+          openMenu();
+        } else {
+          moveHighlight(-1);
+        }
+      } else if (e.key === 'Home' && isOpen && selectableIndices.length > 0) {
+        e.preventDefault();
+        setHighlightedIdx(selectableIndices[0]);
+      } else if (e.key === 'End' && isOpen && selectableIndices.length > 0) {
+        e.preventDefault();
+        setHighlightedIdx(selectableIndices[selectableIndices.length - 1]);
+      } else if ((e.key === 'Enter' || e.key === ' ') && isOpen) {
+        e.preventDefault();
+        const opt = parsedOptions[highlightedIdx];
+        if (opt && !opt.isHeader && !opt.disabled) {
+          handleSelect(opt.value);
+        }
+      } else if (e.key === 'Escape' && isOpen) {
+        e.preventDefault();
+        setIsOpen(false);
       }
     };
 
@@ -230,6 +297,12 @@ export const PaperSelect = React.forwardRef<HTMLSelectElement, PaperSelectProps>
       };
     }, [isOpen, updatePlacement]);
 
+    useEffect(() => {
+      if (!isOpen || highlightedIdx < 0) return;
+      const el = optionRefs.current[highlightedIdx];
+      el?.scrollIntoView?.({ block: 'nearest' });
+    }, [isOpen, highlightedIdx]);
+
     const sizeStyles = {
       xs: 'h-7.5 gap-1 px-2 font-sans text-xs font-medium',
       sm: 'h-8 px-2.5 font-mono text-xs',
@@ -268,6 +341,7 @@ export const PaperSelect = React.forwardRef<HTMLSelectElement, PaperSelectProps>
         </select>
 
         <button
+          ref={triggerRef}
           id={id}
           type="button"
           role="combobox"
@@ -278,8 +352,9 @@ export const PaperSelect = React.forwardRef<HTMLSelectElement, PaperSelectProps>
           aria-haspopup="listbox"
           disabled={disabled}
           onClick={toggleOpen}
+          onKeyDown={handleTriggerKeyDown}
           className={cn(
-            'flex w-full cursor-pointer items-center justify-between rounded-(--input-radius) border text-left transition-colors focus-visible:ring-1 focus-visible:ring-(--ink-primary) focus-visible:outline-none',
+            'flex w-full cursor-pointer items-center justify-between rounded-(--input-radius) border text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--color-accent)',
             sizeStyles[size],
             variantStyles[variant],
             disabled && 'cursor-not-allowed opacity-50',
@@ -328,46 +403,62 @@ export const PaperSelect = React.forwardRef<HTMLSelectElement, PaperSelectProps>
                 placement === 'top' ? 'bottom-full' : 'top-full'
               )}
             >
-              {parsedOptions.map((opt) => {
-                if (opt.isHeader) {
-                  return (
-                    <div
-                      key={opt.value}
-                      role="presentation"
-                      className="px-2.5 pt-2 pb-1 text-[10px] font-bold tracking-wider text-(--ink-tertiary) select-none"
-                    >
-                      {opt.label}
-                    </div>
-                  );
-                }
+              {parsedOptions.length === 0 ? (
+                <div className="px-2.5 py-2 text-center font-mono text-xs text-(--ink-tertiary)">
+                  暂无可选项
+                </div>
+              ) : (
+                parsedOptions.map((opt, idx) => {
+                  if (opt.isHeader) {
+                    return (
+                      <div
+                        key={opt.value}
+                        role="presentation"
+                        className="px-2.5 pt-2 pb-1 text-[10px] font-bold tracking-wider text-(--ink-tertiary) select-none"
+                      >
+                        {opt.label}
+                      </div>
+                    );
+                  }
 
-                const isSelected = opt.value === String(value);
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    role="option"
-                    aria-selected={isSelected}
-                    disabled={opt.disabled}
-                    onClick={() => handleSelect(opt.value)}
-                    className={cn(
-                      'flex w-full cursor-pointer items-center justify-between rounded-(--radius-xs) px-2.5 py-2 font-mono text-xs transition-colors',
-                      isSelected
-                        ? 'bg-(--paper-sunken) font-semibold text-(--ink-primary)'
-                        : 'text-(--ink-secondary) hover:bg-(--paper-sunken)/70 hover:text-(--ink-primary)',
-                      opt.disabled && 'pointer-events-none opacity-40'
-                    )}
-                  >
-                    <span className="flex min-w-0 items-center gap-1.5 truncate">
-                      {opt.icon}
-                      <span className="truncate">{opt.label}</span>
-                    </span>
-                    {isSelected && (
-                      <Check className="size-3.5 shrink-0 stroke-2 text-(--ink-primary)" />
-                    )}
-                  </button>
-                );
-              })}
+                  const isSelected = opt.value === String(value);
+                  const isHighlighted = idx === highlightedIdx;
+                  let optionToneClass =
+                    'text-(--ink-secondary) hover:bg-(--paper-sunken)/70 hover:text-(--ink-primary)';
+                  if (isSelected) {
+                    optionToneClass = 'bg-(--paper-sunken) font-semibold text-(--ink-primary)';
+                  } else if (isHighlighted) {
+                    optionToneClass = 'bg-(--paper-sunken)/70 text-(--ink-primary)';
+                  }
+                  return (
+                    <button
+                      key={opt.value}
+                      ref={(el) => {
+                        optionRefs.current[idx] = el;
+                      }}
+                      type="button"
+                      role="option"
+                      aria-selected={isSelected}
+                      disabled={opt.disabled}
+                      onMouseEnter={() => setHighlightedIdx(idx)}
+                      onClick={() => handleSelect(opt.value)}
+                      className={cn(
+                        'flex w-full cursor-pointer items-center justify-between rounded-(--radius-xs) px-2.5 py-2 font-mono text-xs transition-colors',
+                        optionToneClass,
+                        opt.disabled && 'pointer-events-none opacity-40'
+                      )}
+                    >
+                      <span className="flex min-w-0 items-center gap-1.5 truncate">
+                        {opt.icon}
+                        <span className="truncate">{opt.label}</span>
+                      </span>
+                      {isSelected && (
+                        <Check className="size-3.5 shrink-0 stroke-2 text-(--ink-primary)" />
+                      )}
+                    </button>
+                  );
+                })
+              )}
             </div>,
             document.body
           )}

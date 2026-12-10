@@ -101,7 +101,9 @@ export const SwipeableRow: React.FC<SwipeableRowProps> = ({
         isHorizontalRef.current = true;
         hasSwipedRef.current = true;
         setIsSwiping(true);
-        onOpenChange?.(true);
+        if (rawDx < -6) {
+          onOpenChange?.(true);
+        }
       }
     }
 
@@ -181,10 +183,11 @@ export const SwipeableRow: React.FC<SwipeableRowProps> = ({
     <div
       {...rest}
       data-swipeable="true"
-      className={cn('relative overflow-hidden bg-(--bg-surface)', containerClassName)}
+      className={cn('group/swipe relative overflow-hidden bg-(--bg-surface)', containerClassName)}
     >
       {canSwipe && action && (
         <div
+          aria-hidden={offset === 0 ? true : undefined}
           className={cn(
             'absolute inset-y-0 right-0 z-0 flex items-center justify-center overflow-hidden select-none',
             action.className || 'bg-(--color-expense)',
@@ -201,6 +204,7 @@ export const SwipeableRow: React.FC<SwipeableRowProps> = ({
         >
           <button
             type="button"
+            tabIndex={offset === 0 ? -1 : 0}
             onClick={handleActionClick}
             title={action.title || action.label}
             className="flex size-full cursor-pointer flex-col items-center justify-center gap-0.5 text-[11px] font-semibold text-white active:opacity-85"
@@ -236,6 +240,18 @@ export const SwipeableRow: React.FC<SwipeableRowProps> = ({
         className={cn('relative z-10 bg-(--bg-surface) will-change-transform select-none', className)}
       >
         {children}
+        {canSwipe && action && offset === 0 && (
+          <button
+            type="button"
+            aria-label={action.label}
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={handleActionClick}
+            className="paper-icon-btn pointer-events-none absolute top-1/2 right-2 z-20 hidden -translate-y-1/2 items-center gap-1 rounded-(--btn-radius) border border-(--color-expense)/30 bg-(--paper-sheet)/95 px-2 py-1 text-[10px] font-medium text-(--color-expense) opacity-0 shadow-xs backdrop-blur-xs transition-opacity [@media(hover:hover)]:inline-flex [@media(hover:hover)]:group-hover/swipe:pointer-events-auto [@media(hover:hover)]:group-hover/swipe:opacity-100 [@media(hover:hover)]:focus-visible:pointer-events-auto [@media(hover:hover)]:focus-visible:opacity-100"
+          >
+            {action.icon}
+            <span>{action.label}</span>
+          </button>
+        )}
       </div>
     </div>
   );

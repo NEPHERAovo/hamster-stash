@@ -19,7 +19,7 @@ describe('PaperDayPicker Component', () => {
 
     const root = container.firstElementChild;
     expect(root?.classList.contains('picker-fade-enter')).toBe(true);
-    expect(screen.getByText('选择每月还款日 (1-31日)')).toBeInTheDocument();
+    expect(screen.getByText('选择每月还款日')).toBeInTheDocument();
     expect(screen.getByText('清除设置')).toBeInTheDocument();
 
     const day15 = screen.getByRole('button', { name: '15' });

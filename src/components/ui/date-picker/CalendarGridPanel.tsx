@@ -84,16 +84,21 @@ export const DatePickerSubViews: React.FC<DatePickerSubViewsProps> = ({
               mode === 'year'
                 ? selectedYear === y.toString()
                 : viewMonth.year() === y;
+            const isDisabled =
+              Boolean(minDate && `${y}-12-31` < minDate) ||
+              Boolean(maxDate && `${y}-01-01` > maxDate);
             const btn = (
               <button
                 key={useIosOverlay ? undefined : y}
                 type="button"
+                disabled={isDisabled}
                 onClick={() => handleSelectYear(y)}
                 className={cn(
                   'flex h-9 w-full cursor-pointer items-center justify-center rounded-(--radius-sm) font-mono text-xs transition-colors',
                   isSelected
                     ? 'bg-(--btn-primary-bg) font-bold text-(--btn-primary-fg) shadow-2xs'
-                    : 'bg-(--paper-sunken)/60 text-(--ink-secondary) hover:bg-(--paper-sunken) hover:text-(--ink-primary)'
+                    : 'bg-(--paper-sunken)/60 text-(--ink-secondary) hover:bg-(--paper-sunken) hover:text-(--ink-primary)',
+                  isDisabled && 'pointer-events-none opacity-25'
                 )}
               >
                 {y}
@@ -102,7 +107,7 @@ export const DatePickerSubViews: React.FC<DatePickerSubViewsProps> = ({
             return useIosOverlay ? (
               <div key={y} className="relative">
                 {btn}
-                <IosHapticSwitchOverlay onTrigger={() => handleSelectYear(y)} />
+                <IosHapticSwitchOverlay disabled={isDisabled} onTrigger={() => handleSelectYear(y)} />
               </div>
             ) : (
               btn
@@ -123,16 +128,21 @@ export const DatePickerSubViews: React.FC<DatePickerSubViewsProps> = ({
               mode === 'month'
                 ? selectedMonth === monthKey
                 : viewMonth.month() === idx;
+            const isDisabled =
+              Boolean(minDate && `${monthKey}-31` < minDate) ||
+              Boolean(maxDate && `${monthKey}-01` > maxDate);
             const btn = (
               <button
                 key={useIosOverlay ? undefined : mLabel}
                 type="button"
+                disabled={isDisabled}
                 onClick={() => handleSelectMonth(idx)}
                 className={cn(
                   'flex h-9 w-full cursor-pointer items-center justify-center rounded-(--radius-sm) font-mono text-xs transition-colors',
                   isSelected
                     ? 'bg-(--btn-primary-bg) font-bold text-(--btn-primary-fg) shadow-2xs'
-                    : 'bg-(--paper-sunken)/60 text-(--ink-secondary) hover:bg-(--paper-sunken) hover:text-(--ink-primary)'
+                    : 'bg-(--paper-sunken)/60 text-(--ink-secondary) hover:bg-(--paper-sunken) hover:text-(--ink-primary)',
+                  isDisabled && 'pointer-events-none opacity-25'
                 )}
               >
                 {mLabel}
@@ -141,7 +151,7 @@ export const DatePickerSubViews: React.FC<DatePickerSubViewsProps> = ({
             return useIosOverlay ? (
               <div key={mLabel} className="relative">
                 {btn}
-                <IosHapticSwitchOverlay onTrigger={() => handleSelectMonth(idx)} />
+                <IosHapticSwitchOverlay disabled={isDisabled} onTrigger={() => handleSelectMonth(idx)} />
               </div>
             ) : (
               btn

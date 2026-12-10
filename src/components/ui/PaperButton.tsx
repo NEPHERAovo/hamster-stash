@@ -69,6 +69,8 @@ export const PaperButton = React.forwardRef<HTMLButtonElement, PaperButtonProps>
         ref={ref}
         type={type}
         disabled={disabled || loading}
+        aria-busy={loading || undefined}
+        data-loading={loading ? 'true' : undefined}
         onClick={(e) => {
           if (haptic && !disabled && !loading) {
             triggerHaptic(haptic);
@@ -76,7 +78,7 @@ export const PaperButton = React.forwardRef<HTMLButtonElement, PaperButtonProps>
           onClick?.(e);
         }}
         className={cn(
-          'paper-btn outline-none focus:outline-none focus-visible:outline-none',
+          'paper-btn',
           variantStyles[variant],
           sizeStyles[size],
           fullWidth && 'w-full',
@@ -85,13 +87,16 @@ export const PaperButton = React.forwardRef<HTMLButtonElement, PaperButtonProps>
         {...props}
       >
         {loading ? (
-          <span className="size-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
+          <span
+            aria-hidden="true"
+            className="size-3.5 shrink-0 animate-spin rounded-full border-2 border-current border-t-transparent"
+          />
         ) : (
-          <>
-            {leftIcon && <span className="inline-flex shrink-0 items-center justify-center">{leftIcon}</span>}
-            {children}
-            {rightIcon && <span className="inline-flex shrink-0 items-center justify-center">{rightIcon}</span>}
-          </>
+          leftIcon && <span className="inline-flex shrink-0 items-center justify-center">{leftIcon}</span>
+        )}
+        {children}
+        {!loading && rightIcon && (
+          <span className="inline-flex shrink-0 items-center justify-center">{rightIcon}</span>
         )}
       </button>
     );
