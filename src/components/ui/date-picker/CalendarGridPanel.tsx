@@ -6,6 +6,8 @@ import {
 } from '@phosphor-icons/react';
 import { PaperIconButton } from '../PaperIconButton';
 import { todayDate, type Dayjs } from '../../../utils/date';
+import { shouldUseIosSwitchOverlay, triggerHaptic } from '../../../utils/haptics';
+import { IosHapticSwitchOverlay } from '../IosHapticSwitchOverlay';
 import { cn } from '../../../utils/cn';
 
 const WEEK_DAYS = ['一', '二', '三', '四', '五', '六', '日'];
@@ -59,6 +61,20 @@ export const DatePickerSubViews: React.FC<DatePickerSubViewsProps> = ({
   onPrevMonth,
   onNextMonth,
 }) => {
+  const useIosOverlay = shouldUseIosSwitchOverlay();
+  const handleSelectYear = (yearNum: number) => {
+    triggerHaptic('tap');
+    onSelectYear(yearNum);
+  };
+  const handleSelectMonth = (monthIdx: number) => {
+    triggerHaptic('tap');
+    onSelectMonth(monthIdx);
+  };
+  const handleSelectDay = (dateStr: string) => {
+    triggerHaptic('tap');
+    onSelectDay(dateStr);
+  };
+
   if (subView === 'year') {
     return (
       <div className="mt-3 space-y-2.5">
@@ -68,13 +84,13 @@ export const DatePickerSubViews: React.FC<DatePickerSubViewsProps> = ({
               mode === 'year'
                 ? selectedYear === y.toString()
                 : viewMonth.year() === y;
-            return (
+            const btn = (
               <button
-                key={y}
+                key={useIosOverlay ? undefined : y}
                 type="button"
-                onClick={() => onSelectYear(y)}
+                onClick={() => handleSelectYear(y)}
                 className={cn(
-                  'flex h-9 cursor-pointer items-center justify-center rounded-(--radius-sm) font-mono text-xs transition-colors',
+                  'flex h-9 w-full cursor-pointer items-center justify-center rounded-(--radius-sm) font-mono text-xs transition-colors',
                   isSelected
                     ? 'bg-(--btn-primary-bg) font-bold text-(--btn-primary-fg) shadow-2xs'
                     : 'bg-(--paper-sunken)/60 text-(--ink-secondary) hover:bg-(--paper-sunken) hover:text-(--ink-primary)'
@@ -82,6 +98,14 @@ export const DatePickerSubViews: React.FC<DatePickerSubViewsProps> = ({
               >
                 {y}
               </button>
+            );
+            return useIosOverlay ? (
+              <div key={y} className="relative">
+                {btn}
+                <IosHapticSwitchOverlay onTrigger={() => handleSelectYear(y)} />
+              </div>
+            ) : (
+              btn
             );
           })}
         </div>
@@ -99,13 +123,13 @@ export const DatePickerSubViews: React.FC<DatePickerSubViewsProps> = ({
               mode === 'month'
                 ? selectedMonth === monthKey
                 : viewMonth.month() === idx;
-            return (
+            const btn = (
               <button
-                key={mLabel}
+                key={useIosOverlay ? undefined : mLabel}
                 type="button"
-                onClick={() => onSelectMonth(idx)}
+                onClick={() => handleSelectMonth(idx)}
                 className={cn(
-                  'flex h-9 cursor-pointer items-center justify-center rounded-(--radius-sm) font-mono text-xs transition-colors',
+                  'flex h-9 w-full cursor-pointer items-center justify-center rounded-(--radius-sm) font-mono text-xs transition-colors',
                   isSelected
                     ? 'bg-(--btn-primary-bg) font-bold text-(--btn-primary-fg) shadow-2xs'
                     : 'bg-(--paper-sunken)/60 text-(--ink-secondary) hover:bg-(--paper-sunken) hover:text-(--ink-primary)'
@@ -113,6 +137,14 @@ export const DatePickerSubViews: React.FC<DatePickerSubViewsProps> = ({
               >
                 {mLabel}
               </button>
+            );
+            return useIosOverlay ? (
+              <div key={mLabel} className="relative">
+                {btn}
+                <IosHapticSwitchOverlay onTrigger={() => handleSelectMonth(idx)} />
+              </div>
+            ) : (
+              btn
             );
           })}
         </div>
@@ -187,12 +219,12 @@ export const DatePickerSubViews: React.FC<DatePickerSubViewsProps> = ({
             Boolean(maxDate && dateStr > maxDate);
           const isToday = dateStr === todayDate();
 
-          return (
+          const btn = (
             <button
-              key={dateStr}
+              key={useIosOverlay ? undefined : dateStr}
               type="button"
               disabled={isDisabled}
-              onClick={() => onSelectDay(dateStr)}
+              onClick={() => handleSelectDay(dateStr)}
               className={cn(
                 'relative flex h-8 w-full cursor-pointer items-center justify-center font-mono text-xs transition-all duration-150',
                 isHighlighted &&
@@ -225,6 +257,17 @@ export const DatePickerSubViews: React.FC<DatePickerSubViewsProps> = ({
                 <span className="absolute bottom-0.5 size-1 rounded-full bg-(--color-accent)" />
               )}
             </button>
+          );
+          return useIosOverlay ? (
+            <div key={dateStr} className="relative">
+              {btn}
+              <IosHapticSwitchOverlay
+                disabled={isDisabled}
+                onTrigger={() => handleSelectDay(dateStr)}
+              />
+            </div>
+          ) : (
+            btn
           );
         })}
       </div>

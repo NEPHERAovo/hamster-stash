@@ -14,6 +14,8 @@ import {
   cn,
   SegToggle,
   PaperButton,
+  IosHapticSwitchOverlay,
+  triggerHaptic,
   PaperIconButton,
   PaperInput,
   PaperSelect,
@@ -188,8 +190,8 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({ onClose, params })
     }
   }, [editingItemId, selectedAcctId, accounts]);
 
-  const handleSubmit = async (e: React.SyntheticEvent) => {
-    e.preventDefault();
+  const handleSubmit = async (e?: React.SyntheticEvent) => {
+    e?.preventDefault();
     if (isSubmittingRef.current) return;
     if (!name.trim()) {
       toast.error(kind === 'subscription' ? '请输入服务名称' : '请输入物品名称');
@@ -219,6 +221,7 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({ onClose, params })
           note: note.trim(),
           status,
         });
+        triggerHaptic('confirm');
         onClose();
       } else {
         const linkedTx =
@@ -279,6 +282,7 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({ onClose, params })
           });
         }
 
+        triggerHaptic('confirm');
         onClose();
       }
     } catch (err) {
@@ -614,16 +618,24 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({ onClose, params })
           >
             取消
           </PaperButton>
-          <PaperButton
-            type="submit"
-            variant="primary"
-            className="flex-1"
-            disabled={isSubmitting}
-            loading={isSubmitting}
-            leftIcon={<Check className="size-4 stroke-2" />}
-          >
-            {editingItem ? '保存修改' : '确认添加'}
-          </PaperButton>
+          <div className="relative flex-1">
+            <PaperButton
+              type="submit"
+              variant="primary"
+              fullWidth
+              disabled={isSubmitting}
+              loading={isSubmitting}
+              leftIcon={<Check className="size-4 stroke-2" />}
+            >
+              {editingItem ? '保存修改' : '确认添加'}
+            </PaperButton>
+            <IosHapticSwitchOverlay
+              disabled={isSubmitting}
+              onTrigger={() => {
+                void handleSubmit();
+              }}
+            />
+          </div>
         </div>
       </form>
     </PaperModal>

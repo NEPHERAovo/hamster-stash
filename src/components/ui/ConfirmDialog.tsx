@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useConfirmStore } from '../../stores/useConfirmStore';
 import { PaperButton } from './PaperButton';
+import { IosHapticSwitchOverlay } from './IosHapticSwitchOverlay';
 import { cn } from '../../utils/cn';
 import { useCloseWatcher } from '../../hooks/useCloseWatcher';
 
@@ -88,15 +89,19 @@ export const ConfirmDialog: React.FC = () => {
           >
             {options.cancelText || '取消'}
           </PaperButton>
-          <PaperButton
-            type="button"
-            variant={options.isDestructive ? 'danger' : 'primary'}
-            size="sm"
-            className="flex-1"
-            onClick={() => handleResolve(true)}
-          >
-            {options.confirmText || '确定'}
-          </PaperButton>
+          <div className="relative flex-1">
+            <PaperButton
+              type="button"
+              variant={options.isDestructive ? 'danger' : 'primary'}
+              size="sm"
+              fullWidth
+              haptic={options.isDestructive ? 'warning' : 'confirm'}
+              onClick={() => handleResolve(true)}
+            >
+              {options.confirmText || '确定'}
+            </PaperButton>
+            <IosHapticSwitchOverlay onTrigger={() => handleResolve(true)} />
+          </div>
         </div>
       </div>
     </div>,

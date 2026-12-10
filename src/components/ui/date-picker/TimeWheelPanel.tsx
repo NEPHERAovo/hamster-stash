@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { nowTime } from '../../../utils/date';
 import { cn } from '../../../utils/cn';
+import { triggerHaptic } from '../../../utils/haptics';
 import { VelocityTracker, rubberBand } from '../../../utils/gesturePhysics';
 import { stepDampedSpring } from '../liquid-glass/springPhysics';
 import { ALL_MINUTES, COMMON_HOURS, TIME_ITEM_HEIGHT } from './datePickerUtils';
@@ -46,6 +47,7 @@ const TimeWheelColumn: React.FC<TimeWheelColumnProps> = ({
 
   const [activeIdx, setActiveIdx] = useState<number>(selectedIndex);
   const activeIdxRef = useRef(selectedIndex);
+  const lastHapticIdxRef = useRef(selectedIndex);
   const frozenScrollTopRef = useRef(selectedIndex * TIME_ITEM_HEIGHT);
   const visibleRangeRef = useRef<[number, number]>([0, items.length - 1]);
   const dragRafRef = useRef<number | null>(null);
@@ -67,6 +69,13 @@ const TimeWheelColumn: React.FC<TimeWheelColumnProps> = ({
       const startI = fullSweep ? 0 : Math.min(prevMin, nextMin);
       const endI = fullSweep ? nodes.length - 1 : Math.max(prevMax, nextMax);
       const centerIdx = Math.max(0, Math.min(nodes.length - 1, Math.round(centerFloat)));
+      if (
+        (isUserScrollingRef.current || isDraggingRef.current) &&
+        centerIdx !== lastHapticIdxRef.current
+      ) {
+        lastHapticIdxRef.current = centerIdx;
+        triggerHaptic('tick');
+      }
 
       for (let i = startI; i <= endI; i++) {
         const el = nodes[i];
@@ -218,6 +227,7 @@ const TimeWheelColumn: React.FC<TimeWheelColumnProps> = ({
     if (isMountRef.current) {
       isMountRef.current = false;
       activeIdxRef.current = selectedIndex;
+      lastHapticIdxRef.current = selectedIndex;
       setActiveIdx(selectedIndex);
       physicsRef.current.pos = targetTop;
       physicsRef.current.targetPos = targetTop;
@@ -239,6 +249,7 @@ const TimeWheelColumn: React.FC<TimeWheelColumnProps> = ({
     if (isUserScrollingRef.current || isDraggingRef.current) return;
 
     activeIdxRef.current = selectedIndex;
+    lastHapticIdxRef.current = selectedIndex;
     setActiveIdx(selectedIndex);
 
     if (Math.abs(physicsRef.current.pos - targetTop) > 1.5) {

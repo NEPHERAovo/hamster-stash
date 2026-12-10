@@ -1,6 +1,8 @@
 import React from 'react';
 import { PlusIcon as Plus, type Icon } from '@phosphor-icons/react';
 import { cn } from '../../utils/cn';
+import { triggerHaptic } from '../../utils/haptics';
+import { IosHapticSwitchOverlay } from './IosHapticSwitchOverlay';
 
 export interface FloatingActionButtonProps {
   icon?: Icon;
@@ -19,6 +21,11 @@ export const FloatingActionButton: React.FC<FloatingActionButtonProps> = ({
   placement = 'dock',
   className,
 }) => {
+  const handleClick = () => {
+    triggerHaptic('tap');
+    onClick();
+  };
+
   return (
     <div
       className={cn(
@@ -28,7 +35,7 @@ export const FloatingActionButton: React.FC<FloatingActionButtonProps> = ({
     >
       <button
         type="button"
-        onClick={onClick}
+        onClick={handleClick}
         title={title}
         aria-label={title}
         className={cn(
@@ -43,6 +50,16 @@ export const FloatingActionButton: React.FC<FloatingActionButtonProps> = ({
           )}
         />
       </button>
+      <IosHapticSwitchOverlay
+        onTrigger={handleClick}
+        className="pointer-events-auto top-auto bottom-0 left-auto"
+        style={{
+          right: 'var(--fab-right)',
+          width: 'var(--fab-size)',
+          height: 'var(--fab-size)',
+          borderRadius: 'var(--fab-radius)',
+        }}
+      />
     </div>
   );
 };

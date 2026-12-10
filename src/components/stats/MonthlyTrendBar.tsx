@@ -5,6 +5,7 @@ import { PaperIconButton } from '../ui/PaperIconButton';
 import { PaperCard } from '../ui/PaperCard';
 import { SegToggle } from '../ui/SegToggle';
 import { centsToYuan } from '../../domain/finance/balanceCalculator';
+import { triggerHaptic } from '../../utils/haptics';
 import { cn } from '../../utils/cn';
 
 export type { TrendItem };
@@ -411,7 +412,13 @@ export function MonthlyTrendBar<T extends TrendItem = TrendItem>({
                   fill="transparent"
                   className="cursor-pointer"
                   data-testid={p.item.testId}
-                  onClick={() => setSelectedKey(getItemKey(p.item, p.idx))}
+                  onClick={() => {
+                    const nextKey = getItemKey(p.item, p.idx);
+                    if (p.idx !== activeIdx) {
+                      triggerHaptic('tap');
+                    }
+                    setSelectedKey(nextKey);
+                  }}
                 />
               </g>
             );

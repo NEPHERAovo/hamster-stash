@@ -2,6 +2,8 @@ import React from 'react';
 import type { Category } from '../../types/category';
 import { getCategoryIcon } from '../../utils/categoryIcons';
 import { PaperButton } from '../ui/PaperButton';
+import { IosHapticSwitchOverlay } from '../ui/IosHapticSwitchOverlay';
+import { shouldUseIosSwitchOverlay, triggerHaptic } from '../../utils/haptics';
 import { cn } from '../../utils/cn';
 import { LOAN_FLOW_OPTIONS } from './loanFlowOptions';
 
@@ -24,6 +26,14 @@ export const CategoryStampGrid: React.FC<CategoryStampGridProps> = ({
   disableHeightTransition = false,
   onSelectCategory,
 }) => {
+  const useIosOverlay = shouldUseIosSwitchOverlay();
+  const handleSelect = (id: string, isSelected: boolean) => {
+    if (!isSelected) {
+      triggerHaptic('tap');
+    }
+    onSelectCategory(id);
+  };
+
   return (
     <div className="px-3.5 py-1.5">
       {txType === 'loan' ? (
@@ -33,14 +43,14 @@ export const CategoryStampGrid: React.FC<CategoryStampGridProps> = ({
             const IconComp = getCategoryIcon(flow.icon);
             const hasRightBorder = idx < 3;
 
-            return (
+            const buttonEl = (
               <PaperButton
-                key={flow.id}
+                key={useIosOverlay ? undefined : flow.id}
                 variant={isSelected ? 'sunken' : 'ghost'}
                 size="compact"
-                onClick={() => onSelectCategory(flow.id)}
+                onClick={() => handleSelect(flow.id, isSelected)}
                 className={cn(
-                  'relative flex h-auto flex-col items-center justify-center rounded-none border-t-0 border-l-0 px-1 py-2 font-normal',
+                  'relative flex h-auto w-full flex-col items-center justify-center rounded-none border-t-0 border-l-0 px-1 py-2 font-normal',
                   hasRightBorder ? 'border-r border-dotted border-(--rule-hairline)' : 'border-r-0',
                   isSelected && 'z-10 font-semibold text-(--ink-solid) shadow-2xs ring-1 ring-(--rule-hairline) ring-inset'
                 )}
@@ -57,6 +67,20 @@ export const CategoryStampGrid: React.FC<CategoryStampGridProps> = ({
                   {flow.label}
                 </span>
               </PaperButton>
+            );
+
+            if (!useIosOverlay) {
+              return buttonEl;
+            }
+
+            return (
+              <div key={flow.id} className="relative">
+                {buttonEl}
+                <IosHapticSwitchOverlay
+                  disabled={isSelected}
+                  onTrigger={() => handleSelect(flow.id, isSelected)}
+                />
+              </div>
             );
           })}
         </div>
@@ -84,14 +108,14 @@ export const CategoryStampGrid: React.FC<CategoryStampGridProps> = ({
                 iconColor = 'text-(--color-income)';
               }
 
-              return (
+              const buttonEl = (
                 <PaperButton
-                  key={cat.id}
+                  key={useIosOverlay ? undefined : cat.id}
                   variant={isSelected ? 'sunken' : 'ghost'}
                   size="compact"
-                  onClick={() => onSelectCategory(cat.id)}
+                  onClick={() => handleSelect(cat.id, isSelected)}
                   className={cn(
-                    'relative flex h-auto flex-col items-center justify-center rounded-none border-t-0 border-l-0 px-1 py-2 font-normal',
+                    'relative flex h-auto w-full flex-col items-center justify-center rounded-none border-t-0 border-l-0 px-1 py-2 font-normal',
                     hasRightBorder ? 'border-r border-dotted border-(--rule-hairline)' : 'border-r-0',
                     hasBottomBorder ? 'border-b border-dotted border-(--rule-hairline)' : 'border-b-0',
                     isSelected && 'z-10 font-semibold text-(--ink-solid) shadow-2xs ring-1 ring-(--rule-hairline) ring-inset'
@@ -104,6 +128,20 @@ export const CategoryStampGrid: React.FC<CategoryStampGridProps> = ({
                     {cat.name}
                   </span>
                 </PaperButton>
+              );
+
+              if (!useIosOverlay) {
+                return buttonEl;
+              }
+
+              return (
+                <div key={cat.id} className="relative">
+                  {buttonEl}
+                  <IosHapticSwitchOverlay
+                    disabled={isSelected}
+                    onTrigger={() => handleSelect(cat.id, isSelected)}
+                  />
+                </div>
               );
             })}
           </div>

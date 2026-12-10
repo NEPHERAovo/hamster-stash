@@ -1,6 +1,8 @@
 import React from 'react';
 import { useThemeStore } from '../../stores/useThemeStore';
 import { cn } from '../../utils/cn';
+import { shouldUseIosSwitchOverlay, triggerHaptic } from '../../utils/haptics';
+import { IosHapticSwitchOverlay } from './IosHapticSwitchOverlay';
 import { LiquidGlassSegToggle } from './liquid-glass/LiquidGlassSegToggle';
 
 export interface SegToggleOption<T extends string | number> {
@@ -27,6 +29,7 @@ export function SegToggle<T extends string | number>(props: SegToggleProps<T>) {
   }
 
   const { options, value, onChange, size = 'md', fullWidth = true, className } = props;
+  const useIosOverlay = shouldUseIosSwitchOverlay();
   const sizeStyles = {
     xs: 'text-xs py-1 px-1.5',
     sm: 'text-xs py-1 px-2.5',
@@ -44,11 +47,17 @@ export function SegToggle<T extends string | number>(props: SegToggleProps<T>) {
     >
       {options.map((option) => {
         const isSelected = option.value === value;
-        return (
+        const handleSelect = () => {
+          if (!isSelected) {
+            triggerHaptic('tap');
+          }
+          onChange(option.value);
+        };
+        const btn = (
           <button
-            key={String(option.value)}
+            key={useIosOverlay ? undefined : String(option.value)}
             type="button"
-            onClick={() => onChange(option.value)}
+            onClick={handleSelect}
             className={cn(
               'inline-flex flex-1 cursor-pointer items-center justify-center gap-1 rounded-(--toggle-item-radius) font-medium whitespace-nowrap tabular-nums transition-[color,background-color,box-shadow] duration-150',
               sizeStyles[size],
@@ -72,6 +81,15 @@ export function SegToggle<T extends string | number>(props: SegToggleProps<T>) {
               )}
             </span>
           </button>
+        );
+        if (!useIosOverlay) {
+          return btn;
+        }
+        return (
+          <div key={String(option.value)} className="relative flex flex-1">
+            {btn}
+            <IosHapticSwitchOverlay disabled={isSelected} onTrigger={handleSelect} />
+          </div>
         );
       })}
     </div>

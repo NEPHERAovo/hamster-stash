@@ -1,5 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { cn } from '../../utils/cn';
+import { triggerHaptic } from '../../utils/haptics';
+import { IosHapticSwitchOverlay } from './IosHapticSwitchOverlay';
 import {
   SPRING_OUT_EASE,
   VelocityTracker,
@@ -51,6 +53,7 @@ export const SwipeableRow: React.FC<SwipeableRowProps> = ({
   const currentOffsetRef = useRef(0);
   const velocityRef = useRef(new VelocityTracker(90));
   const lastSwipeTimeRef = useRef(0);
+  const crossedThresholdRef = useRef(false);
 
   const canSwipe = enabled && Boolean(action);
 
@@ -79,6 +82,7 @@ export const SwipeableRow: React.FC<SwipeableRowProps> = ({
     hasSwipedRef.current = false;
     startXRef.current = clientX - currentOffsetRef.current;
     startYRef.current = clientY;
+    crossedThresholdRef.current = currentOffsetRef.current <= -actionWidth / 2;
     velocityRef.current.reset(currentOffsetRef.current, performance.now());
   };
 
@@ -111,6 +115,11 @@ export const SwipeableRow: React.FC<SwipeableRowProps> = ({
         newOffset = -actionWidth - rubberBand(overflow, 140, 0.48);
       }
       currentOffsetRef.current = newOffset;
+      const crossedThreshold = newOffset <= -actionWidth / 2;
+      if (crossedThreshold && !crossedThresholdRef.current) {
+        triggerHaptic('tap');
+      }
+      crossedThresholdRef.current = crossedThreshold;
       velocityRef.current.push(newOffset, performance.now());
       setOffset(newOffset);
     }
@@ -157,6 +166,7 @@ export const SwipeableRow: React.FC<SwipeableRowProps> = ({
 
   const handleActionClick = (e: React.MouseEvent) => {
     e.stopPropagation();
+    triggerHaptic('medium');
     currentOffsetRef.current = 0;
     setOffset(0);
     onOpenChange?.(false);
@@ -198,6 +208,10 @@ export const SwipeableRow: React.FC<SwipeableRowProps> = ({
             {action.icon}
             <span>{action.label}</span>
           </button>
+          <IosHapticSwitchOverlay
+            disabled={offset === 0}
+            onTrigger={handleActionClick}
+          />
         </div>
       )}
 

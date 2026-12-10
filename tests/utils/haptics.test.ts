@@ -1,6 +1,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import {
   triggerHaptic,
+  resetHapticThrottle,
   isIosWebKit,
   supportsVibrate,
   shouldUseIosSwitchOverlay,
@@ -11,6 +12,8 @@ describe('haptics utility', () => {
   const originalUserAgent = navigator.userAgent;
 
   afterEach(() => {
+    resetHapticThrottle();
+    vi.restoreAllMocks();
     Object.defineProperty(navigator, 'vibrate', {
       configurable: true,
       writable: true,
@@ -38,13 +41,37 @@ describe('haptics utility', () => {
     expect(isIosWebKit()).toBe(false);
     expect(shouldUseIosSwitchOverlay()).toBe(false);
 
+    triggerHaptic('tick');
     triggerHaptic('tap');
     triggerHaptic('medium');
     triggerHaptic('confirm');
+    triggerHaptic('warning');
 
-    expect(vibrateMock).toHaveBeenNthCalledWith(1, 6);
-    expect(vibrateMock).toHaveBeenNthCalledWith(2, 10);
+    expect(vibrateMock).toHaveBeenNthCalledWith(1, 4);
+    expect(vibrateMock).toHaveBeenNthCalledWith(2, 6);
     expect(vibrateMock).toHaveBeenNthCalledWith(3, 10);
+    expect(vibrateMock).toHaveBeenNthCalledWith(4, 10);
+    expect(vibrateMock).toHaveBeenNthCalledWith(5, [10, 35, 12]);
+  });
+
+  it('throttles rapid tick vibrations to avoid buzzing during fast wheel flicks', () => {
+    const vibrateMock = vi.fn().mockReturnValue(true);
+    Object.defineProperty(navigator, 'vibrate', {
+      configurable: true,
+      writable: true,
+      value: vibrateMock,
+    });
+    const nowSpy = vi.spyOn(performance, 'now');
+    nowSpy.mockReturnValue(100);
+    triggerHaptic('tick');
+    nowSpy.mockReturnValue(115);
+    triggerHaptic('tick');
+    nowSpy.mockReturnValue(140);
+    triggerHaptic('tick');
+
+    expect(vibrateMock).toHaveBeenCalledTimes(2);
+    expect(vibrateMock).toHaveBeenNthCalledWith(1, 4);
+    expect(vibrateMock).toHaveBeenNthCalledWith(2, 4);
   });
 
   it('enables direct-tap iOS switch overlay on iOS Safari without Vibration API', () => {

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useThemeStore } from '../../../stores/useThemeStore';
 import { cn } from '../../../utils/cn';
+import { triggerHaptic } from '../../../utils/haptics';
 import { VelocityTracker, rubberBand } from '../../../utils/gesturePhysics';
 import { stepDampedSpring } from './springPhysics';
 import { getSharedLiquidGlassHost } from './SharedLiquidGlassHost';
@@ -146,6 +147,7 @@ export function LiquidGlassSegToggle<T extends string | number>({
   );
   const activeIdxRef = useRef(activeIdx);
   activeIdxRef.current = activeIdx;
+  const dragHoveredIdxRef = useRef(activeIdx);
 
   const springRef = useRef({
     initialized: false,
@@ -452,6 +454,7 @@ export function LiquidGlassSegToggle<T extends string | number>({
     pointerDownXRef.current = e.clientX;
     isDraggingRef.current = false;
     suppressClickRef.current = false;
+    dragHoveredIdxRef.current = activeIdxRef.current;
     pressTargetRef.current = 1.0;
     velocityTrackerRef.current.reset(e.clientX, performance.now());
     try {
@@ -479,6 +482,10 @@ export function LiquidGlassSegToggle<T extends string | number>({
 
     const localX = resolveLocalX(e.clientX);
     const hoveredIdx = resolveIndexFromClientX(e.clientX);
+    if (hoveredIdx !== dragHoveredIdxRef.current) {
+      dragHoveredIdxRef.current = hoveredIdx;
+      triggerHaptic('tick');
+    }
     const hoveredBtn = btnRefs.current[hoveredIdx];
     const s = springRef.current;
     if (hoveredBtn && hoveredBtn.offsetWidth > 0) {
@@ -521,6 +528,9 @@ export function LiquidGlassSegToggle<T extends string | number>({
       const chosen = options[targetIdx];
       if (chosen && (chosen.value !== value || !wasDrag)) {
         suppressClickRef.current = true;
+        if (chosen.value !== value && !wasDrag) {
+          triggerHaptic('tap');
+        }
         onChange(chosen.value);
       }
       measureAndSync(targetIdx, false);
@@ -584,6 +594,9 @@ export function LiquidGlassSegToggle<T extends string | number>({
               if (suppressClickRef.current) {
                 suppressClickRef.current = false;
                 return;
+              }
+              if (option.value !== value) {
+                triggerHaptic('tap');
               }
               onChange(option.value);
             }}

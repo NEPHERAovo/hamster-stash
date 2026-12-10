@@ -64,3 +64,5 @@ export { centsToYuan, yuanToCents } from '../domain/finance/balanceCalculator';
 export { getCategoryIcon } from '../utils/categoryIcons';
 export { dayjs, todayDate } from '../utils/date';
 export { cn } from '../utils/cn';
+export { triggerHaptic, type HapticStyle } from '../utils/haptics';
+export { IosHapticSwitchOverlay } from '../components/ui/IosHapticSwitchOverlay';

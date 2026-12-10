@@ -1,5 +1,6 @@
 import React from 'react';
 import { cn } from '../../utils/cn';
+import { triggerHaptic, type HapticStyle } from '../../utils/haptics';
 
 export interface PaperButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   variant?:
@@ -18,6 +19,7 @@ export interface PaperButtonProps extends React.ButtonHTMLAttributes<HTMLButtonE
   leftIcon?: React.ReactNode;
   rightIcon?: React.ReactNode;
   loading?: boolean;
+  haptic?: HapticStyle;
 }
 
 export const PaperButton = React.forwardRef<HTMLButtonElement, PaperButtonProps>(
@@ -31,7 +33,9 @@ export const PaperButton = React.forwardRef<HTMLButtonElement, PaperButtonProps>
       leftIcon,
       rightIcon,
       loading = false,
+      haptic,
       disabled,
+      onClick,
       children,
       ...props
     },
@@ -65,6 +69,12 @@ export const PaperButton = React.forwardRef<HTMLButtonElement, PaperButtonProps>
         ref={ref}
         type={type}
         disabled={disabled || loading}
+        onClick={(e) => {
+          if (haptic && !disabled && !loading) {
+            triggerHaptic(haptic);
+          }
+          onClick?.(e);
+        }}
         className={cn(
           'paper-btn outline-none focus:outline-none focus-visible:outline-none',
           variantStyles[variant],

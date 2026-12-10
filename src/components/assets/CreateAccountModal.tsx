@@ -8,6 +8,8 @@ import { PaperDayPicker } from '../ui/PaperDayPicker';
 import { PaperInput } from '../ui/PaperInput';
 import { PaperChip } from '../ui/PaperChip';
 import { PaperButton } from '../ui/PaperButton';
+import { IosHapticSwitchOverlay } from '../ui/IosHapticSwitchOverlay';
+import { triggerHaptic } from '../../utils/haptics';
 import { PaperIconButton } from '../ui/PaperIconButton';
 import type { Account, AccountType } from '../../types/account';
 import { isCreditAccount } from '../../types/account';
@@ -142,8 +144,8 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
     }
   };
 
-  const handleConfirm = async (e: React.SyntheticEvent) => {
-    e.preventDefault();
+  const handleConfirm = async (e?: React.SyntheticEvent) => {
+    e?.preventDefault();
     const trimmed = name.trim();
     if (!trimmed) {
       toast.error('请输入账户名称');
@@ -178,6 +180,7 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
           repaymentAccountId: isCredit ? repaymentAccountId : undefined,
           autoRepay: isCredit ? autoRepay : false,
         });
+        triggerHaptic('confirm');
         resetForm();
         onClose();
         return;
@@ -207,6 +210,7 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
         repaymentAccountId: isCredit ? repaymentAccountId : undefined,
         autoRepay: isCredit ? autoRepay : false,
       });
+      triggerHaptic('confirm');
       resetForm();
       onClose();
     } catch (err) {
@@ -502,15 +506,23 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
           >
             取消
           </PaperButton>
-          <PaperButton
-            type="submit"
-            variant="primary"
-            className="flex-1"
-            disabled={isSubmitting}
-            loading={isSubmitting}
-          >
-            {submitLabel}
-          </PaperButton>
+          <div className="relative flex-1">
+            <PaperButton
+              type="submit"
+              variant="primary"
+              fullWidth
+              disabled={isSubmitting}
+              loading={isSubmitting}
+            >
+              {submitLabel}
+            </PaperButton>
+            <IosHapticSwitchOverlay
+              disabled={isSubmitting}
+              onTrigger={() => {
+                void handleConfirm();
+              }}
+            />
+          </div>
         </div>
       </form>
     </PaperModal>

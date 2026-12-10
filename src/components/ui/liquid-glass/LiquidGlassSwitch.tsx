@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useThemeStore } from '../../../stores/useThemeStore';
 import { cn } from '../../../utils/cn';
+import { triggerHaptic } from '../../../utils/haptics';
 import { rubberBand } from '../../../utils/gesturePhysics';
 import { stepDampedSpring } from './springPhysics';
 import { getSharedLiquidGlassHost } from './SharedLiquidGlassHost';
@@ -33,6 +34,7 @@ export const LiquidGlassSwitch: React.FC<PaperSwitchProps> = ({
   const isDraggingRef = useRef(false);
   const pressTargetRef = useRef(0);
   const suppressClickRef = useRef(false);
+  const dragSideRef = useRef(checked);
   const [glActive, setGlActive] = useState(false);
 
   const isDarkRef = useRef(isDark);
@@ -230,6 +232,7 @@ export const LiquidGlassSwitch: React.FC<PaperSwitchProps> = ({
     startXRef.current = e.clientX;
     isDraggingRef.current = false;
     suppressClickRef.current = false;
+    dragSideRef.current = checkedRef.current;
     pressTargetRef.current = 1.0;
     try {
       btnRef.current?.setPointerCapture(e.pointerId);
@@ -257,6 +260,11 @@ export const LiquidGlassSwitch: React.FC<PaperSwitchProps> = ({
       bounded = 1 + rubberBand(rawRatio - 1, 0.2, 0.5);
     }
     springRef.current.targetProgress = bounded;
+    const nextSide = bounded >= 0.5;
+    if (nextSide !== dragSideRef.current) {
+      dragSideRef.current = nextSide;
+      triggerHaptic('tick');
+    }
     runLoop();
   };
 
@@ -279,6 +287,9 @@ export const LiquidGlassSwitch: React.FC<PaperSwitchProps> = ({
       springRef.current.targetProgress = nextChecked ? 1 : 0;
       if (nextChecked !== checkedRef.current) {
         suppressClickRef.current = true;
+        if (!wasDrag) {
+          triggerHaptic('tap');
+        }
         onChange(nextChecked);
       }
     } else {
@@ -308,6 +319,7 @@ export const LiquidGlassSwitch: React.FC<PaperSwitchProps> = ({
           return;
         }
         if (!disabled) {
+          triggerHaptic('tap');
           onChange(!checked);
         }
       }}

@@ -15,6 +15,7 @@ import type { DockWorkerInMessage, DockWorkerOutMessage } from './liquidGlassDoc
 import { useLiquidSpring } from './useLiquidSpring';
 import { getCategoryIcon } from '../../../utils/categoryIcons';
 import { VelocityTracker, rubberBand } from '../../../utils/gesturePhysics';
+import { triggerHaptic } from '../../../utils/haptics';
 import { cn } from '../../../utils/cn';
 
 export interface LiquidGlassDockProps {
@@ -1023,7 +1024,11 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
         nextIdx = tabIdx;
         const selectedTab = currentTabs[tabIdx];
         if (selectedTab) {
-          visualActiveTabRef.current = selectedTab.id || selectedTab.path || '';
+          const nextVisualId = selectedTab.id || selectedTab.path || '';
+          if (nextVisualId && nextVisualId !== visualActiveTabRef.current) {
+            triggerHaptic('tick');
+          }
+          visualActiveTabRef.current = nextVisualId;
         }
       }
       if (workerRef.current) {
@@ -1081,6 +1086,9 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
         const isSwitchingTab = !isTabActive(selectedTab, activeTabRef.current);
         activeTabRef.current = chosenId;
         if (isSwitchingTab) {
+          if (!wasDragging) {
+            triggerHaptic('tap');
+          }
           const now = performance.now();
           backdropPauseUntilRef.current = now + 200;
           backdropDirtyRef.current = true;
@@ -1184,7 +1192,12 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
                 aria-selected={active}
                 title={label}
                 aria-label={label}
-                onClick={() => onTabChange(tabId)}
+                onClick={() => {
+                  if (!active) {
+                    triggerHaptic('tap');
+                  }
+                  onTabChange(tabId);
+                }}
                 className={cn(
                   'flex flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-full text-[10px] font-medium transition-colors',
                   active

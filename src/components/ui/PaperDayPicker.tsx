@@ -1,5 +1,7 @@
 import React from 'react';
 import { cn } from '../../utils/cn';
+import { shouldUseIosSwitchOverlay, triggerHaptic } from '../../utils/haptics';
+import { IosHapticSwitchOverlay } from './IosHapticSwitchOverlay';
 
 export interface PaperDayPickerProps {
   title: string;
@@ -16,6 +18,12 @@ export const PaperDayPicker: React.FC<PaperDayPickerProps> = ({
   onClear,
   className,
 }) => {
+  const useIosOverlay = shouldUseIosSwitchOverlay();
+  const handleSelectDay = (day: number) => {
+    triggerHaptic('tap');
+    onSelectDay(day);
+  };
+
   return (
     <div
       className={cn(
@@ -38,13 +46,13 @@ export const PaperDayPicker: React.FC<PaperDayPickerProps> = ({
       <div className="grid grid-cols-7 gap-1">
         {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => {
           const isSelected = selectedDay === d;
-          return (
+          const btn = (
             <button
-              key={d}
+              key={useIosOverlay ? undefined : d}
               type="button"
-              onClick={() => onSelectDay(d)}
+              onClick={() => handleSelectDay(d)}
               className={cn(
-                'flex h-7 cursor-pointer items-center justify-center rounded-(--radius-xs) font-mono text-xs transition-all',
+                'flex h-7 w-full cursor-pointer items-center justify-center rounded-(--radius-xs) font-mono text-xs transition-all',
                 isSelected
                   ? 'bg-(--btn-primary-bg) font-semibold text-(--btn-primary-fg) shadow-2xs'
                   : 'bg-(--paper-sunken)/60 text-(--ink-secondary) hover:bg-(--paper-sunken) hover:text-(--ink-primary)'
@@ -52,6 +60,14 @@ export const PaperDayPicker: React.FC<PaperDayPickerProps> = ({
             >
               {d}
             </button>
+          );
+          return useIosOverlay ? (
+            <div key={d} className="relative">
+              {btn}
+              <IosHapticSwitchOverlay onTrigger={() => handleSelectDay(d)} />
+            </div>
+          ) : (
+            btn
           );
         })}
       </div>

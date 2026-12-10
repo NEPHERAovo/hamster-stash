@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { BackspaceIcon as Delete } from '@phosphor-icons/react';
 import { cn } from '../../utils/cn';
 import { shouldUseIosSwitchOverlay } from '../../utils/haptics';
+import { IosHapticSwitchOverlay } from '../ui/IosHapticSwitchOverlay';
 
 const LONG_PRESS_CLEAR_MS = 450;
 const CLICK_DEDUP_WINDOW_MS = 500;
@@ -34,12 +35,6 @@ const OP_BTN_CLASS =
 const SUBMIT_BTN_CLASS =
   'active:scale-0.98 data-[pressed=true]:scale-0.98 flex h-13 w-full cursor-pointer touch-none items-center justify-center bg-(--btn-primary-bg) font-mono text-xs font-bold tracking-wider text-(--btn-primary-fg) uppercase shadow-xs transition-all hover:opacity-95';
 
-function attachIosSwitchAttribute(el: HTMLInputElement | null): void {
-  if (el) {
-    el.setAttribute('switch', '');
-  }
-}
-
 function isPointInsideElement(el: HTMLElement, clientX: number, clientY: number): boolean {
   const rect = el.getBoundingClientRect();
   if (rect.width === 0 && rect.height === 0) return true;
@@ -50,21 +45,6 @@ function isPointInsideElement(el: HTMLElement, clientX: number, clientY: number)
     clientY <= rect.bottom + SUBMIT_RELEASE_SLOP_PX
   );
 }
-
-const IosHapticSwitchOverlay: React.FC = () => (
-  <label
-    aria-hidden="true"
-    className="absolute inset-0 z-10 m-0 flex cursor-pointer touch-none items-center justify-center opacity-0"
-  >
-    <input
-      ref={attachIosSwitchAttribute}
-      type="checkbox"
-      tabIndex={-1}
-      aria-hidden="true"
-      className="m-0 size-full cursor-pointer"
-    />
-  </label>
-);
 
 export const TransactionKeypad: React.FC<TransactionKeypadProps> = ({
   onDigit,
@@ -288,7 +268,7 @@ export const TransactionKeypad: React.FC<TransactionKeypadProps> = ({
     return (
       <div className="relative h-13 w-full" {...pointerHandlers}>
         {button}
-        <IosHapticSwitchOverlay />
+        <IosHapticSwitchOverlay className="touch-none" />
       </div>
     );
   };

@@ -3,6 +3,8 @@ import { BookBookmarkIcon as NotebookText, ChartBarIcon as BarChart3, WalletIcon
 import { usePluginUIStore } from '../../core/plugin/SlotStore';
 import { getCategoryIcon } from '../../utils/categoryIcons';
 import { FloatingActionButton } from '../ui/FloatingActionButton';
+import { IosHapticSwitchOverlay } from '../ui/IosHapticSwitchOverlay';
+import { shouldUseIosSwitchOverlay, triggerHaptic } from '../../utils/haptics';
 import { cn } from '../../utils/cn';
 
 export interface PaperBottomNavProps {
@@ -28,6 +30,7 @@ export const PaperBottomNav: React.FC<PaperBottomNavProps> = ({
   className,
 }) => {
   const pluginTabs = usePluginUIStore((s) => s.navTabs);
+  const useIosOverlay = shouldUseIosSwitchOverlay();
 
   const getDefaultTitle = () => {
     if (isAddOpen) return '收起便签';
@@ -83,6 +86,40 @@ export const PaperBottomNav: React.FC<PaperBottomNavProps> = ({
             {allTabs.map((tab, idx) => {
               const Icon = tab.icon;
               const isActive = currentTab === tab.id;
+              const handleSelectTab = () => {
+                if (!isActive) {
+                  triggerHaptic('tap');
+                }
+                onTabChange(tab.id);
+              };
+              const tabButton = (
+                <button
+                  type="button"
+                  onClick={handleSelectTab}
+                  className={cn(
+                    'relative flex h-[51px] min-w-0 flex-1 cursor-pointer flex-col items-center justify-center gap-1 overflow-hidden rounded-t-[3.5px] rounded-b-[2px] border border-b-0 pt-[3px] transition-[background-color,border-color,box-shadow,color] duration-200 select-none',
+                    isActive
+                      ? 'z-10 border-(--rule-hairline) bg-(--paper-sheet) text-(--ink-solid) shadow-[0_-1px_3px_rgba(0,0,0,0.03),0_1px_2px_rgba(0,0,0,0.03)]'
+                      : 'z-1 border-transparent bg-transparent text-(--ink-tertiary) hover:text-(--ink-secondary)'
+                  )}
+                >
+                  <span
+                    data-testid={isActive ? 'paper-nav-active-bar' : undefined}
+                    className={cn(
+                      'pointer-events-none absolute inset-x-0 top-0 h-[3px] bg-(--color-accent) transition-opacity duration-200 ease-out',
+                      isActive ? 'opacity-100' : 'opacity-0'
+                    )}
+                    aria-hidden="true"
+                  />
+                  <Icon
+                    size={17}
+                    className="shrink-0"
+                  />
+                  <span className="truncate px-0.5 font-sans text-[10px] leading-none font-semibold">
+                    {tab.label}
+                  </span>
+                </button>
+              );
               return (
                 <React.Fragment key={tab.id}>
                   {idx > 0 && (
@@ -91,32 +128,14 @@ export const PaperBottomNav: React.FC<PaperBottomNavProps> = ({
                       aria-hidden="true"
                     />
                   )}
-                  <button
-                    type="button"
-                    onClick={() => onTabChange(tab.id)}
-                    className={cn(
-                      'relative flex h-[51px] min-w-0 flex-1 cursor-pointer flex-col items-center justify-center gap-1 overflow-hidden rounded-t-[3.5px] rounded-b-[2px] border border-b-0 pt-[3px] transition-[background-color,border-color,box-shadow,color] duration-200 select-none',
-                      isActive
-                        ? 'z-10 border-(--rule-hairline) bg-(--paper-sheet) text-(--ink-solid) shadow-[0_-1px_3px_rgba(0,0,0,0.03),0_1px_2px_rgba(0,0,0,0.03)]'
-                        : 'z-1 border-transparent bg-transparent text-(--ink-tertiary) hover:text-(--ink-secondary)'
-                    )}
-                  >
-                    <span
-                      data-testid={isActive ? 'paper-nav-active-bar' : undefined}
-                      className={cn(
-                        'pointer-events-none absolute inset-x-0 top-0 h-[3px] bg-(--color-accent) transition-opacity duration-200 ease-out',
-                        isActive ? 'opacity-100' : 'opacity-0'
-                      )}
-                      aria-hidden="true"
-                    />
-                    <Icon
-                      size={17}
-                      className="shrink-0"
-                    />
-                    <span className="truncate px-0.5 font-sans text-[10px] leading-none font-semibold">
-                      {tab.label}
-                    </span>
-                  </button>
+                  {useIosOverlay ? (
+                    <div className="relative flex min-w-0 flex-1">
+                      {tabButton}
+                      <IosHapticSwitchOverlay disabled={isActive} onTrigger={handleSelectTab} />
+                    </div>
+                  ) : (
+                    tabButton
+                  )}
                 </React.Fragment>
               );
             })}

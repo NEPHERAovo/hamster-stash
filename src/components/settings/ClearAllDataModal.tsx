@@ -3,6 +3,7 @@ import { WarningIcon as AlertTriangle } from '@phosphor-icons/react';
 import { PaperModal } from '../ui/PaperModal';
 import { PaperInput } from '../ui/PaperInput';
 import { PaperButton } from '../ui/PaperButton';
+import { IosHapticSwitchOverlay } from '../ui/IosHapticSwitchOverlay';
 import { toast } from '../../stores/useToastStore';
 
 export interface ClearAllDataModalProps {
@@ -139,16 +140,25 @@ export const ClearAllDataModal: React.FC<ClearAllDataModalProps> = ({
               >
                 返回上一步
               </PaperButton>
-              <PaperButton
-                type="button"
-                variant="danger"
-                className="flex-1"
-                disabled={!isPhraseMatched || isClearing}
-                loading={isClearing}
-                onClick={handleExecuteClear}
-              >
-                {isClearing ? '清空中...' : '永久清空所有数据'}
-              </PaperButton>
+              <div className="relative flex-1">
+                <PaperButton
+                  type="button"
+                  variant="danger"
+                  fullWidth
+                  haptic="warning"
+                  disabled={!isPhraseMatched || isClearing}
+                  loading={isClearing}
+                  onClick={handleExecuteClear}
+                >
+                  {isClearing ? '清空中...' : '永久清空所有数据'}
+                </PaperButton>
+                <IosHapticSwitchOverlay
+                  disabled={!isPhraseMatched || isClearing}
+                  onTrigger={() => {
+                    void handleExecuteClear();
+                  }}
+                />
+              </div>
             </div>
           </>
         )}

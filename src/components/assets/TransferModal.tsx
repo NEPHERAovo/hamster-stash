@@ -5,6 +5,8 @@ import {
 } from '@phosphor-icons/react';
 import { PaperModal } from '../ui/PaperModal';
 import { PaperButton } from '../ui/PaperButton';
+import { IosHapticSwitchOverlay } from '../ui/IosHapticSwitchOverlay';
+import { triggerHaptic } from '../../utils/haptics';
 import { PaperIconButton } from '../ui/PaperIconButton';
 import { PaperSelect } from '../ui/PaperSelect';
 import { PaperInput } from '../ui/PaperInput';
@@ -110,6 +112,7 @@ export const TransferModal: React.FC<TransferModalProps> = ({
         date: dateStr || todayDate(),
         note: note.trim() || undefined,
       });
+      triggerHaptic('confirm');
       onClose();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '划转保存失败');
@@ -249,15 +252,23 @@ export const TransferModal: React.FC<TransferModalProps> = ({
             取消
           </PaperButton>
 
-          <PaperButton
-            type="submit"
-            variant="ink"
-            className="flex-1"
-            loading={isSubmitting}
-            disabled={!amountYuan || parseFloat(amountYuan) <= 0 || fromAccountId === toAccountId}
-          >
-            {isEditing ? '更新划转' : '确认划转'}
-          </PaperButton>
+          <div className="relative flex-1">
+            <PaperButton
+              type="submit"
+              variant="ink"
+              fullWidth
+              loading={isSubmitting}
+              disabled={!amountYuan || parseFloat(amountYuan) <= 0 || fromAccountId === toAccountId}
+            >
+              {isEditing ? '更新划转' : '确认划转'}
+            </PaperButton>
+            <IosHapticSwitchOverlay
+              disabled={isSubmitting || !amountYuan || parseFloat(amountYuan) <= 0 || fromAccountId === toAccountId}
+              onTrigger={() => {
+                void handleSubmit();
+              }}
+            />
+          </div>
         </div>
       </form>
     </PaperModal>
