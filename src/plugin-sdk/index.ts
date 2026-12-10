@@ -61,7 +61,7 @@ export { TransactionKeypad, type TransactionKeypadProps } from '../components/le
 export { toast } from '../stores/useToastStore';
 export { confirmAction, type ConfirmOptions } from '../stores/useConfirmStore';
 export { centsToYuan, yuanToCents } from '../domain/finance/balanceCalculator';
-export { getCategoryIcon } from '../utils/categoryIcons';
+export { getCategoryIcon, getIconLabel } from '../utils/categoryIcons';
 export { dayjs, todayDate } from '../utils/date';
 export { cn } from '../utils/cn';
 export { triggerHaptic, type HapticStyle } from '../utils/haptics';
