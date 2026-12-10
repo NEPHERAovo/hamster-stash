@@ -617,4 +617,31 @@ describe('Modular Stats & UI Components', () => {
     fireEvent.click(circles[0]);
     expect(onSelect).toHaveBeenCalledWith('cat_food');
   });
+
+  it('renders 6-digit and 7-digit totals outside the ring without truncation', () => {
+    const { rerender } = render(
+      <DonutChart
+        items={mockItems}
+        totalExpense={12345678}
+        circumference={326.7}
+        periodKey="2026-11"
+      />
+    );
+    const sixDigit = screen.getByText('¥123456.78');
+    expect(sixDigit).toBeInTheDocument();
+    expect(sixDigit.className).not.toContain('truncate');
+
+    rerender(
+      <DonutChart
+        items={mockItems}
+        totalAmount={-123456789}
+        centerLabel="净结余"
+        circumference={326.7}
+        periodKey="2026-11"
+      />
+    );
+    const sevenDigit = screen.getByText('-¥1234567.89');
+    expect(sevenDigit).toBeInTheDocument();
+    expect(sevenDigit.className).not.toContain('truncate');
+  });
 });

@@ -190,10 +190,12 @@ const BudgetConfigForm: React.FC<Omit<BudgetConfigModalProps, 'isOpen'>> = ({
 
       {hasExpensePreview && (
         <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 bg-(--paper-sunken)/50 px-4 py-2 font-mono text-[11px] tabular-nums">
-          <span className="text-(--ink-tertiary)">
-            已支出 ¥{centsToYuan(currentExpenseCents)}
-            {plannedExpenseCents > 0 ? ` · 待入账 ¥${centsToYuan(plannedExpenseCents)}` : ''}
-          </span>
+          <div className="flex flex-wrap items-center gap-x-2.5 text-(--ink-tertiary)">
+            <span>已支出 ¥{centsToYuan(currentExpenseCents)}</span>
+            {plannedExpenseCents > 0 && (
+              <span>待入账 ¥{centsToYuan(plannedExpenseCents)}</span>
+            )}
+          </div>
           <span
             className={cn(
               'font-semibold',

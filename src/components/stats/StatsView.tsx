@@ -136,7 +136,6 @@ export const StatsView: React.FC<StatsViewProps> = ({
     setCompositionDimension(dim);
     setTrendDimension(dim);
   };
-  const [filteredTxCount, setFilteredTxCount] = useState<number | null>(null);
 
   const [currentDate, setCurrentDate] = useState<Dayjs>(() => dayjs());
   const [customRange, setCustomRange] = useState<DateRangeValue>(() => ({
@@ -228,23 +227,6 @@ export const StatsView: React.FC<StatsViewProps> = ({
     }
     return filterTransactionsByPeriod(postedScoped, periodInfo.start, periodInfo.end);
   }, [scopedAllTransactions, periodInfo, mode, isAmortizationEnabled]);
-
-  const excludedAccountCount = useMemo(
-    () => accounts.filter((a) => !a.isArchived && a.includeInNetWorth === false).length,
-    [accounts]
-  );
-
-  const hasActiveAmortizationInPeriod = useMemo(
-    () =>
-      isAmortizationEnabled &&
-      (mode === 'month' || mode === 'year') &&
-      periodTransactions.some((t) => Boolean(getAmortizeConfig(t))),
-    [isAmortizationEnabled, mode, periodTransactions]
-  );
-
-  useEffect(() => {
-    setFilteredTxCount(null);
-  }, [periodInfo.key, mode]);
 
   const monthPlannedExpenseCents = useMemo(() => {
     if (mode !== 'month') return 0;
@@ -366,18 +348,17 @@ export const StatsView: React.FC<StatsViewProps> = ({
 
   let trendStepUnit = '月';
   let trendDiffLabel = '较上月';
-  let periodDiffColumnLabel = '较上月';
+  let currentPeriodLabel = '本月';
   if (mode === 'week') {
     trendStepUnit = '周';
     trendDiffLabel = '较上周';
-    periodDiffColumnLabel = '较上周';
+    currentPeriodLabel = '本周';
   } else if (mode === 'year') {
     trendStepUnit = '年';
     trendDiffLabel = '较上年';
-    periodDiffColumnLabel = '较上年';
+    currentPeriodLabel = '今年';
   } else if (mode === 'custom') {
     trendDiffLabel = customSpanDays <= 14 ? '较前日' : '较上段';
-    periodDiffColumnLabel = '较上期';
   }
 
   const trendTitle = useMemo(() => {
@@ -464,23 +445,15 @@ export const StatsView: React.FC<StatsViewProps> = ({
         modernPeriodTitle: `${periodInfo.key} 年`,
       };
     }
-    if (mode === 'week') {
+    if (mode === 'week' || mode === 'custom') {
       const [sy, sm, sd] = periodInfo.start.split('-');
       const [ey, em, ed] = periodInfo.end.split('-');
       const title =
-        sy !== ey ? `${sy}.${sm}.${sd} – ${ey}.${em}.${ed}` : `${sy} · ${sm}.${sd} – ${em}.${ed}`;
-      return { paperPeriodTitle: title, modernPeriodTitle: title };
-    }
-    if (mode === 'custom') {
-      const [sy, sm, sd] = periodInfo.start.split('-');
-      const [ey, em, ed] = periodInfo.end.split('-');
-      const baseTitle =
-        sy !== ey ? `${sy}.${sm}.${sd} – ${ey}.${em}.${ed}` : `${sy} · ${sm}.${sd} – ${em}.${ed}`;
-      const title = `${baseTitle} · ${customSpanDays}天`;
+        sy !== ey ? `${sy}.${sm}.${sd} – ${ey}.${em}.${ed}` : `${sy}年 ${sm}.${sd}–${em}.${ed}`;
       return { paperPeriodTitle: title, modernPeriodTitle: title };
     }
     return { paperPeriodTitle: periodInfo.label, modernPeriodTitle: periodInfo.label };
-  }, [mode, periodInfo, customSpanDays]);
+  }, [mode, periodInfo]);
 
   const datePickerMode: DatePickerMode = useMemo(() => {
     if (mode === 'custom') return 'range';
@@ -633,16 +606,16 @@ export const StatsView: React.FC<StatsViewProps> = ({
           <CaretDownIcon className="size-3.5 shrink-0 text-(--ink-tertiary) transition-transform group-hover:text-(--ink-primary)" />
         </PaperButton>
 
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1.5">
           {!isCurrentPeriod && (
             <PaperButton
               type="button"
-              variant="ghost"
-              size="xs"
+              variant="secondary"
+              size="compact"
               onClick={handleJumpCurrentPeriod}
-              className="px-1.5 text-[11px] text-(--color-accent)"
+              title={`回到${currentPeriodLabel}`}
             >
-              回本期
+              {currentPeriodLabel}
             </PaperButton>
           )}
           <PaperIconButton
@@ -656,20 +629,6 @@ export const StatsView: React.FC<StatsViewProps> = ({
 
       <div className="main-scroll-content flex min-h-0 flex-1 flex-col gap-3.5 overflow-x-hidden overflow-y-auto overscroll-contain px-4 pt-3.5">
         <div className="tab-page-enter flex flex-col gap-3.5">
-        {(excludedAccountCount > 0 || hasActiveAmortizationInPeriod) && (
-          <div className="flex flex-wrap items-center gap-1.5 px-0.5 font-mono text-[10px] text-(--ink-tertiary) select-none">
-            {excludedAccountCount > 0 && (
-              <span className="rounded-(--badge-radius) bg-(--paper-sunken) px-2 py-0.5">
-                已排除 {excludedAccountCount} 账户
-              </span>
-            )}
-            {hasActiveAmortizationInPeriod && (
-              <span className="rounded-(--badge-radius) bg-(--paper-sunken) px-2 py-0.5">
-                分期分摊口径
-              </span>
-            )}
-          </div>
-        )}
         <div className="tab-stagger-1 flex flex-col gap-2">
         <PaperCard
           rounded="md"
@@ -725,7 +684,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
             />
           ) : (
             <>
-              <div className="flex items-center justify-center py-1">
+              <div className="py-1">
                 <DonutChart
                   items={donutItems}
                   totalAmount={totalAmount}
@@ -762,13 +721,6 @@ export const StatsView: React.FC<StatsViewProps> = ({
 
                       return (
                         <>
-                          <div className="flex items-center justify-between px-1 pb-1 font-mono text-[10px] text-(--ink-faint)">
-                            <span>项目</span>
-                            <div className="flex items-center gap-2">
-                              <span className="min-w-18 text-right">{periodDiffColumnLabel}</span>
-                              <span className="min-w-20 text-right">本期</span>
-                            </div>
-                          </div>
                           <div className="flex items-center justify-between px-1 py-2">
                             <div className="flex items-center gap-2">
                               <span className="size-2.5 rounded-(--badge-radius) bg-(--color-income)" />
@@ -842,7 +794,6 @@ export const StatsView: React.FC<StatsViewProps> = ({
                     totalExpense={totalAmount}
                     onSelectCategory={handleSelectCategory}
                     txType={compositionDimension}
-                    diffLabel={periodDiffColumnLabel}
                   />
                 )}
               </div>
@@ -877,9 +828,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
             周期账单
           </span>
           <span className="font-mono text-[11px] text-(--ink-tertiary)">
-            {filteredTxCount !== null && filteredTxCount !== periodTransactions.length
-              ? `筛选 ${filteredTxCount} / ${periodTransactions.length} 笔`
-              : `共 ${periodTransactions.length} 笔`}
+            共 {periodTransactions.length} 笔
           </span>
         </div>
 
@@ -888,7 +837,6 @@ export const StatsView: React.FC<StatsViewProps> = ({
           categories={categories}
           accounts={accounts}
           onSelectTransaction={onSelectTransaction}
-          onFilteredCountChange={setFilteredTxCount}
           pageSize={12}
           contained
           showFullDate={mode !== 'month'}

@@ -252,13 +252,12 @@ export function MonthlyTrendBar<T extends TrendItem = TrendItem>({
               {canStepNext && onResetLatest && (
                 <PaperButton
                   type="button"
-                  variant="ghost"
+                  variant="secondary"
                   size="xs"
                   onClick={() => {
                     setSelectedKey(null);
                     onResetLatest();
                   }}
-                  className="px-1.5 text-[11px] text-(--color-accent)"
                 >
                   最新
                 </PaperButton>

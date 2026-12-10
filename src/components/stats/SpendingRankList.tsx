@@ -12,7 +12,6 @@ export interface SpendingRankListProps {
   onSelectCategory?: (categoryId: string) => void;
   className?: string;
   txType?: 'expense' | 'income';
-  diffLabel?: string;
 }
 
 function getDiffColor(txType: 'expense' | 'income', diff: number): string {
@@ -38,7 +37,6 @@ export const SpendingRankList: React.FC<SpendingRankListProps> = ({
   onSelectCategory,
   className,
   txType = 'expense',
-  diffLabel = '较上期',
 }) => {
   const [isExpanded, setIsExpanded] = useState(false);
 
@@ -51,10 +49,6 @@ export const SpendingRankList: React.FC<SpendingRankListProps> = ({
 
   return (
     <div className={cn('pt-0.5', className)}>
-      <div className="flex items-center justify-between px-1 pb-1 font-mono text-[10px] text-(--ink-faint)">
-        <span>分类 · 占比</span>
-        <span className="pr-5.5">本期 / {diffLabel}</span>
-      </div>
       <div className="divide-y divide-dashed divide-(--rule-hairline)/60">
         {displayedItems.map((item) => {
           const previousAmount = item.previousAmount ?? 0;
@@ -68,9 +62,9 @@ export const SpendingRankList: React.FC<SpendingRankListProps> = ({
               <PaperButton
                 variant="ghost"
                 fullWidth
-                size="sm"
+                size="flush"
                 onClick={() => onSelectCategory?.(item.categoryId)}
-                className="group flex h-auto cursor-pointer items-center justify-between rounded-(--radius-sm) border-0 !px-1 py-2 text-left font-normal transition-colors hover:bg-(--paper-sunken)/60"
+                className="group flex h-auto cursor-pointer items-center justify-between rounded-(--radius-sm) border-0 px-1 py-2 text-left font-normal transition-colors hover:bg-(--paper-sunken)/60"
                 title={`查看「${item.name}」明细`}
               >
                 <div className="flex min-w-0 flex-1 items-center gap-2.5">

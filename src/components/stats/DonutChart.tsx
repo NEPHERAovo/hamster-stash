@@ -21,9 +21,9 @@ function getDonutAmountColor(isBalanceMode: boolean, amount: number): string {
 }
 
 function getDonutAmountSizeClass(textLength: number): string {
-  if (textLength >= 11) return 'text-[12px]';
-  if (textLength >= 9) return 'text-[13px]';
-  return 'text-[15px]';
+  if (textLength >= 13) return 'text-lg sm:text-xl';
+  if (textLength >= 11) return 'text-xl sm:text-2xl';
+  return 'text-2xl sm:text-[26px]';
 }
 
 export const DonutChart: React.FC<DonutChartProps> = ({
@@ -47,58 +47,61 @@ export const DonutChart: React.FC<DonutChartProps> = ({
   const interactive = Boolean(onSelectCategory) && !isBalanceMode;
 
   return (
-    <div className={cn('relative size-[130px] shrink-0', className)}>
-      <svg key={periodKey} viewBox="0 0 130 130" className="donut-ring-spin size-full -rotate-90">
-        {visibleItems.map((item) => {
-          const visibleDash =
-            visibleItems.length > 1 ? Math.max(0.8, item.dashLength - 1.8) : item.dashLength;
-          const isActive = activeCategoryId === item.categoryId;
-          const isDimmed = Boolean(activeCategoryId) && !isActive;
-
-          return (
-            <circle
-              key={item.categoryId}
-              cx={65}
-              cy={65}
-              r={52}
-              fill="none"
-              strokeWidth={isActive ? 20 : 18}
-              stroke={item.color}
-              strokeDasharray={`${visibleDash} ${circumference}`}
-              strokeDashoffset={-item.dashOffset}
-              opacity={isDimmed ? 0.45 : 1}
-              role={interactive ? 'button' : undefined}
-              tabIndex={interactive ? 0 : undefined}
-              aria-label={interactive ? `查看「${item.name}」明细` : undefined}
-              className={interactive ? 'cursor-pointer transition-all duration-150 hover:opacity-85' : undefined}
-              onClick={interactive ? () => onSelectCategory?.(item.categoryId) : undefined}
-              onKeyDown={
-                interactive
-                  ? (e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        onSelectCategory?.(item.categoryId);
-                      }
-                    }
-                  : undefined
-              }
-            />
-          );
-        })}
-      </svg>
-      <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-4 text-center select-none">
-        <span className="text-[10px] font-medium text-(--ink-tertiary)">
+    <div className={cn('flex w-full items-center justify-between gap-4 px-1', className)}>
+      <div className="min-w-0 flex-1 space-y-1 select-none">
+        <div className="font-mono text-[11px] font-medium text-(--ink-tertiary)">
           {centerLabel}
-        </span>
-        <span
+        </div>
+        <div
           className={cn(
-            'max-w-[82px] truncate font-mono font-bold tracking-tight tabular-nums',
+            'font-mono leading-tight font-bold tracking-tight tabular-nums',
             getDonutAmountSizeClass(displayText.length),
             getDonutAmountColor(isBalanceMode, displayAmount)
           )}
         >
           {displayText}
-        </span>
+        </div>
+      </div>
+
+      <div className="relative size-[104px] shrink-0 sm:size-[112px]">
+        <svg key={periodKey} viewBox="0 0 130 130" className="donut-ring-spin size-full -rotate-90">
+          {visibleItems.map((item) => {
+            const visibleDash =
+              visibleItems.length > 1 ? Math.max(0.8, item.dashLength - 1.8) : item.dashLength;
+            const isActive = activeCategoryId === item.categoryId;
+            const isDimmed = Boolean(activeCategoryId) && !isActive;
+
+            return (
+              <circle
+                key={item.categoryId}
+                cx={65}
+                cy={65}
+                r={52}
+                fill="none"
+                strokeWidth={isActive ? 19 : 17}
+                stroke={item.color}
+                strokeDasharray={`${visibleDash} ${circumference}`}
+                strokeDashoffset={-item.dashOffset}
+                opacity={isDimmed ? 0.45 : 1}
+                role={interactive ? 'button' : undefined}
+                tabIndex={interactive ? 0 : undefined}
+                aria-label={interactive ? `查看「${item.name}」明细` : undefined}
+                className={interactive ? 'cursor-pointer transition-all duration-150 hover:opacity-85' : undefined}
+                onClick={interactive ? () => onSelectCategory?.(item.categoryId) : undefined}
+                onKeyDown={
+                  interactive
+                    ? (e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          onSelectCategory?.(item.categoryId);
+                        }
+                      }
+                    : undefined
+                }
+              />
+            );
+          })}
+        </svg>
       </div>
     </div>
   );

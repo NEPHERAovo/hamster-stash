@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import type { Category } from '../../types/category';
 import type { Account } from '../../types/account';
 import type { Transaction } from '../../types/transaction';
@@ -55,7 +55,6 @@ export const CategoryDetailSubPage: React.FC<CategoryDetailSubPageProps> = ({
     isNew,
     mode,
   } = data;
-  const [filteredCount, setFilteredCount] = useState<number | null>(null);
   const txType: 'expense' | 'income' =
     data.txType ?? (category.type === 'income' ? 'income' : 'expense');
   const diff = previousAmount !== undefined ? totalExpense - previousAmount : null;
@@ -68,7 +67,6 @@ export const CategoryDetailSubPage: React.FC<CategoryDetailSubPageProps> = ({
   } else if (hasNetAdjustment) {
     totalLabel = '本期净支出';
   }
-  const activeCount = filteredCount ?? transactions.length;
 
   return (
     <div className="space-y-3.5 p-4 pb-12">
@@ -114,9 +112,7 @@ export const CategoryDetailSubPage: React.FC<CategoryDetailSubPageProps> = ({
         <div className="flex items-center justify-between px-1 select-none">
           <span className="text-xs font-semibold text-(--ink-secondary)">分类明细</span>
           <span className="font-mono text-[11px] text-(--ink-tertiary)">
-            {activeCount !== transactions.length
-              ? `筛选 ${activeCount} / ${transactions.length} 笔`
-              : `共 ${transactions.length} 笔`}
+            共 {transactions.length} 笔
           </span>
         </div>
 
@@ -125,7 +121,6 @@ export const CategoryDetailSubPage: React.FC<CategoryDetailSubPageProps> = ({
           categories={categories}
           accounts={accounts}
           onSelectTransaction={onSelectTransaction}
-          onFilteredCountChange={setFilteredCount}
           pageSize={20}
           contained
           showFullDate
