@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useThemeStore } from '../../../stores/useThemeStore';
 import { cn } from '../../../utils/cn';
-import { triggerHaptic } from '../../../utils/haptics';
+import { shouldUseIosSwitchOverlay, triggerHaptic } from '../../../utils/haptics';
+import { IosHapticSwitchOverlay } from '../IosHapticSwitchOverlay';
 import { VelocityTracker, rubberBand } from '../../../utils/gesturePhysics';
 import { stepDampedSpring } from './springPhysics';
 import { getSharedLiquidGlassHost } from './SharedLiquidGlassHost';
@@ -119,6 +120,7 @@ export function LiquidGlassSegToggle<T extends string | number>({
   className,
 }: SegToggleProps<T>) {
   const isDark = useThemeStore((s) => s.isDark);
+  const useIosOverlay = shouldUseIosSwitchOverlay();
   const trackRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const contentCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -376,13 +378,14 @@ export function LiquidGlassSegToggle<T extends string | number>({
     const track = trackRef.current;
     if (!track) return;
 
-    // Suppress iOS Safari long-press text magnifier loupe on the interactive segmented control.
     const handleTouchStart = (e: TouchEvent) => {
       if (e.cancelable) {
         e.preventDefault();
       }
     };
-    track.addEventListener('touchstart', handleTouchStart, { passive: false });
+    if (!useIosOverlay) {
+      track.addEventListener('touchstart', handleTouchStart, { passive: false });
+    }
 
     let cancelled = false;
     if (typeof document !== 'undefined' && document.fonts?.ready) {
@@ -408,11 +411,13 @@ export function LiquidGlassSegToggle<T extends string | number>({
 
     return () => {
       cancelled = true;
-      track.removeEventListener('touchstart', handleTouchStart);
+      if (!useIosOverlay) {
+        track.removeEventListener('touchstart', handleTouchStart);
+      }
       ro?.disconnect();
       stopLoop();
     };
-  }, [measureAndSync, stopLoop]);
+  }, [measureAndSync, stopLoop, useIosOverlay]);
 
   const resolveLocalX = (clientX: number): number => {
     const track = trackRef.current;
@@ -457,10 +462,12 @@ export function LiquidGlassSegToggle<T extends string | number>({
     dragHoveredIdxRef.current = activeIdxRef.current;
     pressTargetRef.current = 1.0;
     velocityTrackerRef.current.reset(e.clientX, performance.now());
-    try {
-      track.setPointerCapture(e.pointerId);
-    } catch {
-      void 0;
+    if (!useIosOverlay) {
+      try {
+        track.setPointerCapture(e.pointerId);
+      } catch {
+        void 0;
+      }
     }
     runLoop();
   };
@@ -473,6 +480,13 @@ export function LiquidGlassSegToggle<T extends string | number>({
     if (!isDraggingRef.current && dx > 5) {
       isDraggingRef.current = true;
       suppressClickRef.current = true;
+      if (useIosOverlay) {
+        try {
+          track.setPointerCapture(e.pointerId);
+        } catch {
+          void 0;
+        }
+      }
     }
     if (!isDraggingRef.current) return;
 
@@ -623,6 +637,7 @@ export function LiquidGlassSegToggle<T extends string | number>({
           </button>
         );
       })}
+      <IosHapticSwitchOverlay className="z-30 touch-none" />
     </div>
   );
 }

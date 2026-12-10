@@ -169,12 +169,21 @@ export const TransactionKeypad: React.FC<TransactionKeypadProps> = ({
       const pointerId = e.pointerId ?? 0;
       if (!active || active.id !== pointerId || active.keyId !== keyId) return;
       submitPointerRef.current = null;
-      if (isSubmitting) return;
+      if (isSubmitting || useIosOverlay) return;
       if (isPointInsideElement(e.currentTarget, e.clientX, e.clientY)) {
         skipNextClickRef.current.set(keyId, performance.now());
         onSubmit(continueAdding);
       }
     },
+    ...(useIosOverlay
+      ? {
+          onClick: (e: React.MouseEvent<HTMLElement>) => {
+            if (isSubmitting) return;
+            if ((e.target as HTMLElement).tagName !== 'INPUT') return;
+            onSubmit(continueAdding);
+          },
+        }
+      : {}),
     onPointerLeave: (e: React.PointerEvent<HTMLElement>) => {
       setPressedState(e.currentTarget, false);
     },

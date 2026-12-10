@@ -15,7 +15,8 @@ import type { DockWorkerInMessage, DockWorkerOutMessage } from './liquidGlassDoc
 import { useLiquidSpring } from './useLiquidSpring';
 import { getCategoryIcon } from '../../../utils/categoryIcons';
 import { VelocityTracker, rubberBand } from '../../../utils/gesturePhysics';
-import { triggerHaptic } from '../../../utils/haptics';
+import { shouldUseIosSwitchOverlay, triggerHaptic } from '../../../utils/haptics';
+import { IosHapticSwitchOverlay } from '../IosHapticSwitchOverlay';
 import { cn } from '../../../utils/cn';
 
 export interface LiquidGlassDockProps {
@@ -46,6 +47,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
   className,
 }) => {
   const isDark = useThemeStore((s) => s.isDark);
+  const useIosOverlay = shouldUseIosSwitchOverlay();
   const dockShellRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const boosterRef = useRef<HTMLDivElement>(null);
@@ -528,7 +530,9 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
         }
       };
 
-      dockShell.addEventListener('touchstart', handleTouchStart, { passive: false });
+      if (!useIosOverlay) {
+        dockShell.addEventListener('touchstart', handleTouchStart, { passive: false });
+      }
       document.addEventListener('scroll', handleScroll, { passive: true, capture: true });
       document.addEventListener('touchmove', handlePageTouchMove, { passive: true });
       document.addEventListener('visibilitychange', handleVisibilityChange);
@@ -541,7 +545,9 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
           window.clearTimeout(mutationTimer);
         }
         mutationObserver?.disconnect();
-        dockShell.removeEventListener('touchstart', handleTouchStart);
+        if (!useIosOverlay) {
+          dockShell.removeEventListener('touchstart', handleTouchStart);
+        }
         document.removeEventListener('scroll', handleScroll, true);
         document.removeEventListener('touchmove', handlePageTouchMove);
         document.removeEventListener('visibilitychange', handleVisibilityChange);
@@ -903,14 +909,15 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
       mutationObserver.observe(observeTarget, { childList: true, subtree: true });
     }
 
-    // Suppress iOS Safari long-press text magnifier loupe on the non-scrollable dock bar.
     const handleTouchStart = (e: TouchEvent) => {
       if (e.cancelable) {
         e.preventDefault();
       }
     };
 
-    dockShell.addEventListener('touchstart', handleTouchStart, { passive: false });
+    if (!useIosOverlay) {
+      dockShell.addEventListener('touchstart', handleTouchStart, { passive: false });
+    }
     document.addEventListener('scroll', handleScroll, { passive: true, capture: true });
     document.addEventListener('touchmove', handlePageTouchMove, { passive: true });
     document.addEventListener('visibilitychange', handleVisibilityChange);
@@ -923,7 +930,9 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
         window.clearTimeout(mutationTimer);
       }
       mutationObserver?.disconnect();
-      dockShell.removeEventListener('touchstart', handleTouchStart);
+      if (!useIosOverlay) {
+        dockShell.removeEventListener('touchstart', handleTouchStart);
+      }
       document.removeEventListener('scroll', handleScroll, true);
       document.removeEventListener('touchmove', handlePageTouchMove);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
@@ -934,7 +943,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
       }
       renderer.dispose(!isRestoringContextRef.current && !canvas.isConnected);
     };
-  }, [glEpoch, canvasEpoch]);
+  }, [glEpoch, canvasEpoch, useIosOverlay]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     const dockShell = dockShellRef.current;
@@ -955,10 +964,12 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
     };
     velocityTrackerRef.current.reset(e.clientX - rect.left, performance.now());
 
-    try {
-      dockShell.setPointerCapture(e.pointerId);
-    } catch {
-      void 0;
+    if (!useIosOverlay) {
+      try {
+        dockShell.setPointerCapture(e.pointerId);
+      } catch {
+        void 0;
+      }
     }
 
     const currentTabs = tabsRef.current;
@@ -991,6 +1002,13 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
     const dx = Math.abs(e.clientX - pointerDownXRef.current);
     if (!isDraggingRef.current && dx > 7) {
       isDraggingRef.current = true;
+      if (useIosOverlay) {
+        try {
+          dockShell.setPointerCapture(e.pointerId);
+        } catch {
+          void 0;
+        }
+      }
     }
 
     if (isDraggingRef.current) {
@@ -1227,6 +1245,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
           );
         })}
       </div>
+      {!isGlFallback && <IosHapticSwitchOverlay className="z-30 touch-none" />}
     </div>
   );
 };

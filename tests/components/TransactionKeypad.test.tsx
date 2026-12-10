@@ -259,13 +259,14 @@ describe('TransactionKeypad', () => {
 
     try {
       const handleDigit = vi.fn();
+      const handleSubmit = vi.fn();
       const { container } = render(
         <TransactionKeypad
           onDigit={handleDigit}
           onOperator={vi.fn()}
           onBackspace={vi.fn()}
           onClear={vi.fn()}
-          onSubmit={vi.fn()}
+          onSubmit={handleSubmit}
         />
       );
 
@@ -280,6 +281,14 @@ describe('TransactionKeypad', () => {
       const firstOverlay = switchInputs[0];
       fireEvent.pointerDown(firstOverlay, { pointerId: 1, pointerType: 'touch' });
       expect(handleDigit).toHaveBeenCalledWith('1');
+
+      const submitOverlay = switchInputs[switchInputs.length - 1];
+      fireEvent.pointerDown(submitOverlay, { pointerId: 2, pointerType: 'touch' });
+      fireEvent.pointerUp(submitOverlay, { pointerId: 2, pointerType: 'touch' });
+      expect(handleSubmit).not.toHaveBeenCalled();
+      fireEvent.click(submitOverlay);
+      expect(handleSubmit).toHaveBeenCalledTimes(1);
+      expect(handleSubmit).toHaveBeenCalledWith(false);
     } finally {
       Object.defineProperty(navigator, 'vibrate', {
         configurable: true,

@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useThemeStore } from '../../../stores/useThemeStore';
 import { cn } from '../../../utils/cn';
-import { triggerHaptic } from '../../../utils/haptics';
+import { shouldUseIosSwitchOverlay, triggerHaptic } from '../../../utils/haptics';
+import { IosHapticSwitchOverlay } from '../IosHapticSwitchOverlay';
 import { rubberBand } from '../../../utils/gesturePhysics';
 import { stepDampedSpring } from './springPhysics';
 import { getSharedLiquidGlassHost } from './SharedLiquidGlassHost';
@@ -25,7 +26,8 @@ export const LiquidGlassSwitch: React.FC<PaperSwitchProps> = ({
   'aria-label': ariaLabel,
 }) => {
   const isDark = useThemeStore((s) => s.isDark);
-  const btnRef = useRef<HTMLButtonElement>(null);
+  const useIosOverlay = shouldUseIosSwitchOverlay();
+  const rootRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rafRef = useRef<number | null>(null);
   const lastTimeRef = useRef(0);
@@ -212,21 +214,26 @@ export const LiquidGlassSwitch: React.FC<PaperSwitchProps> = ({
   }, [checked, renderFrame, runLoop]);
 
   useEffect(() => {
-    const btn = btnRef.current;
-    if (!btn) return;
+    const root = rootRef.current;
+    if (!root) return;
+    if (useIosOverlay) {
+      return () => {
+        stopLoop();
+      };
+    }
     const handleTouchStart = (e: TouchEvent) => {
       if (e.cancelable) {
         e.preventDefault();
       }
     };
-    btn.addEventListener('touchstart', handleTouchStart, { passive: false });
+    root.addEventListener('touchstart', handleTouchStart, { passive: false });
     return () => {
-      btn.removeEventListener('touchstart', handleTouchStart);
+      root.removeEventListener('touchstart', handleTouchStart);
       stopLoop();
     };
-  }, [stopLoop]);
+  }, [stopLoop, useIosOverlay]);
 
-  const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+  const handlePointerDown = (e: React.PointerEvent<HTMLElement>) => {
     if (disabled) return;
     pointerIdRef.current = e.pointerId;
     startXRef.current = e.clientX;
@@ -234,23 +241,32 @@ export const LiquidGlassSwitch: React.FC<PaperSwitchProps> = ({
     suppressClickRef.current = false;
     dragSideRef.current = checkedRef.current;
     pressTargetRef.current = 1.0;
-    try {
-      btnRef.current?.setPointerCapture(e.pointerId);
-    } catch {
-      void 0;
+    if (!useIosOverlay) {
+      try {
+        rootRef.current?.setPointerCapture(e.pointerId);
+      } catch {
+        void 0;
+      }
     }
     runLoop();
   };
 
-  const handlePointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+  const handlePointerMove = (e: React.PointerEvent<HTMLElement>) => {
     if (disabled || pointerIdRef.current !== e.pointerId) return;
     const dx = e.clientX - startXRef.current;
     if (!isDraggingRef.current && Math.abs(dx) > 4) {
       isDraggingRef.current = true;
       suppressClickRef.current = true;
+      if (useIosOverlay) {
+        try {
+          rootRef.current?.setPointerCapture(e.pointerId);
+        } catch {
+          void 0;
+        }
+      }
     }
     if (!isDraggingRef.current) return;
-    const rect = btnRef.current?.getBoundingClientRect();
+    const rect = rootRef.current?.getBoundingClientRect();
     if (!rect || rect.width <= 0) return;
     const rawRatio = (e.clientX - rect.left - THUMB_INSET - REST_THUMB_HALF_W) / (TRACK_W - (THUMB_INSET + REST_THUMB_HALF_W) * 2);
     let bounded = rawRatio;
@@ -268,11 +284,11 @@ export const LiquidGlassSwitch: React.FC<PaperSwitchProps> = ({
     runLoop();
   };
 
-  const finishPointer = (e: React.PointerEvent<HTMLButtonElement>, commit: boolean) => {
+  const finishPointer = (e: React.PointerEvent<HTMLElement>, commit: boolean) => {
     if (pointerIdRef.current !== e.pointerId) return;
     try {
-      if (btnRef.current?.hasPointerCapture(e.pointerId)) {
-        btnRef.current.releasePointerCapture(e.pointerId);
+      if (rootRef.current?.hasPointerCapture(e.pointerId)) {
+        rootRef.current.releasePointerCapture(e.pointerId);
       }
     } catch {
       void 0;
@@ -299,34 +315,15 @@ export const LiquidGlassSwitch: React.FC<PaperSwitchProps> = ({
   };
 
   return (
-    <button
-      ref={btnRef}
-      id={id}
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={ariaLabel}
-      title={title || ariaLabel}
-      disabled={disabled}
+    <div
+      ref={rootRef}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={(e) => finishPointer(e, true)}
       onPointerCancel={(e) => finishPointer(e, false)}
       onContextMenu={(e) => e.preventDefault()}
-      onClick={() => {
-        if (suppressClickRef.current) {
-          suppressClickRef.current = false;
-          return;
-        }
-        if (!disabled) {
-          triggerHaptic('tap');
-          onChange(!checked);
-        }
-      }}
       className={cn(
-        'relative inline-flex h-7 w-[62px] shrink-0 cursor-pointer items-center overflow-visible rounded-full border-0 bg-transparent select-none',
-        !glActive && 'liquid-switch border',
-        !glActive && (checked ? 'border-(--color-income) bg-(--color-income)' : 'border-(--rule-hairline) bg-(--paper-sunken)'),
+        'relative inline-flex h-7 w-[62px] shrink-0 items-center overflow-visible select-none',
         disabled && 'cursor-not-allowed opacity-40',
         className
       )}
@@ -337,22 +334,49 @@ export const LiquidGlassSwitch: React.FC<PaperSwitchProps> = ({
         userSelect: 'none',
       }}
     >
-      <canvas
-        ref={canvasRef}
-        aria-hidden="true"
+      <button
+        id={id}
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        aria-label={ariaLabel}
+        title={title || ariaLabel}
+        disabled={disabled}
+        onClick={() => {
+          if (suppressClickRef.current) {
+            suppressClickRef.current = false;
+            return;
+          }
+          if (!disabled) {
+            triggerHaptic('tap');
+            onChange(!checked);
+          }
+        }}
         className={cn(
-          'pointer-events-none absolute -inset-x-4 -inset-y-[14px] z-10 h-14 w-[94px]',
-          !glActive && 'hidden'
+          'relative inline-flex size-full cursor-pointer items-center overflow-visible rounded-full border-0 bg-transparent select-none',
+          !glActive && 'liquid-switch border',
+          !glActive && (checked ? 'border-(--color-income) bg-(--color-income)' : 'border-(--rule-hairline) bg-(--paper-sunken)'),
+          disabled && 'cursor-not-allowed'
         )}
-      />
-      {!glActive && (
-        <span
+      >
+        <canvas
+          ref={canvasRef}
+          aria-hidden="true"
           className={cn(
-            'liquid-switch-thumb pointer-events-none absolute top-1/2 block size-3.5 -translate-y-1/2 rounded-full bg-(--paper-sheet) shadow-2xs transition-all duration-200',
-            checked ? 'left-[18px]' : 'left-0.5'
+            'pointer-events-none absolute -inset-x-4 -inset-y-[14px] z-10 h-14 w-[94px]',
+            !glActive && 'hidden'
           )}
         />
-      )}
-    </button>
+        {!glActive && (
+          <span
+            className={cn(
+              'liquid-switch-thumb pointer-events-none absolute top-1/2 block size-3.5 -translate-y-1/2 rounded-full bg-(--paper-sheet) shadow-2xs transition-all duration-200',
+              checked ? 'left-[18px]' : 'left-0.5'
+            )}
+          />
+        )}
+      </button>
+      <IosHapticSwitchOverlay disabled={disabled} className="z-20 touch-none" />
+    </div>
   );
 };
