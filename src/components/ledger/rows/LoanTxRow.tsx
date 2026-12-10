@@ -8,6 +8,7 @@ import { DotSeparated } from '../../ui/DotSeparated';
 import { PluginSlot } from '../../../plugin-sdk/components/PluginSlot';
 import { cn } from '../../../utils/cn';
 import { formatRowDateTime, getBaseRowClass } from './rowHelpers';
+import { LOAN_FLOW_OPTIONS } from '../loanFlowOptions';
 
 export interface LoanTxRowProps {
   transaction: Transaction;
@@ -33,13 +34,12 @@ export const LoanTxRow: React.FC<LoanTxRowProps> = ({
   const isLend = transaction.loanDirection === 'lend';
   const isRepayment = transaction.loanRole === 'repayment';
   const isInflow = isLend === isRepayment;
-  const getDefaultTitle = () => {
-    if (isRepayment) {
-      return isLend ? '收回借款' : '归还欠款';
-    }
-    return isLend ? '借出资金' : '向人借款';
-  };
-  const title = transaction.note || getDefaultTitle();
+  const matchedFlow = LOAN_FLOW_OPTIONS.find(
+    (opt) =>
+      opt.direction === (isLend ? 'lend' : 'borrow') &&
+      opt.role === (isRepayment ? 'repayment' : 'origin')
+  );
+  const title = transaction.note || matchedFlow?.label || '往来借贷';
 
   const getLoanBadgeText = () => {
     let action = isLend ? '借出' : '借入';
@@ -89,7 +89,7 @@ export const LoanTxRow: React.FC<LoanTxRowProps> = ({
 
         <DotSeparated className="flex items-center gap-1 font-mono text-[11px] text-(--ink-tertiary)">
           <span>{dateTimeLabel}</span>
-          <span>往来借贷</span>
+          {Boolean(transaction.note) && <span>往来借贷</span>}
           {!hideAccountName && <span>{account?.name || '未知账户'}</span>}
         </DotSeparated>
       </div>

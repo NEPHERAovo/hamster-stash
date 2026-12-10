@@ -1,9 +1,16 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { PaperclipIcon as Paperclip, CaretDownIcon as CaretDown } from '@phosphor-icons/react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  PaperclipIcon as Paperclip,
+  CaretDownIcon as CaretDown,
+  WalletIcon as Wallet,
+  CreditCardIcon as CreditCard,
+} from '@phosphor-icons/react';
 import type { Account } from '../../types/account';
 import type { Category } from '../../types/category';
 import type { Transaction, VoucherAttachment } from '../../types/transaction';
 import type { PendingSettlementSummary } from '../../domain/transaction/transactionService';
+import { centsToYuan } from '../../domain/finance/balanceCalculator';
+import { cn } from '../../utils/cn';
 import { PaperButton } from '../ui/PaperButton';
 import { PaperChip } from '../ui/PaperChip';
 import { DotSeparated } from '../ui/DotSeparated';
@@ -32,6 +39,7 @@ export interface TransactionMetaBarProps {
   onSelectAmortizeMonths: (months: number | null) => void;
   onCustomAmortizeToggle: (active: boolean, initVal: string) => void;
   onCustomAmortizeChange: (val: string) => void;
+  onCloseAmortizeTray?: () => void;
   voucher: VoucherAttachment | null;
   onRemoveVoucher: () => void;
   onOpenVoucherPreview: () => void;
@@ -43,6 +51,7 @@ export interface TransactionMetaBarProps {
   offsetSummaryMap: Map<string, number>;
   onSelectOffsetExpense: (tx: Transaction) => void;
   onClearOffsetExpense: () => void;
+  loanDirection: 'lend' | 'borrow';
   loanRole: 'origin' | 'repayment';
   settlementSummary?: PendingSettlementSummary;
   relatedLoanId: string;
@@ -80,6 +89,7 @@ export const TransactionMetaBar: React.FC<TransactionMetaBarProps> = ({
   onSelectAmortizeMonths,
   onCustomAmortizeToggle,
   onCustomAmortizeChange,
+  onCloseAmortizeTray,
   voucher,
   onRemoveVoucher,
   onOpenVoucherPreview,
@@ -91,6 +101,7 @@ export const TransactionMetaBar: React.FC<TransactionMetaBarProps> = ({
   offsetSummaryMap,
   onSelectOffsetExpense,
   onClearOffsetExpense,
+  loanDirection,
   loanRole,
   settlementSummary,
   relatedLoanId,
@@ -108,6 +119,10 @@ export const TransactionMetaBar: React.FC<TransactionMetaBarProps> = ({
   modalContext,
 }) => {
   const activeAccount = accounts.find((a) => a.id === selectedAcctId);
+  const matchingPendingLoans = useMemo(() => {
+    const all = settlementSummary?.pendingLoans || [];
+    return all.filter((l) => l.loanDirection === loanDirection);
+  }, [settlementSummary, loanDirection]);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [overflowEdge, setOverflowEdge] = useState({ left: false, right: false });
 
@@ -131,6 +146,8 @@ export const TransactionMetaBar: React.FC<TransactionMetaBarProps> = ({
   }, [
     syncOverflowEdge,
     txType,
+    accounts,
+    selectedAcctId,
     isReimbursementEnabled,
     isReimbursable,
     isAmortizationEnabled,
@@ -138,6 +155,7 @@ export const TransactionMetaBar: React.FC<TransactionMetaBarProps> = ({
     voucher,
     selectedOffsetTx,
     isPlannedDate,
+    modalContext,
   ]);
 
   return (
@@ -154,7 +172,12 @@ export const TransactionMetaBar: React.FC<TransactionMetaBarProps> = ({
         >
           <PaperChip
             selected={isAcctTrayOpen}
-            rightIcon={<CaretDown className="size-3.5 shrink-0 opacity-70" weight="bold" />}
+            rightIcon={
+              <CaretDown
+                className={cn('size-3.5 shrink-0 opacity-70 transition-transform', isAcctTrayOpen && 'rotate-180')}
+                weight="bold"
+              />
+            }
             className="max-w-28 shrink-0"
             onClick={onToggleAcctTray}
           >
@@ -164,7 +187,12 @@ export const TransactionMetaBar: React.FC<TransactionMetaBarProps> = ({
           <PaperChip
             variant="default"
             selected={isDateTimePickerOpen}
-            rightIcon={<CaretDown className="size-3.5 shrink-0 opacity-70" weight="bold" />}
+            rightIcon={
+              <CaretDown
+                className={cn('size-3.5 shrink-0 opacity-70 transition-transform', isDateTimePickerOpen && 'rotate-180')}
+                weight="bold"
+              />
+            }
             className="shrink-0"
             onClick={onOpenDateTimePicker}
           >
@@ -191,8 +219,16 @@ export const TransactionMetaBar: React.FC<TransactionMetaBarProps> = ({
                   variant={voucher ? 'brass' : 'default'}
                   selected={Boolean(voucher)}
                   leftIcon={<Paperclip className="size-3 stroke-2" />}
+                  rightIcon={
+                    voucher ? (
+                      <CaretDown
+                        className={cn('size-3 shrink-0 opacity-70 transition-transform', isVoucherTrayOpen && 'rotate-180')}
+                        weight="bold"
+                      />
+                    ) : undefined
+                  }
                   title={voucher ? voucher.name : '添加凭证附件'}
-                  className="max-w-28 shrink-0"
+                  className="max-w-32 shrink-0"
                   onClick={() => {
                     if (voucher) {
                       onToggleVoucherTray();
@@ -207,9 +243,14 @@ export const TransactionMetaBar: React.FC<TransactionMetaBarProps> = ({
 
               {(isAmortizationEnabled || Boolean(amortizeMonths)) && (
                 <PaperChip
-                  selected={Boolean(amortizeMonths) || isAmortizeTrayOpen}
-                  rightIcon={<CaretDown className="size-3.5 shrink-0 opacity-70" weight="bold" />}
-                  className="shrink-0"
+                  selected={Boolean(amortizeMonths)}
+                  rightIcon={
+                    <CaretDown
+                      className={cn('size-3.5 shrink-0 opacity-70 transition-transform', isAmortizeTrayOpen && 'rotate-180')}
+                      weight="bold"
+                    />
+                  }
+                  className={cn('shrink-0', isAmortizeTrayOpen && !amortizeMonths && 'border-(--ink-tertiary)')}
                   onClick={onToggleAmortizeTray}
                 >
                   <span className="shrink-0">{amortizeMonths ? `分期: ${amortizeMonths}期` : '分期'}</span>
@@ -221,9 +262,14 @@ export const TransactionMetaBar: React.FC<TransactionMetaBarProps> = ({
           {txType === 'income' && (
             <PaperChip
               variant="income"
-              selected={Boolean(offsetTransactionId) || isOffsetTrayOpen}
-              rightIcon={<CaretDown className="size-3.5 shrink-0 opacity-70" weight="bold" />}
-              className="max-w-36 shrink-0"
+              selected={Boolean(offsetTransactionId)}
+              rightIcon={
+                <CaretDown
+                  className={cn('size-3.5 shrink-0 opacity-70 transition-transform', isOffsetTrayOpen && 'rotate-180')}
+                  weight="bold"
+                />
+              }
+              className={cn('max-w-36 shrink-0', isOffsetTrayOpen && !offsetTransactionId && 'border-(--ink-tertiary)')}
               onClick={onToggleOffsetTray}
             >
               <span className="max-w-26 truncate">
@@ -281,18 +327,42 @@ export const TransactionMetaBar: React.FC<TransactionMetaBarProps> = ({
 
       {isAcctTrayOpen && (
         <div className="picker-fade-enter border-t border-dashed border-(--rule-hairline)/60 pt-2 pb-0.5">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {accounts.map((a) => (
-              <PaperChip
-                key={a.id}
-                selected={selectedAcctId === a.id}
-                onClick={() => onSelectAccount(a.id)}
-                className="max-w-36"
-              >
-                {a.name}
-              </PaperChip>
-            ))}
-          </div>
+          {accounts.length === 0 ? (
+            <div className="py-2 text-center font-mono text-[11px] text-(--ink-tertiary)">
+              暂无可用账户
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {accounts.map((a) => {
+                const isCredit = a.type === 'credit';
+                const formattedBal =
+                  a.balance < 0 ? `-¥${centsToYuan(Math.abs(a.balance))}` : `¥${centsToYuan(a.balance)}`;
+                return (
+                  <PaperChip
+                    key={a.id}
+                    selected={selectedAcctId === a.id}
+                    leftIcon={
+                      isCredit ? (
+                        <CreditCard className="size-3 shrink-0 opacity-75" />
+                      ) : (
+                        <Wallet className="size-3 shrink-0 opacity-75" />
+                      )
+                    }
+                    onClick={() => onSelectAccount(a.id)}
+                    className="max-w-full"
+                  >
+                    <span className="max-w-24 truncate">{a.name}</span>
+                    <span className="ml-1 font-mono text-[10px] tabular-nums opacity-70">
+                      {formattedBal}
+                    </span>
+                    {a.includeInNetWorth === false && (
+                      <span className="ml-1 text-[9px] opacity-65">不计</span>
+                    )}
+                  </PaperChip>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
@@ -305,6 +375,7 @@ export const TransactionMetaBar: React.FC<TransactionMetaBarProps> = ({
           onSelectMonths={onSelectAmortizeMonths}
           onCustomAmortizeToggle={onCustomAmortizeToggle}
           onCustomAmortizeChange={onCustomAmortizeChange}
+          onConfirmCustom={onCloseAmortizeTray}
         />
       )}
 
@@ -321,20 +392,21 @@ export const TransactionMetaBar: React.FC<TransactionMetaBarProps> = ({
 
       <PluginSlot name="tx.modal.metaTray" context={modalContext} />
 
-      {txType === 'loan' && loanRole === 'repayment' && settlementSummary && (
+      {txType === 'loan' && loanRole === 'repayment' && matchingPendingLoans.length > 0 && (
         <div className="pt-1 font-mono text-[11px] text-(--ink-secondary)">
           <div className="flex items-center gap-1.5">
             <span className="shrink-0 whitespace-nowrap text-(--ink-tertiary)">关联借据:</span>
             <PaperSelect
               value={relatedLoanId}
               onChange={(e) => onChangeRelatedLoanId(e.target.value)}
-              containerClassName="min-w-0 flex-1 w-auto"
+              containerClassName="w-auto min-w-0 flex-1"
               className="py-1 text-xs"
             >
               <option value="none">无关联 (单笔独立借贷)</option>
-              {settlementSummary.pendingLoans.map((l: Transaction) => (
+              {matchingPendingLoans.map((l: Transaction) => (
                 <option key={l.id} value={l.id}>
-                  {l.note || l.loanParty || '借款'} (¥{((l.amount - (l.repaidAmount || 0)) / 100).toFixed(2)})
+                  {l.date ? `${l.date.slice(5)} · ` : ''}
+                  {l.note || l.loanParty || '借款'} · 余 ¥{centsToYuan(Math.max(0, l.amount - (l.repaidAmount || 0)))}
                 </option>
               ))}
             </PaperSelect>

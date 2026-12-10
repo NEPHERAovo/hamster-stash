@@ -1,11 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { XIcon as X, DownloadSimpleIcon as Download, ArrowSquareOutIcon as ExternalLink, FileTextIcon as FileText, WarningCircleIcon as AlertCircle, ArrowsClockwiseIcon as RefreshCw } from '@phosphor-icons/react';
+import { XIcon as X, DownloadSimpleIcon as Download, ArrowSquareOutIcon as ExternalLink, WarningCircleIcon as AlertCircle, ArrowsClockwiseIcon as RefreshCw } from '@phosphor-icons/react';
 import type { VoucherAttachment } from '../../types/transaction';
+import { PaperButton } from '../ui/PaperButton';
 import { PaperIconButton } from '../ui/PaperIconButton';
 import { attachmentStore } from '../../core/attachments/attachmentStore';
 import { syncService } from '../../domain/sync/syncService';
 import { useCloseWatcher } from '../../hooks/useCloseWatcher';
+import { cn } from '../../utils/cn';
 
 export interface VoucherPreviewModalProps {
   voucher: VoucherAttachment | null;
@@ -37,6 +39,12 @@ export const VoucherPreviewModal: React.FC<VoucherPreviewModalProps> = ({
 }) => {
   const [resolvedUrl, setResolvedUrl] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [retryNonce, setRetryNonce] = useState(0);
+  const [isZoomed, setIsZoomed] = useState(false);
+
+  useEffect(() => {
+    setIsZoomed(false);
+  }, [voucher]);
 
   useEffect(() => {
     let active = true;
@@ -81,7 +89,7 @@ export const VoucherPreviewModal: React.FC<VoucherPreviewModalProps> = ({
     return () => {
       active = false;
     };
-  }, [voucher, onFetchRemote]);
+  }, [voucher, onFetchRemote, retryNonce]);
 
   const isPdf = Boolean(
     voucher?.mimeType === 'application/pdf' ||
@@ -120,7 +128,7 @@ export const VoucherPreviewModal: React.FC<VoucherPreviewModalProps> = ({
 
     if (!resolvedUrl) {
       return (
-        <div className="space-y-2 px-4 py-10 text-center">
+        <div className="space-y-2.5 px-4 py-10 text-center">
           <AlertCircle className="stroke-1.6 mx-auto size-7 text-(--ink-tertiary)" />
           <div className="text-xs font-medium text-(--ink-primary)">
             本机未找到该凭证文件
@@ -130,6 +138,18 @@ export const VoucherPreviewModal: React.FC<VoucherPreviewModalProps> = ({
               ? '如已开启 WebDAV 附件备份，请检查网络或配置后重试'
               : '请在编辑该笔账单时重新上传图片或 PDF 凭证'}
           </div>
+          {voucher?.attachmentId && (
+            <div className="pt-1">
+              <PaperButton
+                size="xs"
+                variant="secondary"
+                leftIcon={<RefreshCw className="size-3.5" />}
+                onClick={() => setRetryNonce((n) => n + 1)}
+              >
+                重试
+              </PaperButton>
+            </div>
+          )}
         </div>
       );
     }
@@ -139,7 +159,13 @@ export const VoucherPreviewModal: React.FC<VoucherPreviewModalProps> = ({
         <img
           src={resolvedUrl}
           alt={voucher?.name}
-          className="max-h-[70dvh] max-w-full rounded-(--radius-sm) object-contain"
+          onClick={() => setIsZoomed((z) => !z)}
+          className={cn(
+            'rounded-(--radius-sm) object-contain transition-transform duration-200',
+            isZoomed
+              ? 'max-h-none w-[190%] max-w-none cursor-zoom-out'
+              : 'max-h-[70dvh] max-w-full cursor-zoom-in'
+          )}
         />
       );
     }
@@ -153,8 +179,8 @@ export const VoucherPreviewModal: React.FC<VoucherPreviewModalProps> = ({
             className="h-[56dvh] w-full rounded-(--radius-sm) border border-(--rule-hairline) bg-(--paper-sheet)"
           />
         )}
-        <div className="flex items-center justify-center gap-2">
-          {pdfBlobUrl && (
+        {pdfBlobUrl && (
+          <div className="flex items-center justify-center">
             <a
               href={pdfBlobUrl}
               target="_blank"
@@ -164,16 +190,8 @@ export const VoucherPreviewModal: React.FC<VoucherPreviewModalProps> = ({
               <ExternalLink className="size-3.5" />
               <span>新窗口打开 PDF</span>
             </a>
-          )}
-          <a
-            href={pdfBlobUrl || resolvedUrl}
-            download={voucher?.name}
-            className="inline-flex items-center gap-1.5 rounded-(--btn-radius) border border-(--rule-hairline) bg-(--paper-sheet) px-3 py-1.5 text-xs font-semibold text-(--ink-primary)"
-          >
-            <FileText className="size-3.5" />
-            <span>下载文件</span>
-          </a>
-        </div>
+          </div>
+        )}
       </div>
     );
   };

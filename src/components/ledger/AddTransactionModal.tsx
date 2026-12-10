@@ -40,7 +40,7 @@ export interface AddTransactionModalProps {
   onClose: () => void;
   editingTransaction?: Transaction | null;
   initialExt?: Record<string, unknown>;
-  onSuccess?: (txId: string) => void;
+  onSuccess?: (txId: string, txDate?: string) => void;
 }
 
 export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
@@ -66,7 +66,6 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
     handleDigit,
     handleOperator,
     handleBackspace,
-    handleEqual,
     handleClear,
   } = useCalculatorInput('0');
   const [selectedCatId, setSelectedCatId] = useState<string>('');
@@ -82,16 +81,39 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
   const isReimbursementEnabled = usePreferenceStore((s) => s.isReimbursementEnabled);
   const isAmortizationEnabled = usePreferenceStore((s) => s.isAmortizationEnabled);
   const [amortizeMonths, setAmortizeMonths] = useState<number | null>(null);
-  const [isAmortizeTrayOpen, setIsAmortizeTrayOpen] = useState(false);
   const [isCustomAmortize, setIsCustomAmortize] = useState(false);
   const [customAmortizeInput, setCustomAmortizeInput] = useState('');
 
-  const [isDateTimePickerOpen, setIsDateTimePickerOpen] = useState(false);
-  const [isAcctTrayOpen, setIsAcctTrayOpen] = useState(false);
-  const [isOffsetTrayOpen, setIsOffsetTrayOpen] = useState(false);
-  const [isVoucherTrayOpen, setIsVoucherTrayOpen] = useState(false);
+  type ActiveTray = 'none' | 'acct' | 'datetime' | 'voucher' | 'amortize' | 'offset';
+  const [activeTray, setActiveTray] = useState<ActiveTray>('none');
   const [isVoucherPreviewOpen, setIsVoucherPreviewOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [continuousSavedCount, setContinuousSavedCount] = useState(0);
+
+  const isAcctTrayOpen = activeTray === 'acct';
+  const isDateTimePickerOpen = activeTray === 'datetime';
+  const isVoucherTrayOpen = activeTray === 'voucher';
+  const isAmortizeTrayOpen = activeTray === 'amortize';
+  const isOffsetTrayOpen = activeTray === 'offset';
+
+  const closePluginTrays = () => {
+    setExt((prev) => {
+      let changed = false;
+      const next: Record<string, unknown> = { ...prev };
+      for (const [k, v] of Object.entries(prev)) {
+        if (v && typeof v === 'object' && (v as { isTrayOpen?: boolean }).isTrayOpen) {
+          next[k] = { ...(v as Record<string, unknown>), isTrayOpen: false };
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  };
+
+  const toggleNativeTray = (tray: Exclude<ActiveTray, 'none'>) => {
+    closePluginTrays();
+    setActiveTray((prev) => (prev === tray ? 'none' : tray));
+  };
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
@@ -110,6 +132,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
     onAfterClose: () => {
       isSubmittingRef.current = false;
       setIsSubmitting(false);
+      setContinuousSavedCount(0);
     },
   });
 
@@ -180,7 +203,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
 
   const handleSelectOffsetExpense = (expenseTx: Transaction) => {
     setOffsetTransactionId(expenseTx.id);
-    setIsOffsetTrayOpen(false);
+    setActiveTray('none');
 
     const expenseCat = categories.find((c) => c.id === expenseTx.categoryId);
     const originTitle = expenseTx.note || expenseCat?.name || '支出';
@@ -199,7 +222,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
 
   const handleClearOffsetExpense = () => {
     setOffsetTransactionId(undefined);
-    setIsOffsetTrayOpen(false);
+    setActiveTray('none');
   };
 
   const prevIsOpenRef = useRef(false);
@@ -215,11 +238,9 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
     if (isOpen && (!wasOpen || editingChanged)) {
       isSubmittingRef.current = false;
       setIsSubmitting(false);
-      setIsDateTimePickerOpen(false);
-      setIsAcctTrayOpen(false);
-      setIsVoucherTrayOpen(false);
+      setActiveTray('none');
       setIsVoucherPreviewOpen(false);
-      setIsAmortizeTrayOpen(false);
+      setContinuousSavedCount(0);
 
       if (editingTransaction) {
         let initialType: 'expense' | 'income' | 'loan' = 'expense';
@@ -257,7 +278,6 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
         setNote('');
         setIsReimbursable(false);
         setOffsetTransactionId(undefined);
-        setIsOffsetTrayOpen(false);
         setVoucher(null);
         setRelatedLoanId('none');
         setAmortizeMonths(null);
@@ -293,6 +313,30 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
   }, [selectedCatId]);
 
   useEffect(() => {
+    if (txType !== 'loan' || selectedLoanFlow.role !== 'repayment' || relatedLoanId === 'none') {
+      return;
+    }
+    const pendingLoans = settlementSummary?.pendingLoans || [];
+    const matched = pendingLoans.find((l) => l.id === relatedLoanId);
+    if (matched && matched.loanDirection !== selectedLoanFlow.direction) {
+      setRelatedLoanId('none');
+    }
+  }, [txType, selectedLoanFlow.role, selectedLoanFlow.direction, relatedLoanId, settlementSummary]);
+
+  const selectableAccounts = useMemo(() => {
+    const active = accounts.filter((a) => !a.isArchived);
+    if (editingTransaction) {
+      const archivedOrig = accounts.find(
+        (a) => a.id === editingTransaction.accountId && Boolean(a.isArchived)
+      );
+      if (archivedOrig && !active.some((a) => a.id === archivedOrig.id)) {
+        return [...active, archivedOrig];
+      }
+    }
+    return active;
+  }, [accounts, editingTransaction]);
+
+  useEffect(() => {
     if (txType === 'loan') {
       const isValidLoan = LOAN_FLOW_OPTIONS.some((item) => item.id === selectedCatId);
       if (!isValidLoan) {
@@ -316,6 +360,8 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
   }, [txType, currentCategories, selectedCatId, editingTransaction, allTransactions, timeStr]);
 
   useEffect(() => {
+    setActiveTray('none');
+    closePluginTrays();
     setExt((prev) => {
       if (!('owned-items' in prev)) return prev;
       const owned = prev['owned-items'] as { itemRole?: string; createNewItem?: boolean } | undefined;
@@ -338,10 +384,13 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
   }, [txType]);
 
   useEffect(() => {
-    if (accounts.length > 0 && (!selectedAcctId || !accounts.some((a) => a.id === selectedAcctId))) {
-      setSelectedAcctId(accounts[0].id);
+    if (
+      selectableAccounts.length > 0 &&
+      (!selectedAcctId || !selectableAccounts.some((a) => a.id === selectedAcctId))
+    ) {
+      setSelectedAcctId(selectableAccounts[0].id);
     }
-  }, [accounts, selectedAcctId]);
+  }, [selectableAccounts, selectedAcctId]);
 
   const handleSubmit = async (keepOpen = false) => {
     if (isSubmittingRef.current || isClosingRef.current) return;
@@ -412,7 +461,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
           createdAt: createdAtISO,
         });
 
-        onSuccess?.(editingTransaction.id);
+        onSuccess?.(editingTransaction.id, dateStr);
         closing = true;
         closeWithAnimation(240);
         return;
@@ -433,13 +482,14 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
         createdAt: createdAtISO,
       });
 
-      onSuccess?.(newTx.id);
+      onSuccess?.(newTx.id, dateStr);
 
       if (keepOpen) {
+        setContinuousSavedCount((c) => c + 1);
         setExpr('0');
         setNote('');
         setOffsetTransactionId(undefined);
-        setIsOffsetTrayOpen(false);
+        setActiveTray('none');
         setVoucher(null);
         setExt({});
         setIsReimbursable(false);
@@ -460,11 +510,18 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
     }
   };
 
+  const editingAmortizeMonths = useMemo(() => {
+    const cfg = editingTransaction?.ext?.amortize as { enabled?: boolean; months?: number } | undefined;
+    return cfg?.enabled && typeof cfg.months === 'number' && cfg.months > 1 ? cfg.months : null;
+  }, [editingTransaction]);
+
   const handleDelete = async () => {
     if (!editingTransaction) return;
     const confirmed = await confirmAction({
-      title: '删除便签',
-      message: '确定要删除这笔便签记录吗？',
+      title: editingAmortizeMonths ? '删除分期原账' : '删除便签',
+      message: editingAmortizeMonths
+        ? `确定要删除这笔分期原账吗？删除将移除全部 ${editingAmortizeMonths} 期分期记录。`
+        : '确定要删除这笔便签记录吗？',
       confirmText: '确认删除',
       isDestructive: true,
     });
@@ -485,7 +542,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
     try {
       const nextVoucher = await readVoucherFile(file);
       setVoucher(nextVoucher);
-      setIsVoucherTrayOpen(false);
+      setActiveTray('none');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '读取凭证失败');
     }
@@ -493,15 +550,15 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
 
   if (!shouldRender) return null;
 
-  const formattedDateStr = dateStr ? dateStr.slice(5) : '';
+  const currentYear = todayDate().slice(0, 4);
+  let formattedDateStr = '';
+  if (dateStr) {
+    formattedDateStr = dateStr.slice(0, 4) === currentYear ? dateStr.slice(5) : dateStr;
+  }
   const isPlannedDate = isFutureTransactionDate(dateStr);
 
   const isAnyTrayOpen =
-    isDateTimePickerOpen ||
-    isAcctTrayOpen ||
-    (isVoucherTrayOpen && Boolean(voucher)) ||
-    (txType === 'expense' && isAmortizeTrayOpen) ||
-    (txType === 'income' && isOffsetTrayOpen) ||
+    activeTray !== 'none' ||
     Boolean((ext?.['owned-items'] as { isTrayOpen?: boolean } | undefined)?.isTrayOpen);
 
   const modalContext = {
@@ -522,10 +579,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
     selectedAcctId,
     selectedCatId,
     closeOtherTrays: () => {
-      setIsAcctTrayOpen(false);
-      setIsDateTimePickerOpen(false);
-      setIsOffsetTrayOpen(false);
-      setIsVoucherTrayOpen(false);
+      setActiveTray('none');
     },
     isOpen,
     editingTransaction,
@@ -562,8 +616,12 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
           )}
         >
           <div className="washi-tape absolute -top-3 left-1/2 z-30 -translate-x-1/2 shadow-xs" />
+          <div
+            aria-hidden="true"
+            className="modern-sheet-grabber mx-auto mt-2 hidden h-1 w-9 rounded-full bg-(--ink-tertiary)/30"
+          />
 
-          <div className="flex items-center justify-between border-b border-(--rule-hairline)/60 px-3.5 pt-3 pb-1">
+          <div className="flex items-center justify-between gap-2 border-b border-(--rule-hairline)/60 px-3.5 pt-3 pb-1">
             <div className="shrink-0">
               <SegToggle
                 options={[
@@ -578,7 +636,17 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
               />
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex min-w-0 items-center gap-1.5">
+              {!editingTransaction && continuousSavedCount > 0 && (
+                <span className="shrink-0 rounded-(--badge-radius) bg-(--color-income-bg) px-1.5 py-0.5 font-mono text-[10px] font-semibold text-(--color-income) tabular-nums">
+                  ✓ 已记 {continuousSavedCount} 笔
+                </span>
+              )}
+              {editingAmortizeMonths && (
+                <span className="shrink-0 rounded-(--badge-radius) bg-(--paper-sunken) px-1.5 py-0.5 font-mono text-[10px] font-medium text-(--ink-secondary) tabular-nums">
+                  分期原账 · {editingAmortizeMonths}期
+                </span>
+              )}
               {editingTransaction && (
                 <PaperButton
                   type="button"
@@ -623,12 +691,12 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
           <TransactionMetaBar
             txType={txType}
             expr={expr}
-            accounts={accounts}
+            accounts={selectableAccounts}
             categories={categories}
             selectedAcctId={selectedAcctId}
             onSelectAccount={(acctId) => {
               setSelectedAcctId(acctId);
-              setIsAcctTrayOpen(false);
+              setActiveTray('none');
             }}
             formattedDateStr={formattedDateStr}
             timeStr={timeStr}
@@ -636,13 +704,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
             isReimbursementEnabled={isReimbursementEnabled}
             isReimbursable={isReimbursable}
             onToggleReimbursable={() => {
-              setIsReimbursable((prev) => {
-                const next = !prev;
-                if (!next) {
-                  setVoucher(null);
-                }
-                return next;
-              });
+              setIsReimbursable((prev) => !prev);
             }}
             isAmortizationEnabled={isAmortizationEnabled}
             amortizeMonths={amortizeMonths}
@@ -652,25 +714,27 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
               setAmortizeMonths(optMonths);
               setIsCustomAmortize(false);
               setCustomAmortizeInput('');
-              setIsAmortizeTrayOpen(false);
+              setActiveTray('none');
             }}
             onCustomAmortizeToggle={(active, initVal) => {
               setIsCustomAmortize(active);
               setCustomAmortizeInput(initVal);
             }}
             onCustomAmortizeChange={(val) => {
-              setCustomAmortizeInput(val);
-              const num = parseInt(val, 10);
-              if (Number.isFinite(num) && num > 1) {
+              const sanitized = val.replace(/[^\d]/g, '').slice(0, 3);
+              setCustomAmortizeInput(sanitized);
+              const num = parseInt(sanitized, 10);
+              if (Number.isFinite(num) && num >= 2 && num <= 120) {
                 setAmortizeMonths(num);
               } else {
                 setAmortizeMonths(null);
               }
             }}
+            onCloseAmortizeTray={() => setActiveTray('none')}
             voucher={voucher}
             onRemoveVoucher={() => {
               setVoucher(null);
-              setIsVoucherTrayOpen(false);
+              setActiveTray('none');
             }}
             onOpenVoucherPreview={() => setIsVoucherPreviewOpen(true)}
             fileInputRef={fileInputRef}
@@ -681,46 +745,24 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
             offsetSummaryMap={offsetSummaryMap}
             onSelectOffsetExpense={handleSelectOffsetExpense}
             onClearOffsetExpense={handleClearOffsetExpense}
+            loanDirection={selectedLoanFlow.direction}
             loanRole={selectedLoanFlow.role}
             settlementSummary={settlementSummary}
             relatedLoanId={relatedLoanId}
             onChangeRelatedLoanId={setRelatedLoanId}
             isAcctTrayOpen={isAcctTrayOpen}
-            onToggleAcctTray={() => {
-              setIsAcctTrayOpen((prev) => !prev);
-              setIsDateTimePickerOpen(false);
-              setIsAmortizeTrayOpen(false);
-              setIsVoucherTrayOpen(false);
-              setIsOffsetTrayOpen(false);
-            }}
+            onToggleAcctTray={() => toggleNativeTray('acct')}
             isDateTimePickerOpen={isDateTimePickerOpen}
             onOpenDateTimePicker={() => {
-              setIsDateTimePickerOpen(true);
-              setIsAcctTrayOpen(false);
-              setIsAmortizeTrayOpen(false);
-              setIsVoucherTrayOpen(false);
-              setIsOffsetTrayOpen(false);
+              closePluginTrays();
+              setActiveTray('datetime');
             }}
             isVoucherTrayOpen={isVoucherTrayOpen}
-            onToggleVoucherTray={() => {
-              setIsVoucherTrayOpen((prev) => !prev);
-              setIsAcctTrayOpen(false);
-              setIsDateTimePickerOpen(false);
-              setIsAmortizeTrayOpen(false);
-            }}
+            onToggleVoucherTray={() => toggleNativeTray('voucher')}
             isAmortizeTrayOpen={isAmortizeTrayOpen}
-            onToggleAmortizeTray={() => {
-              setIsAmortizeTrayOpen((prev) => !prev);
-              setIsAcctTrayOpen(false);
-              setIsDateTimePickerOpen(false);
-              setIsVoucherTrayOpen(false);
-            }}
+            onToggleAmortizeTray={() => toggleNativeTray('amortize')}
             isOffsetTrayOpen={isOffsetTrayOpen}
-            onToggleOffsetTray={() => {
-              setIsOffsetTrayOpen((prev) => !prev);
-              setIsAcctTrayOpen(false);
-              setIsDateTimePickerOpen(false);
-            }}
+            onToggleOffsetTray={() => toggleNativeTray('offset')}
             modalContext={modalContext}
           />
 
@@ -750,9 +792,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
             onOperator={handleOperator}
             onBackspace={handleBackspace}
             onClear={handleClear}
-            onEqual={handleEqual}
             onSubmit={handleSubmit}
-            hasOperator={hasOperator}
             trailingOperator={trailingOperator}
             isEditing={Boolean(editingTransaction)}
             isSubmitting={isSubmitting}
@@ -769,7 +809,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
 
       <PaperDatePickerModal
         isOpen={isDateTimePickerOpen}
-        onClose={() => setIsDateTimePickerOpen(false)}
+        onClose={() => setActiveTray('none')}
         mode="datetime"
         value={dateStr && timeStr ? `${dateStr} ${timeStr}` : (dateStr || '')}
         onChange={(val) => {

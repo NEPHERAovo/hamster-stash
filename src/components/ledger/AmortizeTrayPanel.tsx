@@ -1,8 +1,10 @@
 import React from 'react';
 import { evaluateArithmetic } from '../../utils/math';
 import { yuanToCents, centsToYuan } from '../../domain/finance/balanceCalculator';
+import { PaperButton } from '../ui/PaperButton';
 import { PaperChip } from '../ui/PaperChip';
 import { PaperInput } from '../ui/PaperInput';
+import { cn } from '../../utils/cn';
 
 export interface AmortizeTrayPanelProps {
   expr: string;
@@ -12,6 +14,7 @@ export interface AmortizeTrayPanelProps {
   onSelectMonths: (months: number | null) => void;
   onCustomAmortizeToggle: (active: boolean, initialVal: string) => void;
   onCustomAmortizeChange: (val: string) => void;
+  onConfirmCustom?: () => void;
 }
 
 const AMORTIZE_PRESETS = [
@@ -31,7 +34,15 @@ export const AmortizeTrayPanel: React.FC<AmortizeTrayPanelProps> = ({
   onSelectMonths,
   onCustomAmortizeToggle,
   onCustomAmortizeChange,
+  onConfirmCustom,
 }) => {
+  const evaluatedCents = yuanToCents(evaluateArithmetic(expr));
+  const parsedCustom = parseInt(customAmortizeInput, 10);
+  const isCustomInvalid =
+    isCustomAmortize &&
+    customAmortizeInput.length > 0 &&
+    (!Number.isFinite(parsedCustom) || parsedCustom < 2 || parsedCustom > 120);
+
   return (
     <div className="picker-fade-enter space-y-1.5 border-t border-dashed border-(--rule-hairline)/60 pt-2 pb-1 font-mono text-xs select-none">
       <div className="flex flex-wrap items-center gap-1.5">
@@ -46,19 +57,37 @@ export const AmortizeTrayPanel: React.FC<AmortizeTrayPanelProps> = ({
         ))}
 
         {isCustomAmortize ? (
-          <div className="w-18">
-            <PaperInput
-              type="number"
-              inputMode="numeric"
-              min={2}
-              max={120}
-              autoFocus
-              size="sm"
-              value={customAmortizeInput}
-              onChange={(e) => onCustomAmortizeChange(e.target.value)}
-              placeholder="期数"
-              rightIcon={<span className="text-[11px] text-(--ink-tertiary)">期</span>}
-            />
+          <div className="flex items-center gap-1">
+            <div className="w-20">
+              <PaperInput
+                type="number"
+                inputMode="numeric"
+                min={2}
+                max={120}
+                autoFocus
+                size="sm"
+                value={customAmortizeInput}
+                onChange={(e) => onCustomAmortizeChange(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !isCustomInvalid && amortizeMonths) {
+                    onConfirmCustom?.();
+                  }
+                }}
+                placeholder="期数"
+                className={cn(isCustomInvalid && 'border-(--color-expense) focus-within:border-(--color-expense)')}
+                rightIcon={<span className="text-[11px] text-(--ink-tertiary)">期</span>}
+              />
+            </div>
+            {onConfirmCustom && (
+              <PaperButton
+                size="xs"
+                variant="primary"
+                disabled={isCustomInvalid || !amortizeMonths}
+                onClick={onConfirmCustom}
+              >
+                确定
+              </PaperButton>
+            )}
           </div>
         ) : (
           <PaperChip
@@ -78,12 +107,18 @@ export const AmortizeTrayPanel: React.FC<AmortizeTrayPanelProps> = ({
         )}
       </div>
 
-      {amortizeMonths && (
-        <div className="px-0.5 text-right font-mono text-[11px] text-(--ink-tertiary)">
-          <span>
-            约 ¥{centsToYuan(Math.floor(yuanToCents(evaluateArithmetic(expr)) / amortizeMonths))} / 月
-          </span>
+      {isCustomInvalid ? (
+        <div className="px-0.5 text-right font-mono text-[11px] text-(--color-expense)">
+          请输入 2–120 期
         </div>
+      ) : (
+        amortizeMonths && evaluatedCents > 0 && (
+          <div className="px-0.5 text-right font-mono text-[11px] text-(--ink-tertiary)">
+            <span>
+              约 ¥{centsToYuan(Math.floor(evaluatedCents / amortizeMonths))} / 月
+            </span>
+          </div>
+        )
       )}
     </div>
   );

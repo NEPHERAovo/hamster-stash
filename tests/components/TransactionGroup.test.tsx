@@ -168,7 +168,7 @@ describe('TransactionGroup component', () => {
       />
     );
 
-    const input = screen.getByPlaceholderText('搜索备注、分类、账户...');
+    const input = screen.getByPlaceholderText('搜索流水...');
     fireEvent.change(input, { target: { value: '咖啡' } });
 
     expect(screen.getByText('耶加雪菲手冲咖啡')).toBeInTheDocument();
@@ -186,7 +186,7 @@ describe('TransactionGroup component', () => {
       />
     );
 
-    const input = screen.getByPlaceholderText('搜索备注、分类、账户...');
+    const input = screen.getByPlaceholderText('搜索流水...');
     fireEvent.change(input, { target: { value: '咖啡' } });
 
     expect(screen.getByText('耶加雪菲手冲咖啡')).toBeInTheDocument();
@@ -393,7 +393,7 @@ describe('TransactionGroup component', () => {
       />
     );
 
-    const input = screen.getByPlaceholderText('搜索备注、分类、账户...');
+    const input = screen.getByPlaceholderText('搜索流水...');
 
     fireEvent.change(input, { target: { value: '手咖 招卡' } });
     expect(screen.getByText('耶加雪菲手冲咖啡')).toBeInTheDocument();

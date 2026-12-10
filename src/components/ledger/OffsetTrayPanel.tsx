@@ -1,9 +1,11 @@
 import React, { useMemo, useState } from 'react';
+import { CheckIcon as Check } from '@phosphor-icons/react';
 import type { Transaction } from '../../types/transaction';
 import type { Category } from '../../types/category';
 import { PaperButton } from '../ui/PaperButton';
 import { PaperChip } from '../ui/PaperChip';
 import { centsToYuan } from '../../domain/finance/balanceCalculator';
+import { cn } from '../../utils/cn';
 
 export interface OffsetTrayPanelProps {
   candidateExpenses?: Transaction[];
@@ -105,7 +107,7 @@ export const OffsetTrayPanel: React.FC<OffsetTrayPanelProps> = ({
 
       {displayedExpenses.length === 0 ? (
         <div className="py-4 text-center text-xs text-(--ink-tertiary)">
-          暂无待抵扣的支出
+          近30天暂无可抵扣支出
         </div>
       ) : (
         <div className="max-h-40 space-y-1 divide-y divide-dashed divide-(--rule-hairline)/40 overflow-y-auto pr-0.5">
@@ -123,10 +125,14 @@ export const OffsetTrayPanel: React.FC<OffsetTrayPanelProps> = ({
                 size="compact"
                 fullWidth
                 onClick={() => onSelectOffsetExpense(exp)}
-                className="h-auto justify-between rounded-[2px] px-2 py-1.5 text-left font-normal"
+                className={cn(
+                  'h-auto justify-between rounded-[2px] px-2 py-1.5 text-left font-normal',
+                  isSelected && 'border border-(--color-income)/40'
+                )}
               >
                 <div className="min-w-0 flex-1 pr-2">
                   <div className="flex items-center gap-1.5">
+                    {isSelected && <Check className="size-3 shrink-0 stroke-2 text-(--color-income)" />}
                     <span className="truncate text-xs font-semibold text-(--ink-primary)">
                       {exp.note || cat?.name || '支出'}
                     </span>
@@ -144,14 +150,16 @@ export const OffsetTrayPanel: React.FC<OffsetTrayPanelProps> = ({
                       </span>
                     )}
                   </div>
-                  <div className="truncate text-[10px] text-(--ink-faint)">
-                    {cat?.name || '支出'}
-                  </div>
+                  {exp.note && (
+                    <div className="truncate text-[10px] text-(--ink-faint)">
+                      {cat?.name || '支出'}
+                    </div>
+                  )}
                 </div>
 
                 <div className="shrink-0 text-right font-mono">
                   <div className="text-xs font-semibold text-(--ink-primary)">
-                    待收 ¥{centsToYuan(remaining)}
+                    可抵 ¥{centsToYuan(remaining)}
                   </div>
                   <div className="text-[10px] text-(--ink-tertiary)">
                     原 ¥{centsToYuan(exp.amount)}

@@ -39,7 +39,7 @@ describe('BalanceSummaryCard component', () => {
     expect(screen.getByText(expectedLabel)).toBeInTheDocument();
   });
 
-  it('renders deficit balance with 超支 stamp when netBalance is negative', () => {
+  it('renders deficit balance with 净流出 stamp when netBalance is negative', () => {
     const deficitSummary: MonthSummary = {
       totalIncome: 100000,
       totalExpense: 300000,
@@ -50,7 +50,7 @@ describe('BalanceSummaryCard component', () => {
 
     render(<BalanceSummaryCard summary={deficitSummary} monthStr="2026-11" />);
 
-    const stamp = screen.getByText('超支');
+    const stamp = screen.getByText('净流出');
     expect(stamp).toBeInTheDocument();
     expect(stamp.className).not.toContain('stamp-income');
 

@@ -91,6 +91,7 @@ export function App() {
   const [activeCategoryDrilldown, setActiveCategoryDrilldown] = useState<CategoryDrilldownData | null>(null);
   const [isLedgerBudgetOpen, setIsLedgerBudgetOpen] = useState(false);
   const [isLedgerMonthPickerOpen, setIsLedgerMonthPickerOpen] = useState(false);
+  const [isLedgerSearching, setIsLedgerSearching] = useState(false);
   const [ledgerMonthDir, setLedgerMonthDir] = useState<'prev' | 'next' | null>(null);
 
   useEffect(() => {
@@ -567,24 +568,26 @@ export function App() {
             data-tab-panel-active={currentTab === 'ledger' ? 'true' : 'false'}
             className={
               currentTab === 'ledger'
-                ? 'main-scroll-content min-h-0 w-full flex-1 overflow-x-hidden overflow-y-auto overscroll-contain p-0 pb-[calc(76px+var(--dock-bottom))]'
+                ? 'main-scroll-content min-h-0 w-full flex-1 overflow-x-hidden overflow-y-auto overscroll-contain p-0'
                 : 'hidden'
             }
           >
             <div className="tab-page-enter w-full">
-              <div className="tab-stagger-1 w-full">
-                <BalanceSummaryCard
-                  summary={displayMonthSummary}
-                  monthStr={currentMonth}
-                  periodDirection={ledgerMonthDir}
-                  isBudgetEnabled={isBudgetEnabled}
-                  monthlyBudgetCents={ledgerMonthlyBudgetCents}
-                  cashflowOverview={cashflowOverview}
-                  isCurrentOrFutureMonth={currentMonth >= todayMonth}
-                  onJumpToMonth={navigateToMonth}
-                  onEditBudget={() => setIsLedgerBudgetOpen(true)}
-                />
-              </div>
+              {!isLedgerSearching && (
+                <div className="tab-stagger-1 w-full">
+                  <BalanceSummaryCard
+                    summary={displayMonthSummary}
+                    monthStr={currentMonth}
+                    periodDirection={ledgerMonthDir}
+                    isBudgetEnabled={isBudgetEnabled}
+                    monthlyBudgetCents={ledgerMonthlyBudgetCents}
+                    cashflowOverview={cashflowOverview}
+                    isCurrentOrFutureMonth={currentMonth >= todayMonth}
+                    onJumpToMonth={navigateToMonth}
+                    onEditBudget={() => setIsLedgerBudgetOpen(true)}
+                  />
+                </div>
+              )}
 
               <div className="tab-stagger-2 w-full">
                 <TransactionGroup
@@ -596,6 +599,7 @@ export function App() {
                   freshTxId={freshTxId}
                   onClearFreshTx={() => setFreshTxId(null)}
                   onSelectTransaction={handleSelectTransaction}
+                  onSearchStateChange={setIsLedgerSearching}
                   periodKey={currentMonth}
                   periodDirection={ledgerMonthDir}
                 />
@@ -630,7 +634,7 @@ export function App() {
             data-tab-panel-active={currentTab === 'assets' ? 'true' : 'false'}
             className={
               currentTab === 'assets'
-                ? 'main-scroll-content min-h-0 w-full flex-1 overflow-x-hidden overflow-y-auto overscroll-contain p-0 pb-[calc(76px+var(--dock-bottom))]'
+                ? 'main-scroll-content min-h-0 w-full flex-1 overflow-x-hidden overflow-y-auto overscroll-contain p-0'
                 : 'hidden'
             }
           >
@@ -669,7 +673,7 @@ export function App() {
         {activeNavTab && (
           <div
             data-tab-panel-active="true"
-            className="main-scroll-content min-h-0 w-full flex-1 overflow-x-hidden overflow-y-auto overscroll-contain p-0 pb-[calc(76px+var(--dock-bottom))]"
+            className="main-scroll-content min-h-0 w-full flex-1 overflow-x-hidden overflow-y-auto overscroll-contain p-0"
           >
             <div className="tab-page-enter w-full">
               <activeNavTab.component />
@@ -870,9 +874,13 @@ export function App() {
           setIsAddOpen(false);
           setEditingTxId(null);
         }}
-        onSuccess={(newId) => {
+        onSuccess={(newId, txDate) => {
           setFreshTxId(newId);
           if (!editingTx) {
+            const txMonth = txDate?.slice(0, 7);
+            if (txMonth && txMonth !== currentMonth) {
+              navigateToMonth(txMonth);
+            }
             scrollActiveTabToTop('smooth');
           }
         }}

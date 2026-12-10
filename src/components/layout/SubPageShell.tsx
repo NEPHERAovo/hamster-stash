@@ -95,7 +95,7 @@ export const SubPageShell: React.FC<SubPageShellProps> = ({
         <div className="grid-layer grid-layer-contained inset-0 z-0" aria-hidden="true" />
         {header && (
           <div
-            className="relative z-1 shrink-0 cursor-pointer select-none"
+            className="relative z-1 shrink-0 select-none"
             onDoubleClick={handleHeaderDoubleClick}
             onTouchEnd={handleHeaderTouchEnd}
           >

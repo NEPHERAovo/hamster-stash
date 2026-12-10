@@ -83,7 +83,7 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
       onDoubleClick={handleDoubleClick}
       onTouchEnd={handleTouchEnd}
       className={cn(
-        'sticky top-0 z-40 box-border flex min-h-[calc(3rem+var(--safe-top))] cursor-pointer items-center justify-between pt-[calc(0.25rem+var(--safe-top))] pb-1 select-none',
+        'sticky top-0 z-40 box-border flex min-h-[calc(3rem+var(--safe-top))] items-center justify-between gap-2 pt-[calc(0.25rem+var(--safe-top))] pb-1 select-none',
         leftAction || centerTitle ? 'px-2 sm:px-3' : 'px-4',
         'page-header-bar border-b border-(--rule-hairline) bg-(--paper-base)',
         className
@@ -113,15 +113,15 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
         </div>
       ) : (
         <>
-          <div className="flex items-center gap-2 sm:gap-3">
+          <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
             {leftAction}
-            <div>
+            <div className="min-w-0 flex-1">
               {metaPill && (
                 <div className="mb-0.5 font-mono text-[9px] tracking-wider text-(--ink-tertiary) uppercase">
                   <span>{metaPill}</span>
                 </div>
               )}
-              <h1 className="font-serif text-2xl leading-none tracking-tight text-(--ink-solid) not-italic sm:text-[28px]">
+              <h1 className="truncate font-serif text-2xl leading-none tracking-tight text-(--ink-solid) not-italic sm:text-[28px]">
                 {onTitleClick ? (
                   <PaperButton
                     type="button"
@@ -130,26 +130,26 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
                     onClick={onTitleClick}
                     title={titleActionLabel}
                     aria-label={titleActionLabel ? `${resolvedTitle}，${titleActionLabel}` : resolvedTitle}
-                    className="h-auto gap-1 border-0 p-0 font-serif text-2xl leading-none font-normal tracking-tight text-(--ink-solid) not-italic hover:bg-transparent hover:opacity-75 active:opacity-60 sm:text-[28px]"
+                    className="h-auto max-w-full gap-1 border-0 p-0 font-serif text-2xl leading-none font-normal tracking-tight text-(--ink-solid) not-italic hover:bg-transparent hover:opacity-75 active:opacity-60 sm:text-[28px]"
                   >
-                    <span key={titleTransitionKey ?? resolvedTitle} className={cn('inline-block', titleAnimClass)}>
+                    <span key={titleTransitionKey ?? resolvedTitle} className={cn('inline-block truncate', titleAnimClass)}>
                       {resolvedTitle}
                     </span>
                     <CaretDown className="size-4 shrink-0 text-(--ink-tertiary)" weight="bold" />
                   </PaperButton>
                 ) : (
-                  <span key={titleTransitionKey ?? resolvedTitle} className={cn('inline-block', titleAnimClass)}>
+                  <span key={titleTransitionKey ?? resolvedTitle} className={cn('inline-block truncate', titleAnimClass)}>
                     {resolvedTitle}
                   </span>
                 )}
               </h1>
               {subtitle && (
-                <p className="mt-0.5 font-mono text-[10px] text-(--ink-tertiary)">{subtitle}</p>
+                <p className="mt-0.5 truncate font-mono text-[10px] text-(--ink-tertiary)">{subtitle}</p>
               )}
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1.5">
             {showMonthStep && (
               <>
                 {showBackToToday && onBackToToday && (

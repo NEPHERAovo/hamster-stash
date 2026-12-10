@@ -684,6 +684,32 @@ describe('AddTransactionModal - Amortization (分期支出)', () => {
       expect(screen.queryByText('流出')).toBeNull();
       expect(screen.queryByText('流入')).toBeNull();
 
+      useLedgerStore.setState({
+        settlementSummary: {
+          lendPendingAmount: 10000,
+          borrowPendingAmount: 0,
+          reimbPendingAmount: 0,
+          installmentPendingAmount: 0,
+          netPendingAmount: 10000,
+          pendingLoans: [
+            {
+              id: 'loan_lend_1',
+              type: 'loan',
+              amount: 10000,
+              accountId: 'acct_1',
+              categoryId: 'cat_lend_out',
+              date: todayDate(),
+              loanDirection: 'lend',
+              loanRole: 'origin',
+              loanParty: '小张',
+              createdAt: `${todayDate()}T10:00:00.000Z`,
+              updatedAt: `${todayDate()}T10:00:00.000Z`,
+            },
+          ],
+          pendingReimbursements: [],
+          activeInstallments: [],
+        },
+      });
       fireEvent.click(loanRepay);
       const relatedLoanLabel = screen.getByText('关联借据:');
       expect(relatedLoanLabel).toHaveClass('shrink-0', 'whitespace-nowrap');

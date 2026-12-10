@@ -91,7 +91,7 @@ describe('OffsetTrayPanel Component (TDD)', () => {
       />
     );
 
-    expect(screen.getByText('暂无待抵扣的支出')).toBeInTheDocument();
+    expect(screen.getByText('近30天暂无可抵扣支出')).toBeInTheDocument();
   });
 
   it('renders candidate expenses with remaining amount, original amount, and reimbursable tag', () => {
@@ -109,7 +109,7 @@ describe('OffsetTrayPanel Component (TDD)', () => {
     expect(screen.getByText('看电影门票')).toBeInTheDocument();
     expect(screen.getByText('出差机票')).toBeInTheDocument();
 
-    expect(screen.getByText('待收 ¥120.00')).toBeInTheDocument();
+    expect(screen.getByText('可抵 ¥120.00')).toBeInTheDocument();
     expect(screen.getByText('原 ¥180.00')).toBeInTheDocument();
     expect(screen.getByText('待报销')).toBeInTheDocument();
   });

@@ -34,6 +34,7 @@ export const BalanceSummaryCard: React.FC<BalanceSummaryCardProps> = ({
   className,
 }) => {
   const isSurplus = summary.netBalance >= 0;
+  const hasMonthlyActivity = summary.totalIncome > 0 || summary.totalExpense > 0;
   const plannedExpense = summary.plannedExpense ?? 0;
   const hasBudget = typeof monthlyBudgetCents === 'number' && monthlyBudgetCents > 0;
   const showNextMonthPlanned =
@@ -56,14 +57,16 @@ export const BalanceSummaryCard: React.FC<BalanceSummaryCardProps> = ({
     >
       <div className="mb-1 flex items-center justify-between">
         <span className="font-mono text-[11px] font-medium text-(--ink-tertiary)">{expensePeriodLabel}</span>
-        <span
-          className={cn(
-            'real-stamp',
-            isSurplus ? 'stamp-income text-(--color-income)' : 'stamp-expense text-(--color-expense)'
-          )}
-        >
-          {isSurplus ? '盈余' : '超支'}
-        </span>
+        {hasMonthlyActivity && (
+          <span
+            className={cn(
+              'real-stamp',
+              isSurplus ? 'stamp-income text-(--color-income)' : 'stamp-expense text-(--color-expense)'
+            )}
+          >
+            {isSurplus ? '盈余' : '净流出'}
+          </span>
+        )}
       </div>
 
       <div
@@ -74,7 +77,7 @@ export const BalanceSummaryCard: React.FC<BalanceSummaryCardProps> = ({
           ¥ {centsToYuan(summary.totalExpense)}
         </div>
 
-        <div className="summary-card-divider flex items-center border-(--rule-strong) pt-2 font-mono text-[11px] tabular-nums rule-dashed-t">
+        <div className="summary-card-divider flex flex-wrap items-center gap-y-1 border-(--rule-strong) pt-2 font-mono text-[11px] tabular-nums rule-dashed-t">
           <div className="flex items-end gap-1 leading-none">
             <span className="text-[10px] text-(--ink-tertiary)">收入</span>
             <span className="font-semibold text-(--color-income)">
@@ -133,24 +136,28 @@ export const BalanceSummaryCard: React.FC<BalanceSummaryCardProps> = ({
       )}
 
       {showNextMonthPlanned && cashflowOverview && (
-        <div className="mt-2 flex items-center justify-between gap-2 border-t border-dashed border-(--rule-hairline)/70 pt-2 font-mono text-[11px] tabular-nums">
-          <span className="text-(--ink-tertiary)">下月待入账</span>
-          {onJumpToMonth ? (
-            <PaperButton
-              type="button"
-              variant="ghost"
-              size="xs"
-              onClick={() => onJumpToMonth(cashflowOverview.nextMonthKey)}
-              className="h-auto p-0 font-mono text-[11px] font-semibold text-(--ink-secondary) hover:bg-transparent hover:text-(--ink-primary)"
-            >
+        onJumpToMonth ? (
+          <PaperButton
+            type="button"
+            variant="ghost"
+            size="flush"
+            fullWidth
+            onClick={() => onJumpToMonth(cashflowOverview.nextMonthKey)}
+            className="-mx-1 mt-2 min-h-8 w-[calc(100%+0.5rem)] justify-between gap-2 rounded-(--radius-xs) border-t border-dashed border-(--rule-hairline)/70 px-1 pt-2 pb-0.5 font-mono text-[11px] font-normal tabular-nums hover:bg-(--paper-hover)/60"
+          >
+            <span className="text-(--ink-tertiary)">下月待入账</span>
+            <span className="font-semibold text-(--ink-secondary)">
               ¥{centsToYuan(cashflowOverview.nextMonthPlannedExpense)} ›
-            </PaperButton>
-          ) : (
+            </span>
+          </PaperButton>
+        ) : (
+          <div className="mt-2 flex items-center justify-between gap-2 border-t border-dashed border-(--rule-hairline)/70 pt-2 font-mono text-[11px] tabular-nums">
+            <span className="text-(--ink-tertiary)">下月待入账</span>
             <span className="font-semibold text-(--ink-secondary)">
               ¥{centsToYuan(cashflowOverview.nextMonthPlannedExpense)}
             </span>
-          )}
-        </div>
+          </div>
+        )
       )}
     </PaperSummaryCard>
   );

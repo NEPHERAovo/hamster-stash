@@ -20,14 +20,20 @@ export const CalculatorAmountDisplay: React.FC<CalculatorAmountDisplayProps> = (
   symbolClassName,
   className,
 }) => {
+  const amountSizeClass = (() => {
+    if (expr.length > 16) return 'text-xl sm:text-2xl';
+    if (expr.length > 11) return 'text-2xl sm:text-3xl';
+    return 'text-3xl sm:text-4xl';
+  })();
+
   return (
     <div className={cn('border-y border-dashed border-(--rule-hairline) px-4 py-2', className)}>
-      <div className="h-4 truncate text-right font-mono text-xs text-(--ink-tertiary) tabular-nums">
+      <div className="flex h-4 items-center justify-end gap-1 font-mono text-xs text-(--ink-tertiary) tabular-nums">
         {hasOperator && (
           <>
-            <span>{expr}</span>
-            <span className="mx-1 text-(--ink-faint)">=</span>
-            <span className="font-semibold text-(--ink-primary)">
+            <span className="min-w-0 truncate">{expr}</span>
+            <span className="shrink-0 text-(--ink-faint)">=</span>
+            <span className="shrink-0 font-semibold text-(--ink-primary)">
               {symbol} {evaluatedVal.toFixed(2)}
             </span>
           </>
@@ -41,13 +47,18 @@ export const CalculatorAmountDisplay: React.FC<CalculatorAmountDisplayProps> = (
         <div className="ml-auto flex min-w-0 items-baseline justify-end gap-1">
           <span
             className={cn(
-              'font-mono text-lg font-bold select-none',
+              'shrink-0 font-mono text-lg font-bold select-none',
               symbolClassName || 'text-(--ink-tertiary)'
             )}
           >
             {symbol}
           </span>
-          <span className="truncate font-mono text-3xl font-bold tracking-tight text-(--ink-primary) tabular-nums sm:text-4xl">
+          <span
+            className={cn(
+              'no-scrollbar overflow-x-auto font-mono font-bold tracking-tight whitespace-nowrap text-(--ink-primary) tabular-nums',
+              amountSizeClass
+            )}
+          >
             {expr}
           </span>
           <span className="ml-0.5 inline-block h-7 w-0.5 shrink-0 animate-pulse bg-(--ink-secondary)" />

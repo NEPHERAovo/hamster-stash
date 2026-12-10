@@ -95,7 +95,7 @@
   --stamp-letter-spacing: 0.08em; --stamp-font: 'JetBrains Mono', 'Geist Mono', monospace; --stamp-inner-display: block;
 
   --sheet-radius-top: 2px; --sheet-modal-radius: var(--radius-lg); --sheet-overflow: visible;
-  --sheet-backdrop: none; --main-scroll-pb: calc(76px + var(--dock-bottom));
+  --sheet-backdrop: none; --main-scroll-pb: calc(120px + var(--dock-bottom));
 
   --fab-size: 46px; --fab-radius: 6px; --fab-bg: var(--ink-solid); --fab-fg: var(--paper-sheet);
   --fab-shadow: 0 2px 8px rgba(0, 0, 0, 0.12); --fab-dock-bottom: calc(68px + var(--dock-bottom));
@@ -575,7 +575,7 @@ button, a, svg, img { -webkit-touch-callout: none; -webkit-user-drag: none; }
   --stamp-radius: 9999px; --stamp-padding: 1px 8px; --stamp-border-width: 1px;
   --stamp-letter-spacing: normal; --stamp-font: inherit; --stamp-inner-display: none;
   --sheet-radius-top: 28px; --sheet-modal-radius: 28px; --sheet-overflow: hidden; --sheet-backdrop: blur(24px);
-  --main-scroll-pb: calc(80px + var(--dock-bottom, 16px));
+  --main-scroll-pb: calc(132px + var(--dock-bottom, 16px));
   --fab-size: 56px; --fab-radius: 9999px; --fab-bg: var(--btn-primary-bg); --fab-fg: var(--btn-primary-fg);
   --fab-shadow: 0 4px 12px -2px var(--color-accent-bg); --fab-dock-bottom: calc(72px + var(--dock-bottom));
   --fab-dock-z: 50; --fab-right: 1rem; --fab-icon-size: 24px; --fab-hover-y: 0px; --fab-active-scale: 0.9;
@@ -618,9 +618,9 @@ button, a, svg, img { -webkit-touch-callout: none; -webkit-user-drag: none; }
   display: none;
 }
 
+[data-ui-style="modern"] .modern-sheet-grabber { display: block; }
 [data-ui-style="modern"] .paper-summary-card .real-stamp {
   background: var(--paper-sunken);
-  color: var(--ink-secondary);
   border: none;
   font-weight: 600;
   padding: 2px 10px;

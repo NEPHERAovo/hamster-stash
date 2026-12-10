@@ -60,9 +60,11 @@ export const TransferTxRow: React.FC<TransferTxRowProps> = ({
               待入账
             </span>
           )}
-          <span className="real-stamp px-1 py-0.5 text-[9px] text-(--cat-transit)">
-            划转
-          </span>
+          {Boolean(transaction.note) && (
+            <span className="real-stamp px-1 py-0.5 text-[9px] text-(--cat-transit)">
+              划转
+            </span>
+          )}
           <PluginSlot name="tx.row.badges" context={{ transaction, category, account }} />
         </div>
 

@@ -62,15 +62,17 @@ export const ReconcileTxRow: React.FC<ReconcileTxRowProps> = ({
           <span className="truncate text-[13px] leading-tight font-medium text-(--ink-primary)">
             {title}
           </span>
-          <span className="real-stamp px-1 py-0.5 text-[9px] text-(--ink-tertiary)">
-            平账
-          </span>
+          {Boolean(transaction.note) && (
+            <span className="real-stamp px-1 py-0.5 text-[9px] text-(--ink-tertiary)">
+              平账
+            </span>
+          )}
           <PluginSlot name="tx.row.badges" context={{ transaction, category, account }} />
         </div>
 
         <DotSeparated className="flex items-center gap-1 font-mono text-[11px] text-(--ink-tertiary)">
           <span>{dateTimeLabel}</span>
-          <span>余额校准</span>
+          {Boolean(transaction.note) && <span>余额校准</span>}
           {!hideAccountName && <span>{account?.name || '未知账户'}</span>}
         </DotSeparated>
       </div>

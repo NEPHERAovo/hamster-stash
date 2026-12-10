@@ -45,7 +45,11 @@ export const StandardTxRow: React.FC<StandardTxRowProps> = ({
   const amortizeConfig = getAmortizeConfig(transaction);
 
   const title = transaction.note || category?.name || (isIncome ? '收入' : '支出');
+  const hasOffsetOnExpense = isExpense && offsetAmount !== undefined && offsetAmount > 0;
+  const netExpenseAmount = hasOffsetOnExpense ? Math.max(0, transaction.amount - offsetAmount) : transaction.amount;
   const formattedAmount = centsToYuan(transaction.amount);
+  const formattedNetExpense = centsToYuan(netExpenseAmount);
+  const isOffsetIncome = isIncome && Boolean(transaction.offsetTransactionId);
   const dateTimeLabel = formatRowDateTime(transaction.date, transaction.createdAt, showDate);
 
   const formatOffsetIncomeText = () => {
@@ -102,12 +106,22 @@ export const StandardTxRow: React.FC<StandardTxRowProps> = ({
           )}
           {transaction.voucher && (
             <PaperBadge
-              variant="stamp"
+              variant="warning"
+              size="xs"
               interactive={true}
+              role="button"
+              tabIndex={0}
               icon={<Paperclip className="size-2.5 shrink-0" />}
               onClick={(e) => {
                 e.stopPropagation();
                 setIsVoucherPreviewOpen(true);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setIsVoucherPreviewOpen(true);
+                }
               }}
               title="查看凭证"
             >
@@ -139,21 +153,39 @@ export const StandardTxRow: React.FC<StandardTxRowProps> = ({
 
         <DotSeparated className="flex items-center gap-1 font-mono text-[11px] text-(--ink-tertiary)">
           <span>{dateTimeLabel}</span>
-          <span>{category?.name || (isIncome ? '收入' : '支出')}</span>
+          {Boolean(transaction.note) && <span>{category?.name || (isIncome ? '收入' : '支出')}</span>}
           {!hideAccountName && <span>{account?.name || '未知账户'}</span>}
           {account?.includeInNetWorth === false && <span>不计收支</span>}
         </DotSeparated>
       </div>
 
       <div className="ml-2.5 shrink-0 text-right">
-        <span
-          className={cn(
-            'font-mono text-sm font-semibold tracking-tight tabular-nums',
-            isIncome ? 'text-(--color-income)' : 'text-(--color-expense)'
-          )}
-        >
-          {isIncome ? `+${formattedAmount}` : `-${formattedAmount}`}
-        </span>
+        {hasOffsetOnExpense ? (
+          <div className="flex flex-col items-end leading-tight">
+            <span
+              className={cn(
+                'font-mono text-sm font-semibold tracking-tight tabular-nums',
+                netExpenseAmount === 0 ? 'text-(--ink-tertiary)' : 'text-(--color-expense)'
+              )}
+            >
+              {netExpenseAmount === 0 ? '0.00' : `-${formattedNetExpense}`}
+            </span>
+            <span className="font-mono text-[10px] text-(--ink-tertiary) tabular-nums">
+              原 {formattedAmount}
+            </span>
+          </div>
+        ) : (
+          <span
+            className={cn(
+              'font-mono text-sm font-semibold tracking-tight tabular-nums',
+              isOffsetIncome && 'text-(--ink-secondary)',
+              isIncome && !isOffsetIncome && 'text-(--color-income)',
+              !isIncome && 'text-(--color-expense)'
+            )}
+          >
+            {isIncome ? `+${formattedAmount}` : `-${formattedAmount}`}
+          </span>
+        )}
       </div>
 
       {isVoucherPreviewOpen && transaction.voucher && (

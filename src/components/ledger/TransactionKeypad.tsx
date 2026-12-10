@@ -33,7 +33,7 @@ const OP_BTN_CLASS =
   'keypad-op-btn flex h-13 w-full cursor-pointer touch-none items-center justify-center bg-(--paper-sunken) text-(--ink-secondary) transition-colors hover:bg-(--paper-hover) active:bg-(--paper-sunken) data-[pressed=true]:brightness-95';
 
 const SUBMIT_BTN_CLASS =
-  'active:scale-0.98 data-[pressed=true]:scale-0.98 flex h-13 w-full cursor-pointer touch-none items-center justify-center bg-(--btn-primary-bg) font-mono text-xs font-bold tracking-wider text-(--btn-primary-fg) uppercase shadow-xs transition-all hover:opacity-95';
+  'active:scale-[0.98] data-[pressed=true]:scale-[0.98] flex h-13 w-full cursor-pointer touch-none items-center justify-center bg-(--btn-primary-bg) font-mono text-xs font-bold tracking-wider text-(--btn-primary-fg) uppercase shadow-xs transition-all hover:opacity-95';
 
 function isPointInsideElement(el: HTMLElement, clientX: number, clientY: number): boolean {
   const rect = el.getBoundingClientRect();
@@ -461,11 +461,19 @@ export const TransactionKeypad: React.FC<TransactionKeypadProps> = ({
           <button
             type="button"
             onClick={handleDeleteClick}
-            className={OP_BTN_CLASS}
+            className={cn(OP_BTN_CLASS, 'relative')}
             title="退格"
             aria-label="退格"
           >
             <Delete className="stroke-1.8 size-4.5" />
+            {resolvedShowContinue && (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute right-1.5 bottom-1 font-mono text-[8px] leading-none font-bold text-(--ink-faint)"
+              >
+                C
+              </span>
+            )}
           </button>
         )}
 

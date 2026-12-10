@@ -6,8 +6,10 @@ import type { Account } from '../../types/account';
 import { PaperTransactionGroup } from './PaperTransactionGroup';
 import { ModernTransactionGroup } from './ModernTransactionGroup';
 import { SegToggle } from '../ui/SegToggle';
+import { PaperButton } from '../ui/PaperButton';
 import { PaperInput } from '../ui/PaperInput';
 import { PaperEmptyState } from '../ui/PaperEmptyState';
+import { centsToYuan } from '../../domain/finance/balanceCalculator';
 import { fuzzyMatchTransaction } from '../../utils/fuzzySearch';
 import { useLedgerStore } from '../../stores/useLedgerStore';
 import { useThemeStore } from '../../stores/useThemeStore';
@@ -20,6 +22,8 @@ export interface TransactionGroupProps {
   categories: Category[];
   accounts: Account[];
   onSelectTransaction?: (tx: Transaction) => void;
+  onSearchStateChange?: (searching: boolean) => void;
+  onFilteredCountChange?: (count: number) => void;
   pageSize?: number;
   freshTxId?: string | null;
   onClearFreshTx?: () => void;
@@ -36,6 +40,8 @@ export const TransactionGroup: React.FC<TransactionGroupProps> = ({
   categories,
   accounts,
   onSelectTransaction,
+  onSearchStateChange,
+  onFilteredCountChange,
   pageSize = 15,
   freshTxId: externalFreshTxId,
   onClearFreshTx,
@@ -75,13 +81,20 @@ export const TransactionGroup: React.FC<TransactionGroupProps> = ({
     active: false,
   });
   const [searchQuery, setSearchQuery] = useState('');
+  const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [dismissedFreshId, setDismissedFreshId] = useState<string | null>(null);
   if (!externalFreshTxId && dismissedFreshId !== null) {
     setDismissedFreshId(null);
   }
   const sentinelRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   const isSearching = searchQuery.trim().length > 0;
+  const isSearchExpanded = isSearchFocused || isSearching;
+
+  useEffect(() => {
+    onSearchStateChange?.(isSearching && Boolean(searchTransactions));
+  }, [isSearching, searchTransactions, onSearchStateChange]);
   const scopeKey = `${periodKey ?? ''}:${isSearching ? 'search' : 'list'}:${filter}:${searchQuery.trim()}`;
   const [pagination, setPagination] = useState<{ key: string; count: number }>({
     key: scopeKey,
@@ -133,6 +146,24 @@ export const TransactionGroup: React.FC<TransactionGroupProps> = ({
 
     return list;
   }, [transactions, searchTransactions, effectiveFilter, searchQuery, catMap, acctMap, majorThresholdYuan]);
+
+  useEffect(() => {
+    onFilteredCountChange?.(filteredTransactions.length);
+  }, [filteredTransactions.length, onFilteredCountChange]);
+
+  const filteredSummary = useMemo(() => {
+    let expenseCents = 0;
+    let incomeCents = 0;
+    for (const t of filteredTransactions) {
+      if (t.type === 'expense') {
+        const offset = offsetMap.get(t.id) || 0;
+        expenseCents += Math.max(0, t.amount - offset);
+      } else if (t.type === 'income' && !t.offsetTransactionId) {
+        incomeCents += t.amount;
+      }
+    }
+    return { expenseCents, incomeCents };
+  }, [filteredTransactions, offsetMap]);
 
   const groups = useMemo(() => {
     const acc: Record<string, Transaction[]> = {};
@@ -243,13 +274,63 @@ export const TransactionGroup: React.FC<TransactionGroupProps> = ({
       emptyTitle = `暂无 ≥ ¥${majorThresholdYuan} 的大额流水`;
     }
 
+    const canResetFilter = isSearching || effectiveFilter !== 'all';
+
     return (
       <PaperEmptyState
         title={emptyTitle}
         variant="dashed"
         animate={shouldAnimateEmpty}
         className={contained ? 'mx-0' : 'mx-4'}
-      />
+      >
+        {canResetFilter && (
+          <div className="mt-3">
+            <PaperButton
+              size="xs"
+              variant="secondary"
+              onClick={() => {
+                setSearchQuery('');
+                setFilter('all');
+                setIsSearchFocused(false);
+              }}
+            >
+              清空筛选
+            </PaperButton>
+          </div>
+        )}
+      </PaperEmptyState>
+    );
+  };
+
+  const renderFilterSummaryBar = () => {
+    if (!isSearching && effectiveFilter === 'all') return null;
+
+    const parts: string[] = [];
+    if (isSearching && searchTransactions) {
+      parts.push(`全账本 ${filteredTransactions.length} 笔`);
+    } else if (effectiveFilter === 'major') {
+      parts.push(`大额 ≥¥${majorThresholdYuan} · ${filteredTransactions.length} 笔`);
+    } else if (effectiveFilter === 'reimbursable') {
+      parts.push(`待报销 ${filteredTransactions.length} 笔`);
+    } else {
+      parts.push(`匹配 ${filteredTransactions.length} 笔`);
+    }
+    if (filteredSummary.expenseCents > 0) {
+      parts.push(`支 ¥${centsToYuan(filteredSummary.expenseCents)}`);
+    }
+    if (filteredSummary.incomeCents > 0) {
+      parts.push(`收 ¥${centsToYuan(filteredSummary.incomeCents)}`);
+    }
+
+    return (
+      <div
+        className={cn(
+          contained ? 'mx-0' : 'mx-4',
+          'mb-2 flex items-center justify-between gap-2 font-mono text-[10px] tracking-wide text-(--ink-tertiary) tabular-nums'
+        )}
+      >
+        <span className="truncate">{parts.join(' · ')}</span>
+      </div>
     );
   };
 
@@ -259,34 +340,60 @@ export const TransactionGroup: React.FC<TransactionGroupProps> = ({
         <div className="flex items-center gap-2">
           <div className="min-w-0 flex-1">
             <PaperInput
+              ref={searchInputRef}
               size="sm"
               enterKeyHint="search"
               value={searchQuery}
+              onFocus={() => setIsSearchFocused(true)}
+              onBlur={() => {
+                if (!searchQuery.trim()) {
+                  setIsSearchFocused(false);
+                }
+              }}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="搜索备注、分类、账户..."
+              placeholder="搜索流水..."
               leftIcon={<Search className="size-3.5" />}
               clearable
-              onClear={() => setSearchQuery('')}
+              onClear={() => {
+                setSearchQuery('');
+                searchInputRef.current?.focus();
+              }}
               inputClassName="font-mono"
             />
           </div>
 
-          <div className="shrink-0">
-            <SegToggle
-              options={filterOptions}
-              value={effectiveFilter}
-              onChange={(val) => {
-                if (externalFreshTxId) {
-                  setDismissedFreshId(externalFreshTxId);
-                  onClearFreshTx?.();
-                }
-                setFilter(val as 'all' | 'reimbursable' | 'major');
-                setFilterAnimState({ periodKey, active: true });
+          {isSearchExpanded ? (
+            <PaperButton
+              size="compact"
+              variant="ghost"
+              className="shrink-0 px-2 font-normal text-(--ink-secondary)"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                setSearchQuery('');
+                setIsSearchFocused(false);
+                searchInputRef.current?.blur();
               }}
-              size="sm"
-              fullWidth={false}
-            />
-          </div>
+            >
+              取消
+            </PaperButton>
+          ) : (
+            <div className="shrink-0">
+              <SegToggle
+                options={filterOptions}
+                value={effectiveFilter}
+                onChange={(val) => {
+                  if (externalFreshTxId) {
+                    setDismissedFreshId(externalFreshTxId);
+                    onClearFreshTx?.();
+                  }
+                  setFilter(val as 'all' | 'reimbursable' | 'major');
+                  setFilterAnimState({ periodKey, active: true });
+                }}
+                size="sm"
+                fullWidth={false}
+              />
+            </div>
+          )}
         </div>
       </div>
 
@@ -295,15 +402,20 @@ export const TransactionGroup: React.FC<TransactionGroupProps> = ({
         let surfaceAnimClass = '';
         if (useFilterAnim) {
           surfaceAnimClass = 'filter-fade-enter';
-        } else if (periodDirection === 'next') {
+        } else if (!isSearching && periodDirection === 'next') {
           surfaceAnimClass = 'period-shift-next';
-        } else if (periodDirection === 'prev') {
+        } else if (!isSearching && periodDirection === 'prev') {
           surfaceAnimClass = 'period-shift-prev';
         }
-        const surfaceKey = useFilterAnim ? `${periodKey ?? 'static'}-${effectiveFilter}` : (periodKey ?? effectiveFilter);
+        let surfaceKey = periodKey ?? effectiveFilter;
+        if (isSearching) {
+          surfaceKey = `search-${effectiveFilter}`;
+        } else if (useFilterAnim) {
+          surfaceKey = `${periodKey ?? 'static'}-${effectiveFilter}`;
+        }
 
         if (sortedDates.length === 0) {
-          if (periodDirection && periodKey && !useFilterAnim) {
+          if (periodDirection && periodKey && !useFilterAnim && !isSearching) {
             return (
               <div key={periodKey} className={surfaceAnimClass || undefined}>
                 {renderEmptyOrLoading()}
@@ -315,16 +427,7 @@ export const TransactionGroup: React.FC<TransactionGroupProps> = ({
 
         return (
           <section key={surfaceKey} className={cn(surfaceAnimClass, 'relative mt-2 pb-4')} id="ledgerSurface">
-            {isSearching && searchTransactions && (
-              <div
-                className={cn(
-                  contained ? 'px-0' : 'px-4',
-                  'mb-1.5 font-mono text-[10px] tracking-wide text-(--ink-tertiary) tabular-nums'
-                )}
-              >
-                全账本匹配 {filteredTransactions.length} 笔流水
-              </div>
-            )}
+            {renderFilterSummaryBar()}
             {uiStyle === 'modern' ? (
               <ModernTransactionGroup
                 visibleDates={visibleDates}
@@ -359,19 +462,11 @@ export const TransactionGroup: React.FC<TransactionGroupProps> = ({
                   正在加载更多流水...
                 </span>
               ) : (
-                sortedDates.length > 0 && (() => {
-                  let footerSummary = `已加载全部 ${filteredTransactions.length} 笔流水`;
-                  if (isSearching && searchTransactions) {
-                    footerSummary = `全账本匹配 ${filteredTransactions.length} 笔流水`;
-                  } else if (isSearching || effectiveFilter !== 'all') {
-                    footerSummary = `当前筛选共 ${filteredTransactions.length} 笔流水`;
-                  }
-                  return (
-                    <span className="font-mono text-[10px] tracking-wider text-(--ink-tertiary)/50">
-                      {footerSummary}
-                    </span>
-                  );
-                })()
+                sortedDates.length > 0 && !isSearching && effectiveFilter === 'all' && (
+                  <span className="font-mono text-[10px] tracking-wider text-(--ink-tertiary)/50">
+                    已加载全部 {filteredTransactions.length} 笔流水
+                  </span>
+                )
               )}
             </div>
           </section>
