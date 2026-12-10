@@ -25,10 +25,11 @@ export const BudgetProgressStrip: React.FC<BudgetProgressStripProps> = ({
   const remaining = budgetCents - committed;
   const isOver = remaining < 0;
   const isPostedOver = expenseCents > budgetCents;
-  const usedPercent = Math.min(100, Math.round((expenseCents / budgetCents) * 100));
+  const rawUsedPercent = Math.round((expenseCents / budgetCents) * 100);
+  const barUsedPercent = Math.min(100, rawUsedPercent);
   const plannedPercent =
     plannedExpenseCents > 0
-      ? Math.min(100 - usedPercent, Math.round((plannedExpenseCents / budgetCents) * 100))
+      ? Math.min(100 - barUsedPercent, Math.round((plannedExpenseCents / budgetCents) * 100))
       : 0;
 
   return (
@@ -37,8 +38,7 @@ export const BudgetProgressStrip: React.FC<BudgetProgressStripProps> = ({
         <div className="flex min-w-0 items-center gap-1">
           <span className="truncate text-(--ink-tertiary)">
             月预算 ¥{centsToYuan(budgetCents)}
-            {showUsedPercent ? ` · 已用 ${usedPercent}%` : ''}
-            {plannedExpenseCents > 0 ? ` · 待入账 ¥${centsToYuan(plannedExpenseCents)}` : ''}
+            {showUsedPercent ? ` · 已用 ${rawUsedPercent}%` : ''}
           </span>
           {onEdit && (
             <PaperIconButton
@@ -48,7 +48,7 @@ export const BudgetProgressStrip: React.FC<BudgetProgressStripProps> = ({
               onClick={onEdit}
               title="调整预算"
               aria-label="调整预算"
-              className="size-5 shrink-0 text-(--ink-tertiary) hover:text-(--ink-primary)"
+              className="size-6 shrink-0 text-(--ink-tertiary) hover:text-(--ink-primary)"
             />
           )}
         </div>
@@ -70,7 +70,7 @@ export const BudgetProgressStrip: React.FC<BudgetProgressStripProps> = ({
               ? 'bg-(--color-expense)'
               : 'bg-(--color-accent)'
           )}
-          style={{ width: `${usedPercent}%` }}
+          style={{ width: `${barUsedPercent}%` }}
         />
         {plannedPercent > 0 && (
           <div
@@ -82,6 +82,17 @@ export const BudgetProgressStrip: React.FC<BudgetProgressStripProps> = ({
           />
         )}
       </div>
+      {plannedExpenseCents > 0 && (
+        <div className="flex items-center gap-1.5 text-[10px] text-(--ink-tertiary)">
+          <span
+            className={cn(
+              'inline-block size-1.5 shrink-0 rounded-full',
+              isOver ? 'bg-(--color-expense)/55' : 'bg-(--ink-faint)/70'
+            )}
+          />
+          <span>含待入账 ¥{centsToYuan(plannedExpenseCents)}</span>
+        </div>
+      )}
     </div>
   );
 };

@@ -521,6 +521,7 @@ export const AccountDetailSubPage: React.FC<AccountDetailSubPageProps> = ({
         onStepNext={handleStepTrendNext}
         onSwipePrev={handleSwipeTrendPrev}
         onSwipeNext={handleSwipeTrendNext}
+        onResetLatest={canStepTrendNext ? () => setTrendOffset(0) : undefined}
         canStepNext={canStepTrendNext}
         className="mb-4"
       />

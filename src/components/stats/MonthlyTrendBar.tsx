@@ -1,6 +1,7 @@
 import React, { useState, useRef } from 'react';
 import { CaretLeftIcon as ChevronLeft, CaretRightIcon as ChevronRight } from '@phosphor-icons/react';
 import type { TrendItem } from '../../domain/finance/periodStats';
+import { PaperButton } from '../ui/PaperButton';
 import { PaperIconButton } from '../ui/PaperIconButton';
 import { PaperCard } from '../ui/PaperCard';
 import { SegToggle } from '../ui/SegToggle';
@@ -18,6 +19,7 @@ export interface MonthlyTrendBarProps<T extends TrendItem = TrendItem> {
   onStepNext?: () => void;
   onSwipePrev?: () => void;
   onSwipeNext?: () => void;
+  onResetLatest?: () => void;
   canStepNext?: boolean;
   stepUnitLabel?: string;
   barColor?: string;
@@ -32,6 +34,21 @@ export interface MonthlyTrendBarProps<T extends TrendItem = TrendItem> {
 function formatAmountYuan(cents: number): string {
   if (cents < 0) return `-¥${centsToYuan(Math.abs(cents))}`;
   return `¥${centsToYuan(cents)}`;
+}
+
+function formatCompactChartLabel(cents: number): string {
+  const abs = Math.abs(cents);
+  if (abs >= 1000000) {
+    const wan = (abs / 1000000).toFixed(1).replace(/\.0$/, '');
+    return cents < 0 ? `-¥${wan}万` : `¥${wan}万`;
+  }
+  return formatAmountYuan(cents);
+}
+
+function resolveSignedBarColor(amount: number): string {
+  if (amount > 0) return 'var(--color-income)';
+  if (amount < 0) return 'var(--color-expense)';
+  return 'var(--ink-faint)';
 }
 
 function formatSignedYuan(cents: number): string {
@@ -57,6 +74,7 @@ export function MonthlyTrendBar<T extends TrendItem = TrendItem>({
   onStepNext,
   onSwipePrev,
   onSwipeNext,
+  onResetLatest,
   canStepNext = false,
   stepUnitLabel = '月',
   barColor = 'var(--color-expense)',
@@ -92,13 +110,15 @@ export function MonthlyTrendBar<T extends TrendItem = TrendItem>({
   const maxAmount = Math.max(...trends.map((t) => t.amount), 0);
   const minAmount = Math.min(...trends.map((t) => t.amount), 0);
   const hasNegative = minAmount < 0;
+  const isAllZero = trends.every((t) => t.amount === 0);
+  const useSignedColors = hasNegative || dimension === 'balance';
 
   const svgWidth = 360;
   const svgHeight = 144;
   const paddingLeft = 24;
   const paddingRight = 24;
   const paddingTop = 22;
-  const paddingBottom = 26;
+  const paddingBottom = hasNegative ? 32 : 26;
 
   const plotW = svgWidth - paddingLeft - paddingRight;
   const plotH = svgHeight - paddingTop - paddingBottom;
@@ -116,17 +136,15 @@ export function MonthlyTrendBar<T extends TrendItem = TrendItem>({
     const cx = paddingLeft + (idx + 0.5) * colW;
     let barH = 2;
     let barY = baseY;
-    let pointColor = barColor;
+    const pointColor = useSignedColors ? resolveSignedBarColor(t.amount) : barColor;
 
     if (hasNegative) {
       if (t.amount > 0) {
         barH = Math.max(3, Math.round((t.amount / totalRange) * (plotH - 6)));
         barY = baseY - barH;
-        pointColor = 'var(--color-income)';
       } else if (t.amount < 0) {
         barH = Math.max(3, Math.round((Math.abs(t.amount) / totalRange) * (plotH - 6)));
         barY = baseY;
-        pointColor = 'var(--color-expense)';
       }
     } else {
       const ratio = maxAmount > 0 ? t.amount / maxAmount : 0;
@@ -231,6 +249,20 @@ export function MonthlyTrendBar<T extends TrendItem = TrendItem>({
                 title={nextBtnLabel}
                 aria-label={nextBtnLabel}
               />
+              {canStepNext && onResetLatest && (
+                <PaperButton
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  onClick={() => {
+                    setSelectedKey(null);
+                    onResetLatest();
+                  }}
+                  className="px-1.5 text-[11px] text-(--color-accent)"
+                >
+                  最新
+                </PaperButton>
+              )}
             </div>
           )}
         </div>
@@ -244,7 +276,12 @@ export function MonthlyTrendBar<T extends TrendItem = TrendItem>({
       >
         <div className="flex items-baseline gap-2">
           <span className="text-[11px] text-(--ink-tertiary)">{activePeriodText}</span>
-          <span className="text-base font-bold text-(--ink-solid)">
+          <span
+            className={cn(
+              'text-base font-bold',
+              activeItem.amount < 0 ? 'text-(--color-expense)' : 'text-(--ink-solid)'
+            )}
+          >
             {formatAmountYuan(activeItem.amount)}
           </span>
         </div>
@@ -262,6 +299,11 @@ export function MonthlyTrendBar<T extends TrendItem = TrendItem>({
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
       >
+        {isAllZero && (
+          <div className="pointer-events-none absolute inset-x-0 top-1/3 z-10 text-center font-mono text-[11px] text-(--ink-faint)">
+            本时段暂无变动
+          </div>
+        )}
         <svg
           viewBox={`0 0 ${svgWidth} ${svgHeight}`}
           className="h-auto w-full overflow-visible select-none"
@@ -319,7 +361,7 @@ export function MonthlyTrendBar<T extends TrendItem = TrendItem>({
                   width={barW}
                   height={p.barH}
                   rx="4"
-                  fill={hasNegative ? p.pointColor : barColor}
+                  fill={useSignedColors ? p.pointColor : barColor}
                   opacity={isSelected ? 1 : 0.45}
                   className="transition-all duration-200"
                 />
@@ -339,9 +381,16 @@ export function MonthlyTrendBar<T extends TrendItem = TrendItem>({
 
           {pointsData.map((p) => {
             const isSelected = p.idx === activeIdx;
-            const showValueLabel = !isDense || isSelected;
+            const showValueLabel = !isAllZero && (!isDense || isSelected);
+            const isAdjacentToSelected = isDense && !isSelected && Math.abs(p.idx - activeIdx) === 1;
             const showAxisLabel =
-              !isDense || p.idx % 2 === 1 || p.idx === trends.length - 1 || isSelected;
+              !isDense ||
+              isSelected ||
+              ((p.idx % 2 === 1 || p.idx === trends.length - 1) && !isAdjacentToSelected);
+            const valueLabelY =
+              p.item.amount < 0
+                ? Math.min(svgHeight - 23, p.cy + 12)
+                : Math.max(11, p.cy - (isSelected ? 10 : 7));
 
             return (
               <g key={`point-${getItemKey(p.item, p.idx)}`}>
@@ -368,14 +417,14 @@ export function MonthlyTrendBar<T extends TrendItem = TrendItem>({
                 {showValueLabel && (
                   <text
                     x={p.cx}
-                    y={Math.max(12, p.cy - 6)}
+                    y={valueLabelY}
                     textAnchor="middle"
                     className={cn(
                       'font-mono text-[9px] tabular-nums transition-colors',
                       isSelected ? 'fill-(--ink-solid) font-bold' : 'fill-(--ink-tertiary) font-normal'
                     )}
                   >
-                    {formatAmountYuan(p.item.amount)}
+                    {formatCompactChartLabel(p.item.amount)}
                   </text>
                 )}
                 {showAxisLabel && (

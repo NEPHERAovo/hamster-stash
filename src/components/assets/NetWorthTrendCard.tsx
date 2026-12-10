@@ -95,6 +95,7 @@ export const NetWorthTrendCard: React.FC<NetWorthTrendCardProps> = ({
       onStepNext={() => setMonthOffset((prev) => Math.min(0, prev + 1))}
       onSwipePrev={() => setMonthOffset((prev) => prev - count)}
       onSwipeNext={() => setMonthOffset((prev) => Math.min(0, prev + count))}
+      onResetLatest={monthOffset < 0 ? () => setMonthOffset(0) : undefined}
       canStepNext={monthOffset < 0}
       stepUnitLabel="月"
       diffLabel="较上月"

@@ -173,7 +173,8 @@ describe('BalanceSummaryCard component', () => {
       />
     );
 
-    expect(screen.getByText(/月预算 ¥2000\.00 · 待入账 ¥120\.00/)).toBeInTheDocument();
+    expect(screen.getByText('月预算 ¥2000.00')).toBeInTheDocument();
+    expect(screen.getByText('含待入账 ¥120.00')).toBeInTheDocument();
     expect(screen.getByText('剩余 ¥880.00')).toBeInTheDocument();
   });
 });

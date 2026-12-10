@@ -7,6 +7,7 @@ import {
   computeAmortizedYearlyAmount,
   computePendingInstallments,
   projectTransactionsForMonth,
+  projectTransactionsForYear,
 } from '../../src/domain/finance/amortization';
 import { computeMonthSummary } from '../../src/domain/finance/balanceCalculator';
 
@@ -216,6 +217,35 @@ describe('Amortization Domain (分期支出平滑分摊算法)', () => {
     // 2027-11 (分期结束)
     const expiredTxs = projectTransactionsForMonth(allTxs, '2027-11');
     expect(expiredTxs.length).toBe(0);
+  });
+
+  it('projectTransactionsForYear: 跨年分期流水在次年年度视图中准确投射', () => {
+    const installTx: Transaction = {
+      id: 'tx_phone',
+      type: 'expense',
+      amount: 120000,
+      categoryId: 'cat_digital',
+      accountId: 'acc_credit',
+      date: '2026-11-15',
+      note: '购买手机',
+      ext: { amortize: { enabled: true, months: 12 } },
+      createdAt: '2026-11-15T10:00:00Z',
+      updatedAt: '2026-11-15T10:00:00Z',
+    };
+
+    const y2026 = projectTransactionsForYear([installTx], '2026');
+    expect(y2026.length).toBe(1);
+    expect(y2026[0].id).toBe('tx_phone');
+    expect(y2026[0].amount).toBe(20000);
+    expect(y2026[0].note).toBe('购买手机 (分期 1-2/12期)');
+
+    const y2027 = projectTransactionsForYear([installTx], '2027');
+    expect(y2027.length).toBe(1);
+    expect(y2027[0].id).toBe('tx_phone_amort_2027');
+    expect(y2027[0].amount).toBe(100000);
+    expect(y2027[0].date).toBe('2027-01-15');
+    expect(y2027[0].note).toBe('购买手机 (分期 3-12/12期)');
+    expect((y2027[0].ext?.amortize as Record<string, unknown>)?.originalTxId).toBe('tx_phone');
   });
 
   it('computeMonthSummary: 开启分期平滑时，账本顶部汇总准确计算分期月度额度', () => {

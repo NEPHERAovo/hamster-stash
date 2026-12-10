@@ -12,6 +12,7 @@ export interface SpendingRankListProps {
   onSelectCategory?: (categoryId: string) => void;
   className?: string;
   txType?: 'expense' | 'income';
+  diffLabel?: string;
 }
 
 function getDiffColor(txType: 'expense' | 'income', diff: number): string {
@@ -29,7 +30,7 @@ function getDiffColor(txType: 'expense' | 'income', diff: number): string {
 function formatDiffText(diff: number): string {
   if (diff > 0) return `+¥${centsToYuan(diff)}`;
   if (diff < 0) return `-¥${centsToYuan(Math.abs(diff))}`;
-  return '= ¥0.00';
+  return '持平';
 }
 
 export const SpendingRankList: React.FC<SpendingRankListProps> = ({
@@ -37,6 +38,7 @@ export const SpendingRankList: React.FC<SpendingRankListProps> = ({
   onSelectCategory,
   className,
   txType = 'expense',
+  diffLabel = '较上期',
 }) => {
   const [isExpanded, setIsExpanded] = useState(false);
 
@@ -49,12 +51,17 @@ export const SpendingRankList: React.FC<SpendingRankListProps> = ({
 
   return (
     <div className={cn('pt-0.5', className)}>
+      <div className="flex items-center justify-between px-1 pb-1 font-mono text-[10px] text-(--ink-faint)">
+        <span>分类 · 占比</span>
+        <span className="pr-5.5">本期 / {diffLabel}</span>
+      </div>
       <div className="divide-y divide-dashed divide-(--rule-hairline)/60">
         {displayedItems.map((item) => {
           const previousAmount = item.previousAmount ?? 0;
           const diff = item.amount - previousAmount;
           const diffText = formatDiffText(diff);
           const diffColor = getDiffColor(txType, diff);
+          const barWidth = Math.max(4, Math.min(100, item.percentage));
 
           return (
             <div key={item.categoryId}>
@@ -72,19 +79,21 @@ export const SpendingRankList: React.FC<SpendingRankListProps> = ({
                     type={txType}
                     size="md"
                   />
-                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <div className="flex items-center gap-1.5">
-                      <div
-                        className="size-2 shrink-0 rounded-(--badge-radius)"
-                        style={{ backgroundColor: item.color }}
-                      />
+                  <div className="flex min-w-0 flex-1 flex-col gap-1">
+                    <div className="flex items-baseline gap-1.5">
                       <span className="truncate text-[13px] font-medium text-(--ink-primary)">
                         {item.name}
                       </span>
+                      <span className="shrink-0 font-mono text-[11px] text-(--ink-tertiary) tabular-nums">
+                        {item.percentage}%
+                      </span>
                     </div>
-                    <span className="font-mono text-[11px] text-(--ink-tertiary) tabular-nums">
-                      {item.percentage}%
-                    </span>
+                    <div className="h-[3px] w-full max-w-30 overflow-hidden rounded-full bg-(--paper-sunken)">
+                      <div
+                        className="h-full rounded-full transition-all duration-300"
+                        style={{ width: `${barWidth}%`, backgroundColor: item.color }}
+                      />
+                    </div>
                   </div>
                 </div>
 
@@ -93,14 +102,20 @@ export const SpendingRankList: React.FC<SpendingRankListProps> = ({
                     <span className="text-[13px] font-semibold text-(--ink-primary) tabular-nums">
                       ¥{centsToYuan(item.amount)}
                     </span>
-                    <span
-                      className={cn(
-                        'text-[11px] font-medium tabular-nums',
-                        diffColor
-                      )}
-                    >
-                      {diffText}
-                    </span>
+                    {item.isNew ? (
+                      <span className="rounded-(--badge-radius) bg-(--paper-sunken) px-1.5 py-px text-[10px] font-medium text-(--ink-secondary)">
+                        新增
+                      </span>
+                    ) : (
+                      <span
+                        className={cn(
+                          'text-[11px] font-medium tabular-nums',
+                          diffColor
+                        )}
+                      >
+                        {diffText}
+                      </span>
+                    )}
                   </div>
                   <ChevronRight className="size-3.5 shrink-0 text-(--ink-faint) transition-colors group-hover:text-(--ink-secondary)" />
                 </div>

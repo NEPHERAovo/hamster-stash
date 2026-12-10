@@ -227,3 +227,87 @@ export function projectTransactionsForMonth(
   result.sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
   return result;
 }
+
+export function projectTransactionsForYear(
+  allTransactions: Transaction[],
+  targetYear: string,
+  offsetMap?: Map<string, number>
+): Transaction[] {
+  const result: Transaction[] = [];
+
+  for (const tx of allTransactions) {
+    if (tx.type !== 'expense') {
+      if (tx.date.startsWith(targetYear)) {
+        result.push(tx);
+      }
+      continue;
+    }
+
+    const config = getAmortizeConfig(tx);
+    if (!config) {
+      if (tx.date.startsWith(targetYear)) {
+        result.push(tx);
+      }
+      continue;
+    }
+
+    const yearlyAmount = computeAmortizedYearlyAmount(tx, targetYear, offsetMap);
+    if (yearlyAmount <= 0) continue;
+
+    const startMonth = config.startMonth || tx.date.slice(0, 7);
+    let firstPeriod = 0;
+    let lastPeriod = 0;
+    let firstMonth = 1;
+    for (let m = 1; m <= 12; m++) {
+      const ym = `${targetYear}-${String(m).padStart(2, '0')}`;
+      const delta = diffInMonths(startMonth, ym);
+      if (delta >= 0 && delta < config.months) {
+        const periodIdx = delta + 1;
+        if (firstPeriod === 0) {
+          firstPeriod = periodIdx;
+          firstMonth = m;
+        }
+        lastPeriod = periodIdx;
+      }
+    }
+
+    const targetMonthStr = `${targetYear}-${String(firstMonth).padStart(2, '0')}`;
+    const origDay = tx.date.slice(8, 10);
+    const daysInMonth = dayjs(`${targetMonthStr}-01`).daysInMonth();
+    const clampedDay = String(Math.min(parseInt(origDay, 10) || 1, daysInMonth)).padStart(2, '0');
+    const projectedDate = tx.date.startsWith(targetYear)
+      ? tx.date
+      : `${targetMonthStr}-${clampedDay}`;
+
+    const periodRange =
+      firstPeriod === lastPeriod
+        ? `${firstPeriod}/${config.months}期`
+        : `${firstPeriod}-${lastPeriod}/${config.months}期`;
+    const noteSuffix = `(分期 ${periodRange})`;
+    let projectedNote = `分期 ${periodRange}`;
+    if (tx.note) {
+      projectedNote = tx.note.includes('分期') ? tx.note : `${tx.note} ${noteSuffix}`;
+    }
+
+    result.push({
+      ...tx,
+      id: tx.date.startsWith(targetYear) ? tx.id : `${tx.id}_amort_${targetYear}`,
+      amount: yearlyAmount,
+      date: projectedDate,
+      note: projectedNote,
+      ext: {
+        ...tx.ext,
+        amortize: {
+          ...config,
+          currentPeriod: firstPeriod,
+          periodAmount: yearlyAmount,
+          originalTotalAmount: tx.amount,
+          originalTxId: tx.id,
+        },
+      },
+    });
+  }
+
+  result.sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
+  return result;
+}

@@ -52,8 +52,14 @@ import {
   filterTransactionsByIncludedAccounts,
   getIncludedNetWorthAccountIds,
 } from './domain/finance/balanceCalculator';
-import { projectTransactionsForMonth } from './domain/finance/amortization';
-import { computeFutureCashflowOverview } from './domain/finance/plannedTransaction';
+import {
+  projectTransactionsForMonth,
+  projectTransactionsForYear,
+} from './domain/finance/amortization';
+import {
+  computeFutureCashflowOverview,
+  isPlannedTransaction,
+} from './domain/finance/plannedTransaction';
 import {
   computeCategoryDonutStats,
   filterTransactionsByPeriod,
@@ -91,7 +97,11 @@ export function App() {
   const [editingTxId, setEditingTxId] = useState<string | null>(null);
   const [statsMode, setStatsMode] = useState<PeriodMode>('month');
   const [activeCategoryDrilldown, setActiveCategoryDrilldown] = useState<CategoryDrilldownData | null>(null);
-  const [isLedgerBudgetOpen, setIsLedgerBudgetOpen] = useState(false);
+  const [budgetModalTarget, setBudgetModalTarget] = useState<{
+    month: string;
+    expenseCents: number;
+    plannedExpenseCents: number;
+  } | null>(null);
   const [isLedgerMonthPickerOpen, setIsLedgerMonthPickerOpen] = useState(false);
   const [isLedgerSearching, setIsLedgerSearching] = useState(false);
   const [ledgerMonthDir, setLedgerMonthDir] = useState<'prev' | 'next' | null>(null);
@@ -365,7 +375,7 @@ export function App() {
       reconcileAccount,
       isTransferOpen,
       editingTransferTx,
-      isLedgerBudgetOpen,
+      budgetModalTarget,
       isLedgerMonthPickerOpen,
       hasPluginModal,
     ].some(Boolean);
@@ -434,15 +444,21 @@ export function App() {
     const drillMode = activeCategoryDrilldown.mode ?? statsMode;
     const drillPeriodKey = activeCategoryDrilldown.periodKey ?? activeCategoryDrilldown.periodStart.slice(0, 7);
     const scopedIncludedIds = accounts.length > 0 ? includedAccountIds : undefined;
-    const scopedAll = filterTransactionsByIncludedAccounts(displayTransactions, scopedIncludedIds);
-    const periodTxs =
-      drillMode === 'month' && isAmortizationEnabled
-        ? projectTransactionsForMonth(scopedAll, drillPeriodKey)
-        : filterTransactionsByPeriod(
-            scopedAll,
-            activeCategoryDrilldown.periodStart,
-            activeCategoryDrilldown.periodEnd
-          );
+    const scopedAll = filterTransactionsByIncludedAccounts(displayTransactions, scopedIncludedIds).filter(
+      (t) => !isPlannedTransaction(t)
+    );
+    let periodTxs: Transaction[];
+    if (drillMode === 'month' && isAmortizationEnabled) {
+      periodTxs = projectTransactionsForMonth(scopedAll, drillPeriodKey);
+    } else if (drillMode === 'year' && isAmortizationEnabled) {
+      periodTxs = projectTransactionsForYear(scopedAll, drillPeriodKey);
+    } else {
+      periodTxs = filterTransactionsByPeriod(
+        scopedAll,
+        activeCategoryDrilldown.periodStart,
+        activeCategoryDrilldown.periodEnd
+      );
+    }
 
     const categoryId = activeCategoryDrilldown.category.id;
     const latestCat = categories.find((c) => c.id === categoryId) ?? activeCategoryDrilldown.category;
@@ -626,7 +642,13 @@ export function App() {
                     cashflowOverview={cashflowOverview}
                     isCurrentOrFutureMonth={currentMonth >= todayMonth}
                     onJumpToMonth={navigateToMonth}
-                    onEditBudget={() => setIsLedgerBudgetOpen(true)}
+                    onEditBudget={() =>
+                      setBudgetModalTarget({
+                        month: currentMonth,
+                        expenseCents: displayMonthSummary.totalExpense,
+                        plannedExpenseCents: displayMonthSummary.plannedExpense ?? 0,
+                      })
+                    }
                   />
                 </div>
               )}
@@ -667,6 +689,9 @@ export function App() {
               onModeChange={setStatsMode}
               onOpenCategoryDrilldown={setActiveCategoryDrilldown}
               onSelectTransaction={handleSelectTransaction}
+              onEditBudget={(month, expenseCents, plannedExpenseCents) =>
+                setBudgetModalTarget({ month, expenseCents, plannedExpenseCents })
+              }
             />
           </div>
         )}
@@ -941,12 +966,15 @@ export function App() {
       />
 
       <BudgetConfigModal
-        isOpen={isLedgerBudgetOpen}
-        onClose={() => setIsLedgerBudgetOpen(false)}
-        targetMonth={currentMonth}
+        isOpen={Boolean(budgetModalTarget)}
+        onClose={() => setBudgetModalTarget(null)}
+        targetMonth={budgetModalTarget?.month ?? currentMonth}
         monthlyBudgetCents={monthlyBudgetCents}
         monthlyBudgetOverrides={monthlyBudgetOverrides}
-        currentExpenseCents={displayMonthSummary.totalExpense + (displayMonthSummary.plannedExpense ?? 0)}
+        currentExpenseCents={budgetModalTarget?.expenseCents ?? displayMonthSummary.totalExpense}
+        plannedExpenseCents={
+          budgetModalTarget?.plannedExpenseCents ?? (displayMonthSummary.plannedExpense ?? 0)
+        }
         onSave={saveBudgetConfig}
       />
 

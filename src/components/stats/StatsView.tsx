@@ -25,7 +25,12 @@ import {
   filterTransactionsByIncludedAccounts,
   getIncludedNetWorthAccountIds,
 } from '../../domain/finance/balanceCalculator';
-import { computeAmortizedMonthlyAmount, getAmortizeConfig, projectTransactionsForMonth } from '../../domain/finance/amortization';
+import {
+  computeAmortizedMonthlyAmount,
+  getAmortizeConfig,
+  projectTransactionsForMonth,
+  projectTransactionsForYear,
+} from '../../domain/finance/amortization';
 import { isPlannedTransaction } from '../../domain/finance/plannedTransaction';
 import { cn } from '../../utils/cn';
 import { TransactionGroup } from '../ledger/TransactionGroup';
@@ -86,6 +91,7 @@ export interface StatsViewProps {
   trendDimension?: StatsDimension;
   onTrendDimensionChange?: (dimension: StatsDimension) => void;
   onOpenCategoryDrilldown?: (data: CategoryDrilldownData) => void;
+  onEditBudget?: (targetMonth: string, expenseCents: number, plannedExpenseCents: number) => void;
 }
 
 const MONTH_NAMES = [
@@ -109,6 +115,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
   trendDimension: controlledTrendDim,
   onTrendDimensionChange,
   onOpenCategoryDrilldown,
+  onEditBudget,
 }) => {
   const [internalMode, setInternalMode] = useState<PeriodMode>('month');
   const [internalCompDimension, setInternalCompDimension] = useState<StatsDimension>(
@@ -125,6 +132,11 @@ export const StatsView: React.FC<StatsViewProps> = ({
   const setCompositionDimension = onCompositionDimensionChange || setInternalCompDimension;
   const trendDimension = controlledTrendDim || internalTrendDimension;
   const setTrendDimension = onTrendDimensionChange || setInternalTrendDimension;
+  const handleCompositionDimensionChange = (dim: StatsDimension) => {
+    setCompositionDimension(dim);
+    setTrendDimension(dim);
+  };
+  const [filteredTxCount, setFilteredTxCount] = useState<number | null>(null);
 
   const [currentDate, setCurrentDate] = useState<Dayjs>(() => dayjs());
   const [customRange, setCustomRange] = useState<DateRangeValue>(() => ({
@@ -207,11 +219,32 @@ export const StatsView: React.FC<StatsViewProps> = ({
   );
 
   const periodTransactions = useMemo(() => {
+    const postedScoped = scopedAllTransactions.filter((t) => !isPlannedTransaction(t));
     if (mode === 'month' && isAmortizationEnabled) {
-      return projectTransactionsForMonth(scopedAllTransactions, periodInfo.key);
+      return projectTransactionsForMonth(postedScoped, periodInfo.key);
     }
-    return filterTransactionsByPeriod(scopedAllTransactions, periodInfo.start, periodInfo.end);
+    if (mode === 'year' && isAmortizationEnabled) {
+      return projectTransactionsForYear(postedScoped, periodInfo.key);
+    }
+    return filterTransactionsByPeriod(postedScoped, periodInfo.start, periodInfo.end);
   }, [scopedAllTransactions, periodInfo, mode, isAmortizationEnabled]);
+
+  const excludedAccountCount = useMemo(
+    () => accounts.filter((a) => !a.isArchived && a.includeInNetWorth === false).length,
+    [accounts]
+  );
+
+  const hasActiveAmortizationInPeriod = useMemo(
+    () =>
+      isAmortizationEnabled &&
+      (mode === 'month' || mode === 'year') &&
+      periodTransactions.some((t) => Boolean(getAmortizeConfig(t))),
+    [isAmortizationEnabled, mode, periodTransactions]
+  );
+
+  useEffect(() => {
+    setFilteredTxCount(null);
+  }, [periodInfo.key, mode]);
 
   const monthPlannedExpenseCents = useMemo(() => {
     if (mode !== 'month') return 0;
@@ -324,16 +357,27 @@ export const StatsView: React.FC<StatsViewProps> = ({
 
   const canStepTrendNext = mode !== 'custom' && trendOffset < 0;
 
+  const customSpanDays = useMemo(() => {
+    if (mode !== 'custom') return 0;
+    const s = parseLocalDate(periodInfo.start);
+    const e = parseLocalDate(periodInfo.end);
+    return Math.max(1, e.diff(s, 'day') + 1);
+  }, [mode, periodInfo.start, periodInfo.end]);
+
   let trendStepUnit = '月';
   let trendDiffLabel = '较上月';
+  let periodDiffColumnLabel = '较上月';
   if (mode === 'week') {
     trendStepUnit = '周';
     trendDiffLabel = '较上周';
+    periodDiffColumnLabel = '较上周';
   } else if (mode === 'year') {
     trendStepUnit = '年';
     trendDiffLabel = '较上年';
+    periodDiffColumnLabel = '较上年';
   } else if (mode === 'custom') {
-    trendDiffLabel = '较上段';
+    trendDiffLabel = customSpanDays <= 14 ? '较前日' : '较上段';
+    periodDiffColumnLabel = '较上期';
   }
 
   const trendTitle = useMemo(() => {
@@ -361,7 +405,8 @@ export const StatsView: React.FC<StatsViewProps> = ({
     return '总支出';
   }, [compositionDimension]);
 
-  const trendBarColor = trendDimension === 'income' ? 'var(--color-income)' : 'var(--color-expense)';
+  const trendBarColor =
+    trendDimension === 'expense' ? 'var(--color-expense)' : 'var(--color-income)';
 
   const emptyTitle = useMemo(() => {
     if (compositionDimension === 'income') return '本周期暂无收入记录';
@@ -378,6 +423,30 @@ export const StatsView: React.FC<StatsViewProps> = ({
     if (periodInfo.start === lastWeek.start) return '上周';
     return null;
   }, [mode, periodInfo.start]);
+
+  const isCurrentPeriod = useMemo(() => {
+    const today = dayjs();
+    if (mode === 'week') {
+      return periodInfo.start === getWeekPeriod(today).start;
+    }
+    if (mode === 'month') {
+      return periodInfo.key === today.format('YYYY-MM');
+    }
+    if (mode === 'year') {
+      return periodInfo.key === today.format('YYYY');
+    }
+    return true;
+  }, [mode, periodInfo.key, periodInfo.start]);
+
+  const handleJumpCurrentPeriod = () => {
+    const today = dayjs();
+    const todayStart = today.format('YYYY-MM-DD');
+    setPeriodTransition({
+      mode,
+      dir: todayStart >= periodInfo.start ? 'next' : 'prev',
+    });
+    setCurrentDate(today);
+  };
 
   const { paperPeriodTitle, modernPeriodTitle } = useMemo(() => {
     if (mode === 'month') {
@@ -405,12 +474,13 @@ export const StatsView: React.FC<StatsViewProps> = ({
     if (mode === 'custom') {
       const [sy, sm, sd] = periodInfo.start.split('-');
       const [ey, em, ed] = periodInfo.end.split('-');
-      const title =
-        sy !== ey ? `${sy}.${sm}.${sd} – ${ey}.${em}.${ed}` : `${sm}.${sd} – ${em}.${ed}`;
+      const baseTitle =
+        sy !== ey ? `${sy}.${sm}.${sd} – ${ey}.${em}.${ed}` : `${sy} · ${sm}.${sd} – ${em}.${ed}`;
+      const title = `${baseTitle} · ${customSpanDays}天`;
       return { paperPeriodTitle: title, modernPeriodTitle: title };
     }
     return { paperPeriodTitle: periodInfo.label, modernPeriodTitle: periodInfo.label };
-  }, [mode, periodInfo]);
+  }, [mode, periodInfo, customSpanDays]);
 
   const datePickerMode: DatePickerMode = useMemo(() => {
     if (mode === 'custom') return 'range';
@@ -563,16 +633,43 @@ export const StatsView: React.FC<StatsViewProps> = ({
           <CaretDownIcon className="size-3.5 shrink-0 text-(--ink-tertiary) transition-transform group-hover:text-(--ink-primary)" />
         </PaperButton>
 
-        <PaperIconButton
-          icon={ChevronRight}
-          onClick={handleNextPeriod}
-          title="下一期"
-          aria-label="下一期"
-        />
+        <div className="flex shrink-0 items-center gap-1">
+          {!isCurrentPeriod && (
+            <PaperButton
+              type="button"
+              variant="ghost"
+              size="xs"
+              onClick={handleJumpCurrentPeriod}
+              className="px-1.5 text-[11px] text-(--color-accent)"
+            >
+              回本期
+            </PaperButton>
+          )}
+          <PaperIconButton
+            icon={ChevronRight}
+            onClick={handleNextPeriod}
+            title="下一期"
+            aria-label="下一期"
+          />
+        </div>
       </div>
 
       <div className="main-scroll-content flex min-h-0 flex-1 flex-col gap-3.5 overflow-x-hidden overflow-y-auto overscroll-contain px-4 pt-3.5">
         <div className="tab-page-enter flex flex-col gap-3.5">
+        {(excludedAccountCount > 0 || hasActiveAmortizationInPeriod) && (
+          <div className="flex flex-wrap items-center gap-1.5 px-0.5 font-mono text-[10px] text-(--ink-tertiary) select-none">
+            {excludedAccountCount > 0 && (
+              <span className="rounded-(--badge-radius) bg-(--paper-sunken) px-2 py-0.5">
+                已排除 {excludedAccountCount} 账户
+              </span>
+            )}
+            {hasActiveAmortizationInPeriod && (
+              <span className="rounded-(--badge-radius) bg-(--paper-sunken) px-2 py-0.5">
+                分期分摊口径
+              </span>
+            )}
+          </div>
+        )}
         <div className="tab-stagger-1 flex flex-col gap-2">
         <PaperCard
           rounded="md"
@@ -591,7 +688,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
                   { value: 'balance', label: '结余' },
                 ]}
                 value={compositionDimension}
-                onChange={(dim) => setCompositionDimension(dim as StatsDimension)}
+                onChange={(dim) => handleCompositionDimensionChange(dim as StatsDimension)}
                 size="sm"
                 fullWidth={false}
               />
@@ -610,6 +707,11 @@ export const StatsView: React.FC<StatsViewProps> = ({
                 expenseCents={balanceSummary.expense}
                 plannedExpenseCents={monthPlannedExpenseCents}
                 showUsedPercent
+                onEdit={
+                  onEditBudget
+                    ? () => onEditBudget(periodInfo.key, balanceSummary.expense, monthPlannedExpenseCents)
+                    : undefined
+                }
                 className="border-y border-dashed border-(--rule-hairline)/70 py-2"
               />
             )}
@@ -630,6 +732,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
                   circumference={circumference}
                   periodKey={`${periodInfo.key}-${compositionDimension}`}
                   centerLabel={donutCenterLabel}
+                  onSelectCategory={compositionDimension === 'balance' ? undefined : handleSelectCategory}
                 />
               </div>
 
@@ -644,7 +747,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
                       const formatDiff = (diff: number) => {
                         if (diff > 0) return `+¥${centsToYuan(diff)}`;
                         if (diff < 0) return `-¥${centsToYuan(Math.abs(diff))}`;
-                        return '= ¥0.00';
+                        return '持平';
                       };
 
                       const getDiffColor = (type: 'income' | 'expense' | 'balance', diff: number) => {
@@ -659,6 +762,13 @@ export const StatsView: React.FC<StatsViewProps> = ({
 
                       return (
                         <>
+                          <div className="flex items-center justify-between px-1 pb-1 font-mono text-[10px] text-(--ink-faint)">
+                            <span>项目</span>
+                            <div className="flex items-center gap-2">
+                              <span className="min-w-18 text-right">{periodDiffColumnLabel}</span>
+                              <span className="min-w-20 text-right">本期</span>
+                            </div>
+                          </div>
                           <div className="flex items-center justify-between px-1 py-2">
                             <div className="flex items-center gap-2">
                               <span className="size-2.5 rounded-(--badge-radius) bg-(--color-income)" />
@@ -732,6 +842,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
                     totalExpense={totalAmount}
                     onSelectCategory={handleSelectCategory}
                     txType={compositionDimension}
+                    diffLabel={periodDiffColumnLabel}
                   />
                 )}
               </div>
@@ -752,6 +863,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
           onStepNext={mode !== 'custom' ? handleStepTrendNext : undefined}
           onSwipePrev={mode !== 'custom' ? handleSwipeTrendPrev : undefined}
           onSwipeNext={mode !== 'custom' ? handleSwipeTrendNext : undefined}
+          onResetLatest={canStepTrendNext ? () => setTrendOffset(0) : undefined}
           canStepNext={canStepTrendNext}
           stepUnitLabel={trendStepUnit}
           diffLabel={trendDiffLabel}
@@ -765,7 +877,9 @@ export const StatsView: React.FC<StatsViewProps> = ({
             周期账单
           </span>
           <span className="font-mono text-[11px] text-(--ink-tertiary)">
-            共 {periodTransactions.length} 笔
+            {filteredTxCount !== null && filteredTxCount !== periodTransactions.length
+              ? `筛选 ${filteredTxCount} / ${periodTransactions.length} 笔`
+              : `共 ${periodTransactions.length} 笔`}
           </span>
         </div>
 
@@ -774,6 +888,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
           categories={categories}
           accounts={accounts}
           onSelectTransaction={onSelectTransaction}
+          onFilteredCountChange={setFilteredTxCount}
           pageSize={12}
           contained
           showFullDate={mode !== 'month'}

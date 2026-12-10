@@ -280,7 +280,7 @@ describe('Optional monthly budget feature', () => {
     );
 
     fireEvent.click(screen.getByTitle('清空重置'));
-    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+    fireEvent.click(screen.getByRole('button', { name: '清除预算' }));
     expect(usePreferenceStore.getState().monthlyBudgetCents).toBeNull();
   });
 });

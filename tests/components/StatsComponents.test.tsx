@@ -320,10 +320,10 @@ describe('Modular Stats & UI Components', () => {
     expect(screen.getByText('交通')).toBeInTheDocument();
     expect(screen.getByText('¥150.00')).toBeInTheDocument();
     expect(screen.getByText('30%')).toBeInTheDocument();
-    expect(screen.getByText('+¥150.00')).toBeInTheDocument();
+    expect(screen.getByText('新增')).toBeInTheDocument();
 
     expect(screen.getByText('居家')).toBeInTheDocument();
-    expect(screen.getByText('= ¥0.00')).toBeInTheDocument();
+    expect(screen.getByText('持平')).toBeInTheDocument();
   });
 
   it('SpendingRankList truncates to Top 5 items and supports expand/collapse', () => {
@@ -405,7 +405,7 @@ describe('Modular Stats & UI Components', () => {
     fireEvent.click(incomeButtons[0]);
     expect(screen.getByText('收入构成')).toBeInTheDocument();
     expect(screen.getByText('总收入')).toBeInTheDocument();
-    expect(screen.getByText('月度支出趋势')).toBeInTheDocument();
+    expect(screen.getByText('月度收入趋势')).toBeInTheDocument();
 
     const balanceButtons = screen.getAllByRole('button', { name: '结余' });
     expect(balanceButtons.length).toBe(2);
@@ -588,5 +588,33 @@ describe('Modular Stats & UI Components', () => {
 
     expect(screen.getByText('分类明细')).toBeInTheDocument();
     expect(screen.getAllByText('可移动消费').length).toBe(1);
+  });
+
+  it('supports DonutChart slice click and filters out zero-amount segments', () => {
+    const onSelect = vi.fn();
+    const { container } = render(
+      <DonutChart
+        items={[
+          ...mockItems,
+          {
+            categoryId: 'cat_zero',
+            name: '零元',
+            color: 'var(--cat-other)',
+            amount: 0,
+            percentage: 0,
+            dashLength: 0,
+            dashOffset: 326,
+          },
+        ]}
+        totalExpense={70000}
+        circumference={326.7}
+        periodKey="2026-11"
+        onSelectCategory={onSelect}
+      />
+    );
+    const circles = container.querySelectorAll('circle');
+    expect(circles.length).toBe(2);
+    fireEvent.click(circles[0]);
+    expect(onSelect).toHaveBeenCalledWith('cat_food');
   });
 });
