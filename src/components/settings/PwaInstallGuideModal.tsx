@@ -31,11 +31,11 @@ export const PwaInstallGuideModal: React.FC<PwaInstallGuideModalProps> = ({
   isOpen,
   onClose,
 }) => {
-  const { isInstalled, installPrompt, promptInstall } = usePwaStore();
-  const [selectedFamily, setSelectedFamily] = useState<BrowserFamily>(() => {
-    const detected = detectBrowserFamily();
-    return detected === 'other' ? 'chrome' : detected;
-  });
+  const { installPrompt, promptInstall } = usePwaStore();
+  const [detectedFamily] = useState<BrowserFamily>(() => detectBrowserFamily());
+  const [selectedFamily, setSelectedFamily] = useState<BrowserFamily>(() =>
+    detectedFamily === 'other' ? 'chrome' : detectedFamily
+  );
   const [isPrompting, setIsPrompting] = useState(false);
 
   const handleDirectInstall = async () => {
@@ -116,7 +116,7 @@ export const PwaInstallGuideModal: React.FC<PwaInstallGuideModalProps> = ({
           {
             number: '03',
             title: '确认并完成添加',
-            description: '在右上角点击「添加」，即可在 iOS 桌面上生成无浏览器地址栏的独立手帐应用。',
+            description: '在右上角点击「添加」，即可在桌面上生成无地址栏的独立应用。',
             icon: Check,
           },
         ];
@@ -148,23 +148,6 @@ export const PwaInstallGuideModal: React.FC<PwaInstallGuideModalProps> = ({
   const steps = renderSteps();
 
   const renderBanner = () => {
-    if (isInstalled) {
-      return (
-        <div className="flex items-center gap-3 rounded-(--radius-md) border border-(--color-income)/20 bg-(--color-income-bg) p-3">
-          <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-(--color-income) text-white">
-            <Check className="size-4 stroke-2" />
-          </div>
-          <div className="min-w-0">
-            <div className="text-xs font-semibold text-(--ink-primary)">
-              当前已在桌面独立应用模式中
-            </div>
-            <div className="text-[11px] text-(--ink-secondary)">
-              享受全屏沉浸记账体验，无浏览器地址栏干扰
-            </div>
-          </div>
-        </div>
-      );
-    }
     if (installPrompt) {
       return (
         <div className="flex items-center justify-between gap-3 rounded-(--radius-md) border border-(--rule-hairline) bg-(--paper-sunken) p-3">
@@ -174,10 +157,7 @@ export const PwaInstallGuideModal: React.FC<PwaInstallGuideModalProps> = ({
             </div>
             <div className="min-w-0">
               <div className="text-xs font-semibold text-(--ink-primary)">
-                检测到当前浏览器支持一键安装
-              </div>
-              <div className="truncate text-[11px] text-(--ink-secondary)">
-                点击按钮即可直接唤起系统安装弹窗
+                当前浏览器支持一键安装
               </div>
             </div>
           </div>
@@ -199,25 +179,29 @@ export const PwaInstallGuideModal: React.FC<PwaInstallGuideModalProps> = ({
     <PaperModal
       isOpen={isOpen}
       onClose={onClose}
-      title="添加到手机桌面"
+      title="添加到桌面"
     >
       <div className="space-y-4 p-4 pt-3 pb-4.5 select-none">
         {renderBanner()}
 
         <div>
           <div className="mb-1.5 px-0.5 text-[11px] font-medium text-(--ink-tertiary)">
-            选择您的手机浏览器类型
+            浏览器类型
           </div>
           <div className="grid grid-cols-2 gap-1.5 rounded-(--radius-md) bg-(--paper-sunken) p-1 sm:grid-cols-4">
             {BROWSER_OPTIONS.map((item) => {
               const isActive = selectedFamily === item.key;
+              const isDetected = detectedFamily === item.key;
               return (
                 <PaperChip
                   key={item.key}
                   selected={isActive}
                   onClick={() => setSelectedFamily(item.key)}
                 >
-                  {item.label}
+                  <span>{item.label}</span>
+                  {isDetected && (
+                    <span className="ml-1 font-mono text-[9px] opacity-75">当前</span>
+                  )}
                 </PaperChip>
               );
             })}
@@ -262,7 +246,7 @@ export const PwaInstallGuideModal: React.FC<PwaInstallGuideModalProps> = ({
         <div className="flex items-start gap-1.5 border-t border-dashed border-(--rule-hairline) px-1 pt-2 text-[11px] leading-relaxed text-(--ink-tertiary)">
           <Info className="stroke-1.75 mt-0.5 size-3.5 shrink-0 text-(--ink-tertiary)" />
           <span>
-            安装后支持完全离线使用与秒级启动；数据保存在本机，卸载应用或清理浏览器数据将清空账本，请注意定期备份。
+            数据保存在本机，卸载应用或清理浏览器数据将清空账本，请注意定期备份。
           </span>
         </div>
       </div>

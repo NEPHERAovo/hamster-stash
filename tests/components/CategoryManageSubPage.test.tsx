@@ -231,7 +231,7 @@ describe('CategoryManageSubPage', () => {
     });
   });
 
-  it('renders 64 category icon choices in an 8x8 grid when adding a category', async () => {
+  it('opens searchable PaperIconPickerModal from compact icon preview when adding a category', async () => {
     render(<CategoryManageSubPage />);
 
     const addFab = screen.getByTitle('新增分类');
@@ -241,8 +241,9 @@ describe('CategoryManageSubPage', () => {
       expect(screen.getByText('分类名称')).toBeInTheDocument();
     });
 
-    const iconGrid = screen.getByText('选择图标').closest('div')?.querySelector('.grid-cols-8');
-    expect(iconGrid).not.toBeNull();
-    expect(iconGrid?.children.length).toBe(64);
+    const iconTrigger = screen.getByRole('button', { name: /选择图标/ });
+    fireEvent.click(iconTrigger);
+
+    expect(await screen.findByPlaceholderText(/搜索图标/)).toBeInTheDocument();
   });
 });

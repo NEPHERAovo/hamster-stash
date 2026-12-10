@@ -55,8 +55,7 @@ export const ClearAllDataModal: React.FC<ClearAllDataModalProps> = ({
     <PaperModal
       isOpen={isOpen}
       onClose={handleClose}
-      title={step === 1 ? '清空所有数据（第 1/2 步）' : '最终确认清空（第 2/2 步）'}
-      subtitle="危险操作 · 不可撤销"
+      title={step === 1 ? '清空所有数据' : '确认清空所有数据'}
     >
       <div className="space-y-4 p-4 select-none">
         {step === 1 ? (
@@ -64,9 +63,9 @@ export const ClearAllDataModal: React.FC<ClearAllDataModalProps> = ({
             <div className="flex items-start gap-2.5 rounded-(--radius-sm) border border-(--color-expense)/30 bg-(--color-expense-bg) p-3">
               <AlertTriangle className="mt-0.5 size-4 shrink-0 stroke-2 text-(--color-expense)" />
               <div className="space-y-1 text-xs leading-relaxed text-(--color-expense)">
-                <p className="font-semibold">此操作将永久删除当前设备上的全部本地数据：</p>
+                <p className="font-semibold">此操作将永久删除当前设备的全部本地数据：</p>
                 <p>
-                  包含 {transactionCount} 笔流水、{accountCount} 个资金账户、自定义分类及全部插件物品记录，并重置为初始空账本。
+                  包含 {transactionCount} 笔流水、{accountCount} 个账户、自定义分类、插件记录及本地同步配置与偏好；不影响已上传的云端备份。
                 </p>
               </div>
             </div>
@@ -80,7 +79,7 @@ export const ClearAllDataModal: React.FC<ClearAllDataModalProps> = ({
                 onRequestBackup();
               }}
             >
-              先导出一次全量备份 →
+              前往数据与备份 →
             </PaperButton>
 
             <div className="flex items-center gap-2 pt-1">

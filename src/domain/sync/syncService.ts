@@ -166,6 +166,14 @@ export class SyncService {
     remoteEncryptionMeta?: SyncEncryptionMeta;
   } | null = null;
   private autoSyncReviewSuppressedForSession = false;
+  private pendingReviewListeners = new Set<() => void>();
+
+  private setPendingReviewPlan(next: typeof this.pendingReviewPlan): void {
+    this.pendingReviewPlan = next;
+    for (const listener of this.pendingReviewListeners) {
+      listener();
+    }
+  }
 
   private runWithSyncLock<T>(fn: () => Promise<T>): Promise<T> {
     const next = this.syncLockQueue.then(fn, fn);
@@ -208,8 +216,21 @@ export class SyncService {
     return { plan, config, syncAttachments };
   }
 
+  getPendingReviewCount(): number {
+    if (!this.pendingReviewPlan) return 0;
+    const { plan } = this.pendingReviewPlan;
+    return plan.conflictItems.length + plan.incomingItems.length;
+  }
+
+  subscribePendingReview(listener: () => void): () => void {
+    this.pendingReviewListeners.add(listener);
+    return () => {
+      this.pendingReviewListeners.delete(listener);
+    };
+  }
+
   clearPendingReview(): void {
-    this.pendingReviewPlan = null;
+    this.setPendingReviewPlan(null);
   }
 
   async getWebDavConfig(): Promise<{
@@ -492,7 +513,7 @@ export class SyncService {
       await this.dataLifecycleService.applySyncChanges(normalizedSnapshot, {
         preserveSettingKeys: LOCAL_ONLY_SETTING_KEYS,
       });
-      this.pendingReviewPlan = null;
+      this.setPendingReviewPlan(null);
       this.deps.onDataImported?.();
 
       return {
@@ -680,7 +701,7 @@ export class SyncService {
         ? { uploadedDecryptHtml: nextUploadedDecryptHtml }
         : {}),
     });
-    this.pendingReviewPlan = null;
+    this.setPendingReviewPlan(null);
     this.autoSyncReviewSuppressedForSession = false;
     return uploadedCount;
   }
@@ -892,7 +913,7 @@ export class SyncService {
       }
 
       const totalNeedConfirm = plan.incomingItems.length + plan.conflictItems.length;
-      this.pendingReviewPlan = {
+      this.setPendingReviewPlan({
         plan,
         config,
         syncAttachments: shouldBackupAttachments,
@@ -902,7 +923,7 @@ export class SyncService {
         encryptionEnabled,
         encryptionPassphrase,
         remoteEncryptionMeta: parsedManifest.encryption,
-      };
+      });
 
       return {
         status: 'needs_review',
@@ -976,7 +997,7 @@ export class SyncService {
         sanitizeSyncPayload(currentRawLocal)
       ).hashes;
       if (!areValuesCanonicallyEqual(currentLocalHashes, expectedLocalHashes)) {
-        this.pendingReviewPlan = null;
+        this.setPendingReviewPlan(null);
         throw new Error('本地数据在审核期间已变更，请重新同步确认');
       }
     }

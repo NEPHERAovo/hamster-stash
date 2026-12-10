@@ -129,13 +129,13 @@ describe('WebDavSyncSection', () => {
     render(<WebDavSyncSection />);
 
     await screen.findByRole('switch', { name: '端到端加密' });
-    expect(screen.queryByRole('switch', { name: 'Passkey 密码保护' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('switch', { name: '查看密码需系统验证' })).not.toBeInTheDocument();
   });
 
   it('registers passkey when manually toggling the passkey switch on and reveals reset button', async () => {
     render(<WebDavSyncSection />);
 
-    const passkeySwitch = await screen.findByRole('switch', { name: 'Passkey 密码保护' });
+    const passkeySwitch = await screen.findByRole('switch', { name: '查看密码需系统验证' });
     expect(passkeySwitch).toHaveAttribute('aria-checked', 'false');
     expect(screen.queryByRole('button', { name: '重置' })).not.toBeInTheDocument();
 

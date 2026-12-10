@@ -8,7 +8,6 @@ export interface PaperModalProps {
   isOpen: boolean;
   onClose: () => void;
   title?: string;
-  subtitle?: string;
   headerExtra?: React.ReactNode;
   showHandle?: boolean;
   children: React.ReactNode;
@@ -19,7 +18,6 @@ export const PaperModal: React.FC<PaperModalProps> = ({
   isOpen,
   onClose,
   title,
-  subtitle,
   headerExtra,
   showHandle = true,
   children,
@@ -69,18 +67,13 @@ export const PaperModal: React.FC<PaperModalProps> = ({
           </div>
         )}
 
-        {(title || subtitle || headerExtra) && (
-          <div className="flex shrink-0 items-start justify-between border-b border-(--rule-hairline)/60 px-4 pt-3.5 pb-2.5">
+        {(title || headerExtra) && (
+          <div className="flex shrink-0 items-center justify-between border-b border-(--rule-hairline)/60 px-4 pt-3.5 pb-2.5">
             <div>
               {title && (
                 <h3 id={titleId} className="text-base font-semibold text-(--ink-primary)">
                   {title}
                 </h3>
-              )}
-              {subtitle && (
-                <p className="mt-0.5 font-mono text-xs text-(--ink-tertiary)">
-                  {subtitle}
-                </p>
               )}
             </div>
 

@@ -1,90 +1,29 @@
 import React, { useMemo, useState, useRef, useCallback, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { PlusIcon as Plus, TrashIcon as Trash2, DotsSixVerticalIcon as GripVertical } from '@phosphor-icons/react';
+import {
+  PlusIcon as Plus,
+  TrashIcon as Trash2,
+  DotsSixVerticalIcon as GripVertical,
+  CaretRightIcon as ChevronRight,
+} from '@phosphor-icons/react';
 import { useCategoryStore } from '../../stores/useCategoryStore';
+import { useLedgerStore } from '../../stores/useLedgerStore';
 import type { Category } from '../../types/category';
-import { getCategoryIcon } from '../../utils/categoryIcons';
+import { getIconLabel } from '../../utils/categoryIcons';
 import { IconBadge } from '../ui/IconBadge';
 import { SegToggle } from '../ui/SegToggle';
 import { PaperModal } from '../ui/PaperModal';
+import { PaperIconPickerModal } from '../ui/PaperIconPickerModal';
 import { toast } from '../../stores/useToastStore';
 import { confirmAction } from '../../stores/useConfirmStore';
 import { SwipeableRow } from '../ui/SwipeableRow';
 import { PaperSwitch } from '../ui/PaperSwitch';
 import { PaperButton } from '../ui/PaperButton';
 import { PaperInput } from '../ui/PaperInput';
-import { PaperIconButton } from '../ui/PaperIconButton';
 import { FloatingActionButton } from '../ui/FloatingActionButton';
 import { PaperCard } from '../ui/PaperCard';
 import { cn } from '../../utils/cn';
 import { triggerHaptic } from '../../utils/haptics';
-
-const CATEGORY_ICON_CHOICES = [
-  'utensils',
-  'bowl-food',
-  'coffee',
-  'wine',
-  'orange-slice',
-  'basket',
-  'shopping-cart',
-  'bag',
-  'train-front',
-  'bus',
-  'taxi',
-  'car',
-  'fuel',
-  'bike',
-  'airplane',
-  'map-pin',
-  'shirt',
-  'magic-wand',
-  'spray-bottle',
-  'house',
-  'bed',
-  'armchair',
-  'wrench',
-  'lightning',
-  'water',
-  'tv',
-  'clapperboard',
-  'music',
-  'gamepad-2',
-  'camera',
-  'headphones',
-  'laptop',
-  'smartphone',
-  'cloud',
-  'watch',
-  'sport',
-  'ticket',
-  'book-open',
-  'graduation-cap',
-  'paperclip',
-  'briefcase',
-  'heart-pulse',
-  'hand-heart',
-  'firstaid',
-  'shield-check',
-  'baby',
-  'pet',
-  'gift',
-  'users',
-  'wallet',
-  'coins',
-  'banknote',
-  'credit-card',
-  'landmark',
-  'receipt',
-  'calendar-clock',
-  'percent',
-  'trending-up',
-  'trophy',
-  'scales',
-  'package',
-  'subscription',
-  'plus-circle',
-  'squares-four',
-];
 
 interface SwipeableCategoryRowProps {
   cat: Category;
@@ -126,74 +65,77 @@ const SwipeableCategoryRow: React.FC<SwipeableCategoryRowProps> = ({
   const isEnabled = !cat.isArchived;
 
   return (
-    <SwipeableRow
-      data-category-row="true"
-      data-category-id={cat.id}
-      containerClassName={cn(
-        'bg-(--paper-sheet) select-none',
-        isDragging && 'border-2 border-dashed border-(--rule-strong) bg-(--paper-sunken) opacity-25',
-        !isEnabled && 'bg-(--paper-sunken)/30 opacity-60'
-      )}
-      className="flex cursor-pointer items-center justify-between bg-(--paper-sheet) px-3.5 py-2.5 hover:bg-(--paper-hover) active:bg-(--paper-sunken)"
-      action={{
-        label: '删除',
-        title: '删除',
-        icon: <Trash2 className="size-4 stroke-2" />,
-        onClick: () => onDelete(cat),
-      }}
-      onClick={() => onSelect(cat)}
+    <div
+      onDragOver={showDragHandle ? onDragOverHtml5 : undefined}
+      onDragEnter={showDragHandle ? () => onDragEnterHtml5?.(index) : undefined}
+      onDrop={showDragHandle ? onDropHtml5 : undefined}
     >
-      <div
-        className="mr-2 flex min-w-0 flex-1 touch-manipulation items-center gap-2.5"
-        onTouchStart={onTouchRowStart ? (e) => onTouchRowStart(e, index) : undefined}
-        onTouchMove={onTouchRowMove}
-        onTouchEnd={onTouchRowEnd}
-        onTouchCancel={onTouchRowEnd}
-      >
-        <IconBadge
-          icon={cat.icon}
-          size="md"
-          tone={isEnabled ? 'neutral' : 'muted'}
-        />
-        <span
-          className={cn(
-            'truncate text-[13px] font-medium',
-            isEnabled ? 'text-(--ink-primary)' : 'text-(--ink-secondary)'
-          )}
-        >
-          {cat.name}
-        </span>
-      </div>
-
-      <div
-        className="flex shrink-0 items-center gap-2"
-        onClick={(e) => e.stopPropagation()}
-        onMouseDown={(e) => e.stopPropagation()}
-        onTouchStart={(e) => e.stopPropagation()}
-      >
-        <PaperSwitch
-          checked={isEnabled}
-          onChange={() => onToggleActive(cat)}
-          aria-label={isEnabled ? '停用' : '启用'}
-        />
-
-        {showDragHandle && onDragStartHtml5 && (
-          <div
-            draggable
-            onDragStart={(e) => onDragStartHtml5(e, index)}
-            onDragOver={onDragOverHtml5}
-            onDragEnter={() => onDragEnterHtml5?.(index)}
-            onDragEnd={onDragEndHtml5}
-            onDrop={onDropHtml5}
-            onTouchStart={onTouchHandleStart ? (e) => onTouchHandleStart(e, index) : undefined}
-            className="flex size-7 shrink-0 cursor-grab touch-none items-center justify-center rounded-(--btn-radius) text-(--ink-tertiary) transition-colors select-none hover:bg-(--paper-sunken) hover:text-(--ink-primary) active:cursor-grabbing"
-            title="排序"
-          >
-            <GripVertical className="stroke-1.8 size-4" />
-          </div>
+      <SwipeableRow
+        data-category-row="true"
+        data-category-id={cat.id}
+        containerClassName={cn(
+          'bg-(--paper-sheet) select-none',
+          isDragging && 'border-2 border-dashed border-(--rule-strong) bg-(--paper-sunken) opacity-25',
+          !isEnabled && 'bg-(--paper-sunken)/30 opacity-60'
         )}
-      </div>
-    </SwipeableRow>
+        className="flex cursor-pointer items-center justify-between bg-(--paper-sheet) px-3.5 py-2.5 hover:bg-(--paper-hover) active:bg-(--paper-sunken)"
+        action={{
+          label: '删除',
+          title: '删除',
+          icon: <Trash2 className="size-4 stroke-2" />,
+          onClick: () => onDelete(cat),
+        }}
+        onClick={() => onSelect(cat)}
+      >
+        <div
+          className="mr-2 flex min-w-0 flex-1 touch-manipulation items-center gap-2.5"
+          onTouchStart={onTouchRowStart ? (e) => onTouchRowStart(e, index) : undefined}
+          onTouchMove={onTouchRowMove}
+          onTouchEnd={onTouchRowEnd}
+          onTouchCancel={onTouchRowEnd}
+        >
+          <IconBadge
+            icon={cat.icon}
+            size="md"
+            tone={isEnabled ? 'neutral' : 'muted'}
+          />
+          <span
+            className={cn(
+              'truncate text-[13px] font-medium',
+              isEnabled ? 'text-(--ink-primary)' : 'text-(--ink-secondary)'
+            )}
+          >
+            {cat.name}
+          </span>
+        </div>
+
+        <div
+          className="flex shrink-0 items-center gap-2"
+          onClick={(e) => e.stopPropagation()}
+          onMouseDown={(e) => e.stopPropagation()}
+          onTouchStart={(e) => e.stopPropagation()}
+        >
+          <PaperSwitch
+            checked={isEnabled}
+            onChange={() => onToggleActive(cat)}
+            aria-label={isEnabled ? '停用' : '启用'}
+          />
+
+          {showDragHandle && onDragStartHtml5 && (
+            <div
+              draggable
+              onDragStart={(e) => onDragStartHtml5(e, index)}
+              onDragEnd={onDragEndHtml5}
+              onTouchStart={onTouchHandleStart ? (e) => onTouchHandleStart(e, index) : undefined}
+              className="flex size-7 shrink-0 cursor-grab touch-none items-center justify-center rounded-(--btn-radius) text-(--ink-tertiary) transition-colors select-none hover:bg-(--paper-sunken) hover:text-(--ink-primary) active:cursor-grabbing"
+              title="排序"
+            >
+              <GripVertical className="stroke-1.8 size-4" />
+            </div>
+          )}
+        </div>
+      </SwipeableRow>
+    </div>
   );
 };
 
@@ -205,6 +147,7 @@ export const CategoryManageSubPage: React.FC = () => {
   const [editingCat, setEditingCat] = useState<Category | null>(null);
   const [nameInput, setNameInput] = useState('');
   const [iconInput, setIconInput] = useState('shopping-cart');
+  const [isIconPickerOpen, setIsIconPickerOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
   const containerRef = useRef<HTMLDivElement>(null);
@@ -282,7 +225,7 @@ export const CategoryManageSubPage: React.FC = () => {
 
       const firstRect = rowElements[0].getBoundingClientRect();
       const rowHeight = firstRect.height || 44;
-      const startTop = firstRect.top;
+      const scrollParent = container.closest<HTMLElement>('.overflow-y-auto');
       const totalActiveRows = initialList.length;
       let curIdx = startIndex;
 
@@ -293,9 +236,21 @@ export const CategoryManageSubPage: React.FC = () => {
         const touch = moveEvt.touches[0];
         setGhostPos({ x: touch.clientX, y: touch.clientY });
 
+        if (scrollParent) {
+          const scrollRect = scrollParent.getBoundingClientRect();
+          if (touch.clientY < scrollRect.top + 56) {
+            scrollParent.scrollTop -= 12;
+          } else if (touch.clientY > scrollRect.bottom - 56) {
+            scrollParent.scrollTop += 12;
+          }
+        }
+
+        const liveTop =
+          container.querySelector<HTMLElement>('[data-category-row]')?.getBoundingClientRect()
+            .top ?? firstRect.top;
         const targetIdx = Math.max(
           0,
-          Math.min(totalActiveRows - 1, Math.floor((touch.clientY - startTop) / rowHeight))
+          Math.min(totalActiveRows - 1, Math.floor((touch.clientY - liveTop) / rowHeight))
         );
 
         if (targetIdx !== curIdx && targetIdx >= 0 && targetIdx < totalActiveRows) {
@@ -519,23 +474,25 @@ export const CategoryManageSubPage: React.FC = () => {
       return;
     }
 
+    const linkedTxCount = useLedgerStore
+      .getState()
+      .transactions.filter((t) => t.categoryId === cat.id).length;
+    const willArchive = linkedTxCount > 0;
+
     const confirmed = await confirmAction({
-      title: '删除分类',
-      message: `确认删除分类「${cat.name}」吗？`,
-      confirmText: '确认删除',
-      isDestructive: true,
+      title: willArchive ? '停用分类' : '删除分类',
+      message: willArchive
+        ? `「${cat.name}」已有 ${linkedTxCount} 笔历史流水，确认后将停用并保留历史账单。`
+        : `确认永久删除分类「${cat.name}」吗？`,
+      confirmText: willArchive ? '确认停用' : '确认删除',
+      isDestructive: !willArchive,
     });
     if (!confirmed) {
       return;
     }
 
     try {
-      const res = await removeCategory(cat.id);
-      toast.success(
-        res.archived
-          ? `该分类已有历史流水，已停用「${cat.name}」`
-          : `已删除分类「${cat.name}」`
-      );
+      await removeCategory(cat.id);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '操作失败');
     }
@@ -600,21 +557,36 @@ export const CategoryManageSubPage: React.FC = () => {
               onTouchHandleStart={handleTouchHandleStart}
             />
           ))}
-
-          {archivedCategories.map((cat, idx) => (
-            <SwipeableCategoryRow
-              key={cat.id}
-              cat={cat}
-              index={displayActiveCategories.length + idx}
-              isDragging={false}
-              showDragHandle={false}
-              onSelect={openEditModal}
-              onDelete={handleRemove}
-              onToggleActive={handleToggleActive}
-            />
-          ))}
         </PaperCard>
       </div>
+
+      {archivedCategories.length > 0 && (
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between px-1 font-mono text-xs text-(--ink-tertiary)">
+            <span>已停用</span>
+            <span>{archivedCategories.length} 项</span>
+          </div>
+          <PaperCard
+            rounded="lg"
+            padding="none"
+            divided
+            className="shadow-xs"
+          >
+            {archivedCategories.map((cat, idx) => (
+              <SwipeableCategoryRow
+                key={cat.id}
+                cat={cat}
+                index={displayActiveCategories.length + idx}
+                isDragging={false}
+                showDragHandle={false}
+                onSelect={openEditModal}
+                onDelete={handleRemove}
+                onToggleActive={handleToggleActive}
+              />
+            ))}
+          </PaperCard>
+        </div>
+      )}
 
       {ghostPos && draggingCat && typeof document !== 'undefined' &&
         createPortal(
@@ -661,22 +633,25 @@ export const CategoryManageSubPage: React.FC = () => {
 
           <div className="space-y-1.5">
             <label className="font-mono text-xs text-(--ink-tertiary)">选择图标</label>
-            <div className="grid grid-cols-8 gap-1.5">
-              {CATEGORY_ICON_CHOICES.map((iconName) => {
-                const IconComp = getCategoryIcon(iconName);
-                const isSelected = iconInput === iconName;
-                return (
-                  <PaperIconButton
-                    key={iconName}
-                    icon={IconComp}
-                    size="md"
-                    className="flex aspect-square h-auto w-full items-center justify-center"
-                    variant={isSelected ? 'primary' : 'sunken'}
-                    onClick={() => setIconInput(iconName)}
-                  />
-                );
-              })}
-            </div>
+            <PaperButton
+              type="button"
+              variant="sunken"
+              fullWidth
+              onClick={() => setIsIconPickerOpen(true)}
+              className="h-auto justify-between px-3 py-2 font-normal"
+              aria-label={`选择图标，当前为${getIconLabel(iconInput)}`}
+            >
+              <span className="flex items-center gap-2.5">
+                <IconBadge icon={iconInput} size="md" tone="neutral" />
+                <span className="text-xs font-medium text-(--ink-primary)">
+                  {getIconLabel(iconInput)}
+                </span>
+              </span>
+              <span className="flex items-center gap-1 font-mono text-[11px] text-(--ink-tertiary)">
+                <span>更换</span>
+                <ChevronRight className="size-3.5" />
+              </span>
+            </PaperButton>
           </div>
 
           <div className="flex items-center gap-2 pt-1">
@@ -718,6 +693,16 @@ export const CategoryManageSubPage: React.FC = () => {
           )}
         </form>
       </PaperModal>
+
+      <PaperIconPickerModal
+        isOpen={isIconPickerOpen}
+        onClose={() => setIsIconPickerOpen(false)}
+        selectedIcon={iconInput}
+        onSelect={(iconName) => {
+          setIconInput(iconName);
+          setIsIconPickerOpen(false);
+        }}
+      />
 
       <FloatingActionButton
         icon={Plus}

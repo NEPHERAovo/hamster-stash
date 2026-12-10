@@ -30,6 +30,8 @@ export interface ImportStep4PreviewProps {
   autoCreateAccounts: boolean;
   onChangeAutoCreateAccounts: (checked: boolean) => void;
   isReimbursementEnabled: boolean;
+  hasReimbursableRecords?: boolean;
+  newAccountNames?: string[];
   previewData: PreparedImportRecord[];
   totalRowsCount: number;
   effectiveCount?: number;
@@ -53,6 +55,8 @@ export const ImportStep4Preview: React.FC<ImportStep4PreviewProps> = ({
   autoCreateAccounts,
   onChangeAutoCreateAccounts,
   isReimbursementEnabled,
+  hasReimbursableRecords,
+  newAccountNames = [],
   previewData,
   totalRowsCount,
   effectiveCount,
@@ -91,20 +95,29 @@ export const ImportStep4Preview: React.FC<ImportStep4PreviewProps> = ({
       { key: 'neutral', label: '不计收支', count: counts.neutral },
       { key: 'status', label: '关闭/退款', count: counts.status },
       { key: 'duplicate', label: '重复', count: counts.duplicate },
+      { key: 'invalid', label: '格式无效', count: counts.invalid },
     ];
     return items.filter((item) => item.key === 'all' || item.count > 0);
   }, [skippedItems]);
 
+  const existingAccountNameSet = useMemo(
+    () => new Set(accounts.map((a) => a.name.trim().toLowerCase())),
+    [accounts]
+  );
+  const defaultAccountName = useMemo(
+    () => accounts.find((a) => a.id === defaultAccountId)?.name || '默认',
+    [accounts, defaultAccountId]
+  );
+  const showReimburseDisabledNotice =
+    !isReimbursementEnabled &&
+    (hasReimbursableRecords ?? previewData.some((r) => r.isReimbursable));
   const visibleSkipped = showAllSkipped ? filteredSkipped : filteredSkipped.slice(0, 30);
 
   return (
     <div className="space-y-4">
       <div className="space-y-3 rounded-(--radius-md) border border-(--rule-hairline) bg-(--paper-sheet) p-3.5 text-xs shadow-xs">
         <div className="flex items-center justify-between gap-2">
-          <div>
-            <span className="block font-semibold text-(--ink-primary)">默认入账账户</span>
-            <span className="text-[10px] text-(--ink-tertiary)">未指定账户时归属此项</span>
-          </div>
+          <span className="font-semibold text-(--ink-primary)">默认入账账户</span>
           <PaperSelect
             value={defaultAccountId}
             onChange={(e) => onChangeDefaultAccountId(e.target.value)}
@@ -131,11 +144,19 @@ export const ImportStep4Preview: React.FC<ImportStep4PreviewProps> = ({
         </div>
       </div>
 
-      {(skippedCount > 0 || duplicateCount > 0 || wealthRollupCount > 0) && (
+      {(skippedCount > 0 ||
+        duplicateCount > 0 ||
+        wealthRollupCount > 0 ||
+        (autoCreateAccounts && newAccountNames.length > 0)) && (
         <div className="flex flex-wrap items-center gap-1.5 rounded-(--radius-md) border border-(--rule-hairline) bg-(--paper-sheet) px-3.5 py-2.5 font-mono text-[11px] tabular-nums shadow-xs">
           <span className="inline-flex items-center rounded-(--badge-radius) bg-(--paper-sunken) px-2 py-0.5 font-semibold text-(--ink-primary)">
             待导入 {finalImportCount} 笔
           </span>
+          {autoCreateAccounts && newAccountNames.length > 0 && (
+            <span className="inline-flex items-center rounded-(--badge-radius) bg-(--color-accent-bg) px-2 py-0.5 text-(--color-accent)">
+              将新建 {newAccountNames.length} 个账户
+            </span>
+          )}
           {wealthRollupCount > 0 && (
             <span className="inline-flex items-center rounded-(--badge-radius) bg-(--color-income-bg) px-2 py-0.5 text-(--color-income)">
               含理财月结 {wealthRollupCount} 笔
@@ -176,59 +197,80 @@ export const ImportStep4Preview: React.FC<ImportStep4PreviewProps> = ({
         />
       )}
 
-      {previewData.some((r) => r.isReimbursable) && !isReimbursementEnabled && (
+      {showReimburseDisabledNotice && (
         <div className="flex items-center gap-2 rounded-(--radius-sm) border border-(--rule-hairline) bg-(--paper-sunken) p-2.5 text-[11px] text-(--ink-secondary)">
           <AlertCircle className="size-3.5 shrink-0 text-(--ink-tertiary)" />
-          <span>表格中包含待报销流水。当前设置中已停用报销功能，导入后可随时在设置中开启报销查看。</span>
+          <span>表格中包含待报销流水，可在设置中开启「报销功能」查看报销状态。</span>
         </div>
       )}
 
       {activeTab === 'preview' ? (
         <div className="divide-y divide-(--rule-hairline) overflow-hidden rounded-(--radius-md) border border-(--rule-hairline) bg-(--paper-sheet) shadow-xs">
           <div className="bg-(--paper-sunken) px-3.5 py-2 text-[11px] font-semibold text-(--ink-tertiary)">
-            数据预览 (前 {previewData.length} 笔)
+            数据预览 {previewData.length > 0 ? `(前 ${previewData.length} 笔)` : ''}
           </div>
-          {previewData.map((rec, i) => {
-            const cat = categories.find((c) => c.id === rec.categoryId);
-            const acct = accounts.find((a) => a.id === rec.accountId);
-            const formattedTime = formatTime(rec.createdAt);
-            const timePart = formattedTime ? ` ${formattedTime}` : '';
+          {finalImportCount === 0 || previewData.length === 0 ? (
+            <div className="px-4 py-8 text-center text-xs text-(--ink-tertiary)">
+              {skippedItems.length > 0
+                ? '没有可导入的流水，可切换至「不计收支/跳过」查看过滤原因'
+                : '没有可导入的流水'}
+            </div>
+          ) : (
+            previewData.map((rec, i) => {
+              const cat = categories.find((c) => c.id === rec.categoryId);
+              const matchedAcct = accounts.find((a) => a.id === rec.accountId);
+              const rawName = rec.rawAccountName?.trim();
+              const willCreateAcct = Boolean(
+                autoCreateAccounts && rawName && !existingAccountNameSet.has(rawName.toLowerCase())
+              );
+              let displayAccountName = matchedAcct?.name || defaultAccountName;
+              if (autoCreateAccounts && rawName) {
+                displayAccountName = rawName;
+              }
+              const formattedTime = formatTime(rec.createdAt);
+              const timePart = formattedTime ? ` ${formattedTime}` : '';
 
-            return (
-              <div key={i} className="flex items-start justify-between gap-2.5 p-2.5 text-xs">
-                <div className="flex min-w-0 flex-1 items-start gap-2.5">
-                  <IconBadge icon={cat?.icon || 'shopping-cart'} size="md" className="mt-0.5" />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="font-semibold text-(--ink-primary)">
-                        {cat?.name || rec.rawCategoryName || '默认'}
-                      </span>
-                      {rec.isWealthMonthlyRollup && (
-                        <span className="rounded-(--badge-radius) bg-(--color-income-bg) px-1.5 py-0.5 text-[10px] font-medium text-(--color-income)">
-                          月度汇总
+              return (
+                <div key={i} className="flex items-start justify-between gap-2.5 p-2.5 text-xs">
+                  <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                    <IconBadge icon={cat?.icon || 'shopping-cart'} size="md" className="mt-0.5" />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-semibold text-(--ink-primary)">
+                          {cat?.name || rec.rawCategoryName || '默认'}
                         </span>
-                      )}
-                    </div>
-                    <div className="mt-0.5 font-mono text-[10px] leading-snug break-words text-(--ink-tertiary)">
-                      {rec.date}
-                      {timePart} · {rec.rawAccountName || acct?.name || '默认'}
-                      {rec.note && ` · ${rec.note}`}
+                        {rec.isWealthMonthlyRollup && (
+                          <span className="rounded-(--badge-radius) bg-(--color-income-bg) px-1.5 py-0.5 text-[10px] font-medium text-(--color-income)">
+                            月度汇总
+                          </span>
+                        )}
+                        {willCreateAcct && (
+                          <span className="rounded-(--badge-radius) bg-(--color-accent-bg) px-1.5 py-0.5 text-[10px] font-medium text-(--color-accent)">
+                            新建账户
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-0.5 font-mono text-[10px] leading-snug break-words text-(--ink-tertiary)">
+                        {rec.date}
+                        {timePart} · {displayAccountName}
+                        {rec.note && ` · ${rec.note}`}
+                      </div>
                     </div>
                   </div>
+                  <div className="shrink-0 text-right">
+                    <span
+                      className={cn(
+                        'font-mono text-sm font-bold tabular-nums',
+                        rec.type === 'income' ? 'text-(--color-income)' : 'text-(--color-expense)'
+                      )}
+                    >
+                      {rec.type === 'income' ? '+' : '-'} ¥{centsToYuan(rec.amount)}
+                    </span>
+                  </div>
                 </div>
-                <div className="shrink-0 text-right">
-                  <span
-                    className={cn(
-                      'font-mono text-sm font-bold tabular-nums',
-                      rec.type === 'income' ? 'text-(--color-income)' : 'text-(--color-expense)'
-                    )}
-                  >
-                    {rec.type === 'income' ? '+' : '-'} ¥{centsToYuan(rec.amount)}
-                  </span>
-                </div>
-              </div>
-            );
-          })}
+              );
+            })
+          )}
         </div>
       ) : (
         <div className="space-y-2.5">

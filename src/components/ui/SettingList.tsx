@@ -57,6 +57,7 @@ export interface SettingRowProps {
   right?: React.ReactNode;
   chevron?: boolean;
   danger?: boolean;
+  ariaExpanded?: boolean;
   onClick?: () => void;
   className?: string;
 }
@@ -69,17 +70,31 @@ export const SettingRow: React.FC<SettingRowProps> = ({
   right,
   chevron = false,
   danger = false,
+  ariaExpanded,
   onClick,
   className,
 }) => {
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!onClick) return;
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      onClick();
+    }
+  };
+
   return (
     <div
+      role={onClick ? 'button' : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      aria-expanded={ariaExpanded}
       className={cn(
         'flex items-center justify-between py-2.5 select-none',
-        onClick && 'cursor-pointer',
+        onClick &&
+          '-mx-3.5 cursor-pointer px-3.5 transition-colors hover:bg-(--paper-hover)/50 active:opacity-75',
         className
       )}
       onClick={onClick}
+      onKeyDown={onClick ? handleKeyDown : undefined}
     >
       <div className="flex min-w-0 items-center gap-2.5 pr-2">
         {icon && (

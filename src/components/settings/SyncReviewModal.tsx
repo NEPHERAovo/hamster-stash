@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { CheckIcon as Check } from '@phosphor-icons/react';
+import { CheckIcon as Check, CaretDownIcon as ChevronDown } from '@phosphor-icons/react';
 import {
   areValuesCanonicallyEqual,
   type SyncDiffItem,
@@ -10,6 +10,8 @@ import type { Transaction } from '../../types/transaction';
 import type { Account } from '../../types/account';
 import type { Category } from '../../types/category';
 import { centsToYuan } from '../../domain/finance/balanceCalculator';
+import { THEME_OPTIONS } from '../../stores/useThemeStore';
+import { getIconLabel } from '../../utils/categoryIcons';
 import { PaperModal } from '../ui/PaperModal';
 import { PaperButton } from '../ui/PaperButton';
 import { DotSeparated } from '../ui/DotSeparated';
@@ -54,8 +56,32 @@ const COLOR_MODE_LABELS: Record<string, string> = {
 };
 
 const UI_STYLE_LABELS: Record<string, string> = {
-  paper: '纸张',
-  modern: '现代',
+  paper: '手帐拟物',
+  modern: '液态玻璃',
+};
+
+const SETTING_TITLE_LABELS: Record<string, string> = {
+  app_theme: '主题与外观',
+  app_preferences: '记账偏好',
+  'owned-items': '物品管理插件',
+};
+
+const THEME_NAME_MAP = new Map(THEME_OPTIONS.map((t) => [t.id, t.name]));
+
+const REIMBURSE_STATUS_LABELS: Record<string, string> = {
+  pending: '待报销',
+  reimbursed: '已报销',
+};
+
+const LOAN_DIRECTION_LABELS: Record<string, string> = {
+  lend: '借出',
+  borrow: '借入',
+};
+
+const LOAN_STATUS_LABELS: Record<string, string> = {
+  pending: '未结清',
+  partial: '部分归还',
+  settled: '已结清',
 };
 
 function buildLookupMaps(plan: SyncDiffPlan | null): ReviewLookupMaps {
@@ -102,7 +128,8 @@ function formatSettingSummary(id: string, entity: Record<string, unknown>): stri
   if (id === 'app_theme') {
     const mode = typeof entity.colorMode === 'string' ? COLOR_MODE_LABELS[entity.colorMode] || entity.colorMode : '';
     const style = typeof entity.uiStyle === 'string' ? UI_STYLE_LABELS[entity.uiStyle] || '' : '';
-    const theme = typeof entity.themeId === 'string' ? entity.themeId.replace(/^theme-/, '') : '';
+    const rawTheme = typeof entity.themeId === 'string' ? entity.themeId : '';
+    const theme = rawTheme ? THEME_NAME_MAP.get(rawTheme) || rawTheme.replace(/^theme-/, '') : '';
     return [mode, style, theme].filter(Boolean).join(' · ') || '主题配置';
   }
   const nested = entity.settings as Record<string, unknown> | undefined;
@@ -152,6 +179,24 @@ function getDiffFieldLabels(item: SyncDiffItem): string[] {
     return checks.filter(([changed]) => changed).map(([, label]) => label);
   }
 
+  if (item.collection === 'accounts') {
+    const a = loc as unknown as Account;
+    const b = rem as unknown as Account;
+    const checks: Array<[boolean, string]> = [
+      [a.name !== b.name, '名称'],
+      [a.balance !== b.balance, '余额'],
+      [a.type !== b.type, '类型'],
+      [(a.creditLimit ?? 0) !== (b.creditLimit ?? 0), '信用额度'],
+      [a.billingDay !== b.billingDay, '账单日'],
+      [a.repaymentDay !== b.repaymentDay, '还款日'],
+      [(a.includeInNetWorth !== false) !== (b.includeInNetWorth !== false), '计入净资产'],
+      [Boolean(a.autoRepay) !== Boolean(b.autoRepay), '自动还款'],
+      [Boolean(a.isArchived) !== Boolean(b.isArchived), '归档'],
+      [a.icon !== b.icon, '图标'],
+    ];
+    return checks.filter(([changed]) => changed).map(([, label]) => label);
+  }
+
   if (item.collection === 'categories') {
     const a = loc as unknown as Category;
     const b = rem as unknown as Category;
@@ -190,7 +235,24 @@ function formatEntityHeadline(item: SyncDiffItem): string {
     const data = entity?.data as { name?: string } | undefined;
     return `物品数据: ${data?.name || item.id}`;
   }
-  return `配置: ${item.id}`;
+  return `配置: ${SETTING_TITLE_LABELS[item.id] || item.id}`;
+}
+
+function formatReimburseDetail(tx: Transaction): string {
+  if (tx.offsetTransactionId) return '抵扣回款';
+  if (tx.reimburseStatus) return REIMBURSE_STATUS_LABELS[tx.reimburseStatus] || tx.reimburseStatus;
+  if (tx.isReimbursable) return '待报销';
+  return '非报销';
+}
+
+function formatLoanDetail(tx: Transaction): string {
+  const parts: string[] = [];
+  if (tx.loanDirection) parts.push(LOAN_DIRECTION_LABELS[tx.loanDirection] || tx.loanDirection);
+  if (tx.loanStatus) parts.push(LOAN_STATUS_LABELS[tx.loanStatus] || tx.loanStatus);
+  if (typeof tx.repaidAmount === 'number' && tx.repaidAmount > 0) {
+    parts.push(`已还¥${centsToYuan(tx.repaidAmount)}`);
+  }
+  return parts.join('/') || '无借贷标记';
 }
 
 function formatSideSummary(
@@ -219,20 +281,64 @@ function formatSideSummary(
     if (diffFields.includes('入账状态')) {
       plannedLabel = tx.isPlanned ? '待入账' : '已入账';
     }
+    const reimburseLabel = diffFields.includes('报销') ? formatReimburseDetail(tx) : '';
+    const loanLabel = diffFields.includes('借贷') ? formatLoanDetail(tx) : '';
+    let voucherLabel = '';
+    if (diffFields.includes('凭证')) {
+      voucherLabel = tx.voucher ? '有凭证' : '无凭证';
+    }
     const extLabel = formatTxExtSummary(tx, lookups.itemNames, diffFields.includes('扩展关联'));
-    return [tx.date, timeLabel, amount, categoryLabel, accountLabel, plannedLabel, tx.note || '无备注', extLabel]
+    return [
+      tx.date,
+      timeLabel,
+      amount,
+      categoryLabel,
+      accountLabel,
+      plannedLabel,
+      reimburseLabel,
+      loanLabel,
+      voucherLabel,
+      tx.note || '无备注',
+      extLabel,
+    ]
       .filter(Boolean)
       .join(' · ');
   }
   if (item.collection === 'accounts') {
     const acct = entity as unknown as Account;
-    return [acct.name, `¥${centsToYuan(acct.balance)}`, acct.isArchived ? '已归档' : '']
+    const extra: string[] = [];
+    if (diffFields.includes('信用额度')) {
+      extra.push(`额度¥${centsToYuan(acct.creditLimit ?? 0)}`);
+    }
+    if (diffFields.includes('账单日')) {
+      extra.push(acct.billingDay ? `账单日${acct.billingDay}日` : '未设账单日');
+    }
+    if (diffFields.includes('还款日')) {
+      extra.push(acct.repaymentDay ? `还款日${acct.repaymentDay}日` : '未设还款日');
+    }
+    if (diffFields.includes('计入净资产')) {
+      extra.push(acct.includeInNetWorth !== false ? '计入净资产' : '不计入净资产');
+    }
+    if (diffFields.includes('自动还款')) {
+      extra.push(acct.autoRepay ? '自动还款开' : '自动还款关');
+    }
+    if (diffFields.includes('图标') && acct.icon) {
+      extra.push(`图标:${getIconLabel(acct.icon)}`);
+    }
+    return [acct.name, `¥${centsToYuan(acct.balance)}`, ...extra, acct.isArchived ? '已归档' : '']
       .filter(Boolean)
       .join(' · ');
   }
   if (item.collection === 'categories') {
     const cat = entity as unknown as Category;
-    return [cat.name, formatCategoryTypeLabel(cat.type), cat.isArchived ? '已归档' : '']
+    const extra: string[] = [];
+    if (diffFields.includes('样式') && cat.icon) {
+      extra.push(`图标:${getIconLabel(cat.icon)}`);
+    }
+    if (diffFields.includes('排序')) {
+      extra.push(`排序#${cat.sortOrder}`);
+    }
+    return [cat.name, formatCategoryTypeLabel(cat.type), ...extra, cat.isArchived ? '已归档' : '']
       .filter(Boolean)
       .join(' · ');
   }
@@ -249,15 +355,18 @@ export const SyncReviewModal: React.FC<SyncReviewModalProps> = ({
   onClose,
   onConfirm,
 }) => {
-  const reviewItems = useMemo(() => {
-    if (!plan) return [];
-    return [...plan.conflictItems, ...plan.incomingItems];
-  }, [plan]);
+  const conflictItems = useMemo(() => plan?.conflictItems || [], [plan]);
+  const incomingItems = useMemo(() => plan?.incomingItems || [], [plan]);
+  const reviewItems = useMemo(
+    () => [...conflictItems, ...incomingItems],
+    [conflictItems, incomingItems]
+  );
 
   const lookups = useMemo(() => buildLookupMaps(plan), [plan]);
 
   const [resolutions, setResolutions] = useState<Record<string, SyncResolutionChoice>>({});
   const [isApplying, setIsApplying] = useState(false);
+  const [isIncomingExpanded, setIsIncomingExpanded] = useState(true);
 
   useEffect(() => {
     if (!plan) return;
@@ -266,14 +375,26 @@ export const SyncReviewModal: React.FC<SyncReviewModalProps> = ({
       initial[item.key] = item.recommendedResolution;
     }
     setResolutions(initial);
+    setIsIncomingExpanded(plan.conflictItems.length === 0);
   }, [plan]);
 
-  const handleSelectAll = (choice: SyncResolutionChoice) => {
+  const handleSelectAllRemote = () => {
     const next: Record<string, SyncResolutionChoice> = {};
     for (const item of reviewItems) {
-      next[item.key] = choice;
+      next[item.key] = 'remote';
     }
     setResolutions(next);
+  };
+
+  const handleSelectConflictsLocal = () => {
+    const targetItems = conflictItems.length > 0 ? conflictItems : reviewItems;
+    setResolutions((prev) => {
+      const next = { ...prev };
+      for (const item of targetItems) {
+        next[item.key] = 'local';
+      }
+      return next;
+    });
   };
 
   const handleConfirm = async () => {
@@ -286,9 +407,143 @@ export const SyncReviewModal: React.FC<SyncReviewModalProps> = ({
     }
   };
 
-  const conflictCount = plan?.conflictItems.length || 0;
-  const incomingCount = plan?.incomingItems.length || 0;
+  const conflictCount = conflictItems.length;
+  const incomingCount = incomingItems.length;
   const pushCount = plan?.pushItems.length || 0;
+
+  let remoteChoiceCount = 0;
+  let localChoiceCount = 0;
+  for (const item of reviewItems) {
+    const choice = resolutions[item.key] || item.recommendedResolution;
+    if (choice === 'remote') remoteChoiceCount += 1;
+    else localChoiceCount += 1;
+  }
+
+  const renderDiffItemCard = (item: SyncDiffItem) => {
+    const currentChoice = resolutions[item.key] || item.recommendedResolution;
+    const isLocalSelected = currentChoice === 'local';
+    const isRemoteSelected = currentChoice === 'remote';
+    const isConflict = item.source === 'conflict';
+    const diffFields = getDiffFieldLabels(item);
+    const localSummary = formatSideSummary(
+      item,
+      item.localEntity as Record<string, unknown> | undefined,
+      lookups,
+      diffFields
+    );
+    const remoteSummary = formatSideSummary(
+      item,
+      item.remoteEntity as Record<string, unknown> | undefined,
+      lookups,
+      diffFields
+    );
+
+    return (
+      <div
+        key={item.key}
+        className={cn(
+          'space-y-2 rounded-(--radius-sm) border bg-(--paper-sheet) p-2.5',
+          isConflict ? 'border-(--color-expense)/40' : 'border-(--rule-hairline)'
+        )}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <span className="truncate font-medium text-(--ink-primary)">
+            {formatEntityHeadline(item)}
+          </span>
+          <span
+            className={cn(
+              'shrink-0 rounded-(--badge-radius) px-1.5 py-0.5 font-mono text-[10px]',
+              isConflict
+                ? 'bg-(--color-expense-bg) text-(--color-expense)'
+                : 'bg-(--color-income-bg) text-(--color-income)'
+            )}
+          >
+            {formatReasonLabel(item)} · {formatKindLabel(item.kind)}
+          </span>
+        </div>
+
+        {diffFields.length > 0 && (
+          <div className="font-mono text-[10px] text-(--ink-tertiary)">
+            差异字段：{diffFields.join(' · ')}
+          </div>
+        )}
+
+        <div
+          role="radiogroup"
+          aria-label={formatEntityHeadline(item)}
+          className="space-y-1.5 font-mono text-[10px]"
+        >
+          <PaperButton
+            type="button"
+            variant="ghost"
+            size="flush"
+            fullWidth
+            role="radio"
+            aria-checked={isLocalSelected}
+            disabled={isApplying}
+            onClick={() => setResolutions((prev) => ({ ...prev, [item.key]: 'local' }))}
+            className={cn(
+              'flex h-auto items-start justify-between gap-2 rounded-(--radius-xs) border px-2.5 py-2 text-left transition-colors',
+              isLocalSelected
+                ? 'border-(--color-accent) bg-(--paper-sunken) font-semibold text-(--ink-solid)'
+                : 'border-(--rule-hairline)/60 bg-(--paper-sunken)/35 font-normal text-(--ink-tertiary) opacity-70 hover:opacity-95'
+            )}
+          >
+            <span className="flex shrink-0 items-center gap-1 pt-0.5">
+              <span
+                className={cn(
+                  'flex size-3.5 items-center justify-center rounded-full border',
+                  isLocalSelected
+                    ? 'border-(--color-accent) bg-(--color-accent) text-white'
+                    : 'border-(--ink-faint)'
+                )}
+              >
+                {isLocalSelected && <Check className="stroke-2.5 size-2.5" />}
+              </span>
+              <span>本地</span>
+            </span>
+            <span className="line-clamp-2 min-w-0 flex-1 text-right leading-snug break-words">
+              {localSummary}
+            </span>
+          </PaperButton>
+
+          <PaperButton
+            type="button"
+            variant="ghost"
+            size="flush"
+            fullWidth
+            role="radio"
+            aria-checked={isRemoteSelected}
+            disabled={isApplying}
+            onClick={() => setResolutions((prev) => ({ ...prev, [item.key]: 'remote' }))}
+            className={cn(
+              'flex h-auto items-start justify-between gap-2 rounded-(--radius-xs) border px-2.5 py-2 text-left transition-colors',
+              isRemoteSelected
+                ? 'border-(--color-accent) bg-(--paper-sunken) font-semibold text-(--ink-solid)'
+                : 'border-(--rule-hairline)/60 bg-(--paper-sunken)/35 font-normal text-(--ink-tertiary) opacity-70 hover:opacity-95'
+            )}
+          >
+            <span className="flex shrink-0 items-center gap-1 pt-0.5">
+              <span
+                className={cn(
+                  'flex size-3.5 items-center justify-center rounded-full border',
+                  isRemoteSelected
+                    ? 'border-(--color-accent) bg-(--color-accent) text-white'
+                    : 'border-(--ink-faint)'
+                )}
+              >
+                {isRemoteSelected && <Check className="stroke-2.5 size-2.5" />}
+              </span>
+              <span>云端</span>
+            </span>
+            <span className="line-clamp-2 min-w-0 flex-1 text-right leading-snug break-words">
+              {remoteSummary}
+            </span>
+          </PaperButton>
+        </div>
+      </div>
+    );
+  };
 
   return (
     <PaperModal
@@ -310,7 +565,7 @@ export const SyncReviewModal: React.FC<SyncReviewModalProps> = ({
             <PaperButton
               size="xs"
               variant="secondary"
-              onClick={() => handleSelectAll('remote')}
+              onClick={handleSelectAllRemote}
               disabled={isApplying}
             >
               全部采用云端
@@ -318,130 +573,55 @@ export const SyncReviewModal: React.FC<SyncReviewModalProps> = ({
             <PaperButton
               size="xs"
               variant="secondary"
-              onClick={() => handleSelectAll('local')}
+              onClick={handleSelectConflictsLocal}
               disabled={isApplying}
             >
-              全部保留本地
+              {conflictCount > 0 ? '冲突留本地' : '全部留本地'}
             </PaperButton>
           </div>
         </div>
 
         <div
           data-sheet-no-drag="true"
-          className="max-h-[52vh] space-y-2 overflow-y-auto pr-0.5"
+          className="max-h-[52vh] space-y-2.5 overflow-y-auto pr-0.5"
         >
-          {reviewItems.map((item) => {
-            const currentChoice = resolutions[item.key] || item.recommendedResolution;
-            const isLocalSelected = currentChoice === 'local';
-            const isRemoteSelected = currentChoice === 'remote';
-            const isConflict = item.source === 'conflict';
-            const diffFields = getDiffFieldLabels(item);
-            return (
-              <div
-                key={item.key}
-                className={cn(
-                  'space-y-2 rounded-(--radius-sm) border bg-(--paper-sheet) p-2.5',
-                  isConflict ? 'border-(--color-expense)/40' : 'border-(--rule-hairline)'
-                )}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="truncate font-medium text-(--ink-primary)">
-                    {formatEntityHeadline(item)}
-                  </span>
-                  <span
-                    className={cn(
-                      'shrink-0 rounded-(--badge-radius) px-1.5 py-0.5 font-mono text-[10px]',
-                      isConflict
-                        ? 'bg-(--color-expense-bg) text-(--color-expense)'
-                        : 'bg-(--color-income-bg) text-(--color-income)'
-                    )}
-                  >
-                    {formatReasonLabel(item)} · {formatKindLabel(item.kind)}
-                  </span>
-                </div>
-
-                {diffFields.length > 0 && (
-                  <div className="font-mono text-[10px] text-(--ink-tertiary)">
-                    差异字段：{diffFields.join(' · ')}
-                  </div>
-                )}
-
-                <div className="space-y-1 font-mono text-[10px]">
-                  <div
-                    className={cn(
-                      'flex items-center justify-between gap-2 rounded-(--radius-xs) border px-2 py-1.5 transition-colors',
-                      isLocalSelected
-                        ? 'border-(--ink-primary)/40 bg-(--paper-sunken) font-semibold text-(--ink-solid)'
-                        : 'border-transparent bg-(--paper-sunken)/40 text-(--ink-tertiary) opacity-55'
-                    )}
-                  >
-                    <span className="flex shrink-0 items-center gap-1">
-                      {isLocalSelected && <Check className="size-3 shrink-0 stroke-2 text-(--ink-solid)" />}
-                      <span>本地</span>
-                    </span>
-                    <span className="truncate">
-                      {formatSideSummary(
-                        item,
-                        item.localEntity as Record<string, unknown> | undefined,
-                        lookups,
-                        diffFields
-                      )}
-                    </span>
-                  </div>
-                  <div
-                    className={cn(
-                      'flex items-center justify-between gap-2 rounded-(--radius-xs) border px-2 py-1.5 transition-colors',
-                      isRemoteSelected
-                        ? 'border-(--ink-primary)/40 bg-(--paper-sunken) font-semibold text-(--ink-solid)'
-                        : 'border-transparent bg-(--paper-sunken)/40 text-(--ink-tertiary) opacity-55'
-                    )}
-                  >
-                    <span className="flex shrink-0 items-center gap-1">
-                      {isRemoteSelected && <Check className="size-3 shrink-0 stroke-2 text-(--ink-solid)" />}
-                      <span>云端</span>
-                    </span>
-                    <span className="truncate">
-                      {formatSideSummary(
-                        item,
-                        item.remoteEntity as Record<string, unknown> | undefined,
-                        lookups,
-                        diffFields
-                      )}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-1.5 font-mono text-[11px]">
-                  <PaperButton
-                    size="xs"
-                    variant={isLocalSelected ? 'primary' : 'ghost'}
-                    aria-pressed={isLocalSelected}
-                    leftIcon={isLocalSelected ? <Check className="size-3 stroke-2" /> : undefined}
-                    className={cn(!isLocalSelected && 'border border-(--rule-hairline) opacity-65')}
-                    onClick={() =>
-                      setResolutions((prev) => ({ ...prev, [item.key]: 'local' }))
-                    }
-                    disabled={isApplying}
-                  >
-                    保留本地
-                  </PaperButton>
-                  <PaperButton
-                    size="xs"
-                    variant={isRemoteSelected ? 'primary' : 'ghost'}
-                    aria-pressed={isRemoteSelected}
-                    leftIcon={isRemoteSelected ? <Check className="size-3 stroke-2" /> : undefined}
-                    className={cn(!isRemoteSelected && 'border border-(--rule-hairline) opacity-65')}
-                    onClick={() =>
-                      setResolutions((prev) => ({ ...prev, [item.key]: 'remote' }))
-                    }
-                    disabled={isApplying}
-                  >
-                    采用云端
-                  </PaperButton>
-                </div>
+          {conflictItems.length > 0 && (
+            <div className="space-y-2">
+              <div className="px-0.5 font-mono text-[11px] font-semibold text-(--color-expense)">
+                待解决冲突 ({conflictCount})
               </div>
-            );
-          })}
+              {conflictItems.map(renderDiffItemCard)}
+            </div>
+          )}
+
+          {incomingItems.length > 0 && (
+            <div className="space-y-2">
+              {conflictItems.length > 0 ? (
+                <PaperButton
+                  type="button"
+                  variant="ghost"
+                  size="flush"
+                  fullWidth
+                  aria-expanded={isIncomingExpanded}
+                  onClick={() => setIsIncomingExpanded((prev) => !prev)}
+                  className="flex h-auto items-center justify-between rounded-(--radius-xs) border border-(--rule-hairline) bg-(--paper-sunken)/50 px-2.5 py-2 font-mono text-[11px] font-medium text-(--ink-secondary)"
+                >
+                  <span>云端常规下发 ({incomingCount})</span>
+                  <ChevronDown
+                    className={cn(
+                      'size-3.5 text-(--ink-tertiary) transition-transform duration-200',
+                      isIncomingExpanded && 'rotate-180'
+                    )}
+                  />
+                </PaperButton>
+              ) : (
+                <div className="px-0.5 font-mono text-[11px] font-semibold text-(--ink-secondary)">
+                  云端常规下发 ({incomingCount})
+                </div>
+              )}
+              {isIncomingExpanded && incomingItems.map(renderDiffItemCard)}
+            </div>
+          )}
         </div>
 
         <div className="flex items-center justify-end gap-2 border-t border-dashed border-(--rule-hairline) pt-2.5">
@@ -459,7 +639,9 @@ export const SyncReviewModal: React.FC<SyncReviewModalProps> = ({
             onClick={handleConfirm}
             disabled={isApplying || reviewItems.length === 0}
           >
-            {isApplying ? '应用中...' : '确认合并'}
+            {isApplying
+              ? '应用中...'
+              : `确认合并 · 采云端 ${remoteChoiceCount} / 留本地 ${localChoiceCount}`}
           </PaperButton>
         </div>
       </div>

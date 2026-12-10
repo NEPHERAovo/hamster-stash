@@ -1,12 +1,15 @@
 import React, { useRef, useState } from 'react';
-import { FileCsvIcon as FileSpreadsheet, UploadSimpleIcon as UploadSimple, DownloadSimpleIcon as DownloadSimple } from '@phosphor-icons/react';
+import {
+  FileCsvIcon as FileSpreadsheet,
+  UploadSimpleIcon as UploadSimple,
+  DownloadSimpleIcon as DownloadSimple,
+  ClockCounterClockwiseIcon as RestoreIcon,
+} from '@phosphor-icons/react';
 import { dataLifecycleService } from '../../domain/data/dataLifecycleService';
 import type { ExportData } from '../../types/adapter';
 import { reloadAllDomainStores } from '../../stores/appCoordinator';
 import { toast } from '../../stores/useToastStore';
 import { confirmAction } from '../../stores/useConfirmStore';
-import { PaperModal } from '../ui/PaperModal';
-import { PaperButton } from '../ui/PaperButton';
 import { SettingSection, SettingRow } from '../ui/SettingList';
 import { ExportCsvModal } from './ExportCsvModal';
 import { WebDavSyncSection } from './WebDavSyncSection';
@@ -22,10 +25,11 @@ export const DataManageSubPage: React.FC<DataManageSubPageProps> = ({
   const jsonFileInputRef = useRef<HTMLInputElement>(null);
 
   const [isExportCsvOpen, setIsExportCsvOpen] = useState(false);
-  const [isBackupConfirmOpen, setIsBackupConfirmOpen] = useState(false);
   const [isExportingBackup, setIsExportingBackup] = useState(false);
+  const [isRestoringBackup, setIsRestoringBackup] = useState(false);
 
   const handleExportJson = async () => {
+    if (isExportingBackup) return;
     setIsExportingBackup(true);
     try {
       const exportData = await dataLifecycleService.exportData();
@@ -37,7 +41,6 @@ export const DataManageSubPage: React.FC<DataManageSubPageProps> = ({
       a.download = `HamsterStash_backup_${todayDate()}.json`;
       a.click();
       URL.revokeObjectURL(url);
-      setIsBackupConfirmOpen(false);
       toast.success('JSON 备份导出成功');
     } catch {
       toast.error('导出 JSON 备份失败');
@@ -48,7 +51,7 @@ export const DataManageSubPage: React.FC<DataManageSubPageProps> = ({
 
   const handleImportJson = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
+    if (!file || isRestoringBackup) return;
 
     try {
       const text = await file.text();
@@ -58,8 +61,8 @@ export const DataManageSubPage: React.FC<DataManageSubPageProps> = ({
       }
 
       const confirmed = await confirmAction({
-        title: '确认恢复备份',
-        message: `确认从文件「${file.name}」恢复数据吗？恢复将覆盖当前账本中的所有流水与账户数据，此操作不可撤销。`,
+        title: '确认覆盖恢复备份',
+        message: `将从「${file.name}」恢复 ${data.transactions.length} 笔流水与 ${data.accounts.length} 个账户，并覆盖当前本地账本数据，此操作不可撤销。`,
         confirmText: '确认覆盖恢复',
         cancelText: '取消',
         isDestructive: true,
@@ -67,6 +70,7 @@ export const DataManageSubPage: React.FC<DataManageSubPageProps> = ({
 
       if (!confirmed) return;
 
+      setIsRestoringBackup(true);
       await dataLifecycleService.restoreBackup(data);
       await reloadAllDomainStores({ includeSettings: true, syncPlugins: true });
 
@@ -74,6 +78,7 @@ export const DataManageSubPage: React.FC<DataManageSubPageProps> = ({
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '恢复备份数据失败');
     } finally {
+      setIsRestoringBackup(false);
       if (jsonFileInputRef.current) jsonFileInputRef.current.value = '';
     }
   };
@@ -86,14 +91,19 @@ export const DataManageSubPage: React.FC<DataManageSubPageProps> = ({
         <SettingRow
           icon={<DownloadSimple className="stroke-1.75 size-3.5" />}
           title="导出完整备份"
-          onClick={() => setIsBackupConfirmOpen(true)}
-          chevron
+          value={<span>{isExportingBackup ? '导出中...' : 'JSON'}</span>}
+          onClick={() => void handleExportJson()}
         />
         <SettingRow
-          icon={<UploadSimple className="stroke-1.75 size-3.5" />}
+          icon={<RestoreIcon className="stroke-1.75 size-3.5" />}
           title="恢复完整备份"
-          onClick={() => jsonFileInputRef.current?.click()}
-          chevron
+          value={<span>{isRestoringBackup ? '恢复中...' : 'JSON'}</span>}
+          danger
+          onClick={() => {
+            if (!isRestoringBackup) {
+              jsonFileInputRef.current?.click();
+            }
+          }}
         />
         <input
           ref={jsonFileInputRef}
@@ -108,46 +118,18 @@ export const DataManageSubPage: React.FC<DataManageSubPageProps> = ({
         <SettingRow
           icon={<UploadSimple className="stroke-1.75 size-3.5" />}
           title="导入账本"
+          value={<span>CSV · XLSX</span>}
           onClick={onOpenImport}
           chevron
         />
         <SettingRow
           icon={<FileSpreadsheet className="stroke-1.75 size-3.5" />}
           title="导出账本"
+          value={<span>CSV</span>}
           onClick={() => setIsExportCsvOpen(true)}
           chevron
         />
       </SettingSection>
-
-      <PaperModal
-        isOpen={isBackupConfirmOpen}
-        onClose={() => setIsBackupConfirmOpen(false)}
-        title="导出完整备份"
-      >
-        <div className="space-y-4 p-4">
-          <p className="text-xs leading-relaxed text-(--ink-secondary)">
-            将导出包含所有账户、流水、分类和系统设置的 JSON 备份文件。
-          </p>
-          <div className="flex items-center justify-end gap-2 border-t border-dashed border-(--rule-hairline) pt-2">
-            <PaperButton
-              variant="ghost"
-              size="sm"
-              onClick={() => setIsBackupConfirmOpen(false)}
-              disabled={isExportingBackup}
-            >
-              取消
-            </PaperButton>
-            <PaperButton
-              variant="primary"
-              size="sm"
-              onClick={handleExportJson}
-              disabled={isExportingBackup}
-            >
-              {isExportingBackup ? '导出中...' : '确认导出'}
-            </PaperButton>
-          </div>
-        </div>
-      </PaperModal>
 
       <ExportCsvModal
         isOpen={isExportCsvOpen}

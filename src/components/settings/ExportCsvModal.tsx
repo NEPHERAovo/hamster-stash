@@ -109,7 +109,7 @@ export const ExportCsvModal: React.FC<ExportCsvModalProps> = ({ isOpen, onClose 
     <PaperModal
       isOpen={isOpen}
       onClose={onClose}
-      title="导出账本"
+      title="导出 CSV 账本"
     >
       <div className="space-y-4 p-4 select-none">
         <div className="flex flex-wrap gap-1.5">
@@ -150,6 +150,16 @@ export const ExportCsvModal: React.FC<ExportCsvModalProps> = ({ isOpen, onClose 
             <span>预计导出</span>
             <span className="font-semibold text-(--ink-solid)">{matchedCount} 笔流水</span>
           </div>
+          {isRangeInvalid && (
+            <div className="pt-1 text-[11px] font-medium text-(--color-expense)">
+              开始日期晚于结束日期
+            </div>
+          )}
+          {!isRangeInvalid && matchedCount === 0 && (
+            <div className="pt-1 text-[11px] text-(--ink-tertiary)">
+              该范围内暂无流水
+            </div>
+          )}
         </div>
 
         <div className="flex items-center gap-2 pt-1">

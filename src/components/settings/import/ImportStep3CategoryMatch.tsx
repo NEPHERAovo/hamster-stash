@@ -56,20 +56,33 @@ export const ImportStep3CategoryMatch: React.FC<ImportStep3CategoryMatchProps> =
         preFilterSummary.wealthDailyRowCount > 0 ||
         preFilterSummary.invalidAmountCount > 0)
   );
+  const expenseCategories = categories.filter((c) => c.type === 'expense' && !c.isArchived);
+  const incomeCategories = categories.filter((c) => c.type === 'income' && !c.isArchived);
+
+  const missingCategoryCount = extractedCategoryStats.filter((stat) => {
+    const targetType = stat.dominantType === 'income' ? 'income' : 'expense';
+    return !categories.some(
+      (c) =>
+        c.type === targetType &&
+        c.name.trim().toLowerCase() === stat.rawName.trim().toLowerCase()
+    );
+  }).length;
+
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-3 rounded-(--radius-md) border border-(--rule-hairline) bg-(--paper-sheet) p-3 text-xs shadow-xs">
         <span className="text-[11px] text-(--ink-secondary)">
-          共解析出 {extractedCategoryStats.length} 个分类
+          共 {extractedCategoryStats.length} 个分类
+          {missingCategoryCount > 0 ? ` · 未匹配 ${missingCategoryCount} 项` : ' · 已全部匹配'}
         </span>
         <PaperButton
           variant="secondary"
           size="compact"
           leftIcon={<Plus className="size-3 text-(--color-income)" />}
           onClick={onBatchCreateMissingCategories}
-          disabled={isCreatingCategory}
+          disabled={isCreatingCategory || missingCategoryCount === 0}
         >
-          批量新建未匹配分类
+          {missingCategoryCount > 0 ? `批量新建 (${missingCategoryCount})` : '已全部匹配'}
         </PaperButton>
       </div>
 
@@ -90,16 +103,27 @@ export const ImportStep3CategoryMatch: React.FC<ImportStep3CategoryMatchProps> =
                 c.type === targetType &&
                 c.name.trim().toLowerCase() === stat.rawName.trim().toLowerCase()
             );
+            const isFallback = !stat.suggestedCategoryId && !isExactExistInSystem;
+            const selectedArchivedCat = categories.find(
+              (c) => c.id === currentMappedCatId && c.isArchived
+            );
 
             return (
               <div key={stat.rawName} className="flex items-center justify-between gap-2 p-2.5 text-xs">
-                <div className="flex min-w-20 shrink-0 items-center gap-1.5">
-                  <span className="max-w-32 leading-snug font-semibold break-words text-(--ink-primary)">
-                    {stat.rawName}
-                  </span>
-                  <span className="text-[10px] text-(--ink-tertiary) tabular-nums">
-                    ({stat.count})
-                  </span>
+                <div className="flex min-w-20 shrink-0 flex-col gap-0.5">
+                  <div className="flex items-center gap-1.5">
+                    <span className="max-w-32 leading-snug font-semibold break-words text-(--ink-primary)">
+                      {stat.rawName}
+                    </span>
+                    <span className="text-[10px] text-(--ink-tertiary) tabular-nums">
+                      ({stat.count})
+                    </span>
+                  </div>
+                  {isFallback && (
+                    <span className="w-fit rounded-(--badge-radius) bg-(--color-expense-bg) px-1 py-px font-mono text-[9px] text-(--color-expense)">
+                      默认回退
+                    </span>
+                  )}
                 </div>
 
                 <div className="flex min-w-0 flex-1 items-center gap-1.5">
@@ -115,13 +139,18 @@ export const ImportStep3CategoryMatch: React.FC<ImportStep3CategoryMatchProps> =
                     containerClassName="min-w-0 flex-1"
                     className="bg-(--paper-sunken)"
                   >
+                    {selectedArchivedCat && (
+                      <option value={selectedArchivedCat.id}>
+                        {selectedArchivedCat.name}（已停用）
+                      </option>
+                    )}
                     <optgroup label="支出">
-                      {categories.filter((c) => c.type === 'expense').map((c) => (
+                      {expenseCategories.map((c) => (
                         <option key={c.id} value={c.id}>{c.name}</option>
                       ))}
                     </optgroup>
                     <optgroup label="收入">
-                      {categories.filter((c) => c.type === 'income').map((c) => (
+                      {incomeCategories.map((c) => (
                         <option key={c.id} value={c.id}>{c.name}</option>
                       ))}
                     </optgroup>
@@ -173,37 +202,40 @@ export const ImportStep3CategoryMatch: React.FC<ImportStep3CategoryMatchProps> =
       )}
 
       {extractedTypeStats.length > 0 && (
-        <div className="divide-y divide-(--rule-hairline) rounded-(--radius-md) border border-(--rule-hairline) bg-(--paper-sheet) text-xs shadow-xs">
-          {extractedTypeStats.map((t) => {
-            const currentMappedType = typeMapping[t.rawName] || t.suggestedType;
-            return (
-              <div key={t.rawName} className="flex items-center justify-between gap-2 p-2.5">
-                <span className="font-semibold text-(--ink-primary)">
-                  {t.rawName} <span className="text-[10px] text-(--ink-tertiary)">({t.count}笔)</span>
-                </span>
-                <div className="flex items-center gap-1.5">
-                  <ArrowRight className="size-3.5 text-(--ink-tertiary)" />
-                  <PaperSelect
-                    value={currentMappedType}
-                    onChange={(e) =>
-                      onChangeTypeMapping({
-                        ...typeMapping,
-                        [t.rawName]: e.target.value as TransactionType | 'skip',
-                      })
-                    }
-                    containerClassName="w-24"
-                    className="bg-(--paper-sunken)"
-                  >
-                    <option value="expense">支出</option>
-                    <option value="income">收入</option>
-                    <option value="transfer">转账</option>
-                    <option value="loan">借贷</option>
-                    <option value="skip">跳过</option>
-                  </PaperSelect>
+        <div className="space-y-1.5">
+          <div className="px-0.5 font-mono text-[11px] text-(--ink-tertiary)">收支类型映射</div>
+          <div className="divide-y divide-(--rule-hairline) rounded-(--radius-md) border border-(--rule-hairline) bg-(--paper-sheet) text-xs shadow-xs">
+            {extractedTypeStats.map((t) => {
+              const currentMappedType = typeMapping[t.rawName] || t.suggestedType;
+              return (
+                <div key={t.rawName} className="flex items-center justify-between gap-2 p-2.5">
+                  <span className="font-semibold text-(--ink-primary)">
+                    {t.rawName} <span className="text-[10px] text-(--ink-tertiary)">({t.count}笔)</span>
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <ArrowRight className="size-3.5 text-(--ink-tertiary)" />
+                    <PaperSelect
+                      value={currentMappedType}
+                      onChange={(e) =>
+                        onChangeTypeMapping({
+                          ...typeMapping,
+                          [t.rawName]: e.target.value as TransactionType | 'skip',
+                        })
+                      }
+                      containerClassName="w-24"
+                      className="bg-(--paper-sunken)"
+                    >
+                      <option value="expense">支出</option>
+                      <option value="income">收入</option>
+                      <option value="transfer">转账</option>
+                      <option value="loan">借贷</option>
+                      <option value="skip">跳过</option>
+                    </PaperSelect>
+                  </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
         </div>
       )}
 

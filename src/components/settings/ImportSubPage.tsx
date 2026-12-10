@@ -20,6 +20,7 @@ import { useCategoryStore } from '../../stores/useCategoryStore';
 import { useLedgerStore } from '../../stores/useLedgerStore';
 import { usePreferenceStore } from '../../stores/usePreferenceStore';
 import { toast } from '../../stores/useToastStore';
+import { PaperButton } from '../ui/PaperButton';
 import { useSubPage } from '../layout/SubPageContext';
 import { cn } from '../../utils/cn';
 import type { TransactionType } from '../../types/transaction';
@@ -99,9 +100,10 @@ export const ImportSubPage: React.FC<ImportSubPageProps> = ({
   const [currentStep, setCurrentStep] = useState<WizardStep>(1);
   const [selectedPresetId, setSelectedPresetId] = useState<string>('wechat');
   const [detectedSource, setDetectedSource] = useState<BillSource | null>(null);
-  const [fileName, setFileName] = useState<string>('');
-  const [fileCount, setFileCount] = useState<number>(0);
-  const [fileSizeStr, setFileSizeStr] = useState<string>('');
+  const [rawFiles, setRawFiles] = useState<
+    Array<{ name: string; size: number; parsed: ParsedCsvResult }>
+  >([]);
+  const [isParsing, setIsParsing] = useState<boolean>(false);
   const [parsed, setParsed] = useState<ParsedCsvResult>({ headers: [], rows: [] });
 
   const [mapping, setMapping] = useState<CsvColumnMapping>({});
@@ -139,19 +141,47 @@ export const ImportSubPage: React.FC<ImportSubPageProps> = ({
     }
   }, [accounts, defaultAccountId]);
 
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files ?? []);
-    if (files.length === 0) return;
+  const applyPreprocessForSource = (
+    filesData: Array<{ name: string; size: number; parsed: ParsedCsvResult }>,
+    source: BillSource
+  ) => {
+    if (filesData.length === 0) {
+      setParsed({ headers: [], rows: [] });
+      setMapping({});
+      setCategoryMapping({});
+      setTypeMapping({});
+      return;
+    }
+    let mergedHeaders: string[] = [];
+    const mergedRows: string[][] = [];
+    for (const item of filesData) {
+      const preprocessed = preprocessBillTable(item.parsed, source);
+      if (mergedHeaders.length === 0) {
+        mergedHeaders = preprocessed.headers;
+      }
+      mergedRows.push(
+        ...alignRowsToHeaders(mergedHeaders, preprocessed.headers, preprocessed.rows)
+      );
+    }
+    const targetPreset = IMPORT_PRESETS.find((p) => p.id === source) || IMPORT_PRESETS[0];
+    setParsed({ headers: mergedHeaders, rows: mergedRows });
+    setMapping(buildMergedMapping(mergedHeaders, targetPreset.defaultMapping || {}));
+    setCategoryMapping({});
+    setTypeMapping({});
+  };
 
+  const processSelectedFiles = async (files: File[]) => {
+    if (files.length === 0) return;
+    setIsParsing(true);
     try {
       setErrorMsg('');
       const parsedResults = await Promise.all(files.map((file) => parseTabularFile(file)));
 
       let batchSource: BillSource | null = null;
-      let mergedHeaders: string[] = [];
-      const mergedRows: string[][] = [];
+      const nextRawFiles: Array<{ name: string; size: number; parsed: ParsedCsvResult }> = [];
 
-      for (const res of parsedResults) {
+      for (let i = 0; i < parsedResults.length; i++) {
+        const res = parsedResults[i];
         if (res.headers.length === 0 || res.rows.length === 0) {
           throw new Error('账单文件内容为空或未能识别到表格数据');
         }
@@ -161,36 +191,49 @@ export const ImportSubPage: React.FC<ImportSubPageProps> = ({
         } else if (batchSource !== fileSource) {
           throw new Error('请分批导入不同平台的账单文件');
         }
-
-        const preprocessed = preprocessBillTable(res, fileSource);
-        if (mergedHeaders.length === 0) {
-          mergedHeaders = preprocessed.headers;
-        }
-        mergedRows.push(
-          ...alignRowsToHeaders(mergedHeaders, preprocessed.headers, preprocessed.rows)
-        );
+        nextRawFiles.push({
+          name: files[i].name,
+          size: files[i].size,
+          parsed: res,
+        });
       }
 
       const resolvedSource = batchSource ?? 'standard';
-      const targetPreset =
-        IMPORT_PRESETS.find((p) => p.id === resolvedSource) || IMPORT_PRESETS[0];
-      const totalSize = files.reduce((sum, f) => sum + f.size, 0);
-
+      setRawFiles(nextRawFiles);
       setSelectedPresetId(resolvedSource);
       setDetectedSource(resolvedSource);
-      setFileCount(files.length);
-      setFileName(files.length === 1 ? files[0].name : `已选 ${files.length} 个文件`);
-      setFileSizeStr((totalSize / 1024).toFixed(1) + ' KB');
-      setParsed({ headers: mergedHeaders, rows: mergedRows });
-      setMapping(buildMergedMapping(mergedHeaders, targetPreset.defaultMapping || {}));
-      setCategoryMapping({});
-      setTypeMapping({});
+      applyPreprocessForSource(nextRawFiles, resolvedSource);
     } catch (err) {
       setErrorMsg('读取文件失败：' + (err instanceof Error ? err.message : '未知格式'));
     } finally {
+      setIsParsing(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []);
+    await processSelectedFiles(files);
+  };
+
+  const handleRemoveFile = (index: number) => {
+    const nextFiles = rawFiles.filter((_, idx) => idx !== index);
+    setRawFiles(nextFiles);
+    if (nextFiles.length === 0) {
+      setDetectedSource(null);
+    }
+    applyPreprocessForSource(nextFiles, activeSource);
+  };
+
+  const fileCount = rawFiles.length;
+  let fileName = '';
+  if (fileCount === 1) {
+    fileName = rawFiles[0].name;
+  } else if (fileCount > 1) {
+    fileName = `已选 ${fileCount} 个文件`;
+  }
+  const totalFileSize = rawFiles.reduce((sum, f) => sum + f.size, 0);
+  const fileSizeStr = fileCount > 0 ? `${(totalFileSize / 1024).toFixed(1)} KB` : '';
 
   const {
     categories: extractedCategoryStats,
@@ -266,7 +309,6 @@ export const ImportSubPage: React.FC<ImportSubPageProps> = ({
           ...prev,
           [rawName]: existingSameType.id,
         }));
-        toast.info(`已绑定已有分类「${existingSameType.name}」`);
         return;
       }
 
@@ -279,8 +321,6 @@ export const ImportSubPage: React.FC<ImportSubPageProps> = ({
         ...prev,
         [rawName]: newCat.id,
       }));
-
-      toast.success(`已新建分类「${rawName}」`);
     } catch (err) {
       toast.error('创建分类失败：' + (err instanceof Error ? err.message : ''));
     } finally {
@@ -388,6 +428,23 @@ export const ImportSubPage: React.FC<ImportSubPageProps> = ({
     return [...regulars.slice(0, 5), rollups[0]];
   }, [importSummary.records]);
 
+  const newAccountNames = useMemo(() => {
+    const existingNames = new Set(accounts.map((a) => a.name.trim().toLowerCase()));
+    const pending = new Set<string>();
+    for (const rec of importSummary.records) {
+      const raw = rec.rawAccountName?.trim();
+      if (raw && !existingNames.has(raw.toLowerCase())) {
+        pending.add(raw);
+      }
+    }
+    return Array.from(pending);
+  }, [accounts, importSummary.records]);
+
+  const hasReimbursableRecords = useMemo(
+    () => importSummary.records.some((r) => r.isReimbursable),
+    [importSummary.records]
+  );
+
   const handleStartImport = async () => {
     if (parsed.rows.length === 0) {
       setErrorMsg('无可用数据');
@@ -480,8 +537,8 @@ export const ImportSubPage: React.FC<ImportSubPageProps> = ({
             } else if (isCur) {
               stepBadgeClass = 'bg-(--ink-primary) text-(--paper-sheet)';
             }
-            return (
-              <div key={s.num} className="relative z-10 flex flex-col items-center gap-1">
+            const stepContent = (
+              <>
                 <div
                   className={cn(
                     'flex size-6 items-center justify-center rounded-full text-xs font-bold transition-all',
@@ -498,6 +555,26 @@ export const ImportSubPage: React.FC<ImportSubPageProps> = ({
                 >
                   {s.label}
                 </span>
+              </>
+            );
+            if (isDone) {
+              return (
+                <PaperButton
+                  key={s.num}
+                  type="button"
+                  variant="ghost"
+                  size="flush"
+                  onClick={() => setCurrentStep(s.num as WizardStep)}
+                  disabled={isImporting}
+                  className="relative z-10 flex h-auto flex-col items-center gap-1 rounded-(--radius-xs) px-1 py-0.5 font-normal hover:bg-transparent hover:opacity-80"
+                >
+                  {stepContent}
+                </PaperButton>
+              );
+            }
+            return (
+              <div key={s.num} className="relative z-10 flex flex-col items-center gap-1">
+                {stepContent}
               </div>
             );
           })}
@@ -517,17 +594,20 @@ export const ImportSubPage: React.FC<ImportSubPageProps> = ({
           detectedSource={detectedSource}
           onSelectPreset={(presetId) => {
             setSelectedPresetId(presetId);
-            if (parsed.headers.length > 0) {
-              const targetPreset = IMPORT_PRESETS.find((p) => p.id === presetId);
-              setMapping(buildMergedMapping(parsed.headers, targetPreset?.defaultMapping || {}));
+            if (rawFiles.length > 0) {
+              applyPreprocessForSource(rawFiles, presetId as BillSource);
             }
           }}
           rowCount={parsed.rows.length}
           fileName={fileName}
           fileCount={fileCount}
           fileSizeStr={fileSizeStr}
+          selectedFiles={rawFiles.map((f) => ({ name: f.name, size: f.size }))}
+          isParsing={isParsing}
           fileInputRef={fileInputRef}
           onFileChange={handleFileChange}
+          onFilesDrop={(files) => void processSelectedFiles(files)}
+          onRemoveFile={handleRemoveFile}
           onCancel={handleClose}
           onNext={() => setCurrentStep(2)}
         />
@@ -536,6 +616,7 @@ export const ImportSubPage: React.FC<ImportSubPageProps> = ({
       {currentStep === 2 && (
         <ImportStep2Columns
           headers={parsed.headers}
+          sampleRows={parsed.rows.slice(0, 20)}
           mapping={mapping}
           onChangeMapping={setMapping}
           isReimbursementEnabled={isReimbursementEnabled}
@@ -587,6 +668,8 @@ export const ImportSubPage: React.FC<ImportSubPageProps> = ({
           autoCreateAccounts={autoCreateAccounts}
           onChangeAutoCreateAccounts={setAutoCreateAccounts}
           isReimbursementEnabled={isReimbursementEnabled}
+          hasReimbursableRecords={hasReimbursableRecords}
+          newAccountNames={newAccountNames}
           previewData={previewData}
           totalRowsCount={parsed.rows.length}
           effectiveCount={importSummary.records.length}

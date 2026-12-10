@@ -1,13 +1,19 @@
-import React from 'react';
-import { ArrowLeftIcon as ArrowLeft, ArrowRightIcon as ArrowRight } from '@phosphor-icons/react';
+import React, { useState } from 'react';
+import {
+  ArrowLeftIcon as ArrowLeft,
+  ArrowRightIcon as ArrowRight,
+  CaretDownIcon as ChevronDown,
+} from '@phosphor-icons/react';
 import { PaperButton } from '../../ui/PaperButton';
 import { PaperSelect } from '../../ui/PaperSelect';
 import { PaperSwitch } from '../../ui/PaperSwitch';
+import { cn } from '../../../utils/cn';
 import type { CsvColumnMapping } from '../../../domain/import-export/csvMapper';
 import type { BillSource } from '../../../domain/import-export/billNormalizer';
 
 export interface ImportStep2ColumnsProps {
   headers: string[];
+  sampleRows?: string[][];
   mapping: CsvColumnMapping;
   onChangeMapping: (mapping: CsvColumnMapping) => void;
   isReimbursementEnabled: boolean;
@@ -22,8 +28,24 @@ export interface ImportStep2ColumnsProps {
   onNext: () => void;
 }
 
+function getColumnSample(
+  headers: string[],
+  sampleRows: string[][],
+  colName: string | undefined
+): string {
+  if (!colName) return '';
+  const colIdx = headers.indexOf(colName);
+  if (colIdx < 0) return '';
+  for (const row of sampleRows) {
+    const val = row[colIdx]?.trim();
+    if (val && val !== '/') return val;
+  }
+  return '';
+}
+
 export const ImportStep2Columns: React.FC<ImportStep2ColumnsProps> = ({
   headers,
+  sampleRows = [],
   mapping,
   onChangeMapping,
   isReimbursementEnabled,
@@ -37,6 +59,10 @@ export const ImportStep2Columns: React.FC<ImportStep2ColumnsProps> = ({
   onPrev,
   onNext,
 }) => {
+  const isKnownPreset =
+    detectedSource === 'wechat' || detectedSource === 'alipay' || detectedSource === 'elephant';
+  const [showOptionalFields, setShowOptionalFields] = useState(!isKnownPreset);
+
   const colOptions = [
     { label: '（未指定）', value: '' },
     ...headers.map((h) => ({ label: h, value: h })),
@@ -44,52 +70,90 @@ export const ImportStep2Columns: React.FC<ImportStep2ColumnsProps> = ({
 
   const isBillPlatform = detectedSource === 'wechat' || detectedSource === 'alipay';
 
-  const fields = [
-    { key: 'dateCol', label: '日期时间列', required: true, desc: '交易发生时间' },
-    { key: 'amountCol', label: '金额列', required: true, desc: '交易金额数值' },
-    { key: 'typeCol', label: '收支类型列', required: false, desc: '支出 / 收入' },
-    { key: 'categoryCol', label: '分类名称列', required: false, desc: '账单分类名称' },
-    { key: 'accountCol', label: '账户渠道列', required: false, desc: '支付方式 / 账户' },
-    { key: 'noteCol', label: '备注说明列', required: false, desc: '商户或备注信息' },
-    {
-      key: 'reimburseCol',
-      label: '是否报销列',
-      required: false,
-      desc: !isReimbursementEnabled ? '报销标记（设置中已停用报销）' : '报销标记',
-    },
+  const coreFields = [
+    { key: 'dateCol', label: '日期时间列', required: true },
+    { key: 'amountCol', label: '金额列', required: true },
+    { key: 'typeCol', label: '收支类型列', required: false },
+    { key: 'categoryCol', label: '分类名称列', required: false },
   ];
+
+  const optionalFields = [
+    { key: 'accountCol', label: '账户渠道列', required: false },
+    { key: 'noteCol', label: '备注说明列', required: false },
+    ...(isReimbursementEnabled
+      ? [{ key: 'reimburseCol', label: '是否报销列', required: false }]
+      : []),
+  ];
+
+  const renderFieldRow = (field: { key: string; label: string; required: boolean }) => {
+    const mappedCol = (mapping as Record<string, string | undefined>)[field.key] || '';
+    const sample = getColumnSample(headers, sampleRows, mappedCol);
+    return (
+      <div key={field.key} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1 font-semibold text-(--ink-primary)">
+            {field.required && <span className="text-(--color-expense)">*</span>}
+            <span>{field.label}</span>
+          </div>
+          {sample && (
+            <div className="mt-0.5 truncate font-mono text-[10px] text-(--ink-tertiary)">
+              示例：{sample}
+            </div>
+          )}
+        </div>
+        <PaperSelect
+          value={mappedCol}
+          onChange={(e) =>
+            onChangeMapping({
+              ...mapping,
+              [field.key]: e.target.value || undefined,
+            })
+          }
+          containerClassName="max-w-40 shrink-0"
+          className="bg-(--paper-sunken)"
+        >
+          {colOptions.map((opt) => (
+            <option key={opt.value} value={opt.value}>
+              {opt.label}
+            </option>
+          ))}
+        </PaperSelect>
+      </div>
+    );
+  };
 
   return (
     <div className="space-y-4">
       <div className="divide-y divide-(--rule-hairline) rounded-(--radius-md) border border-(--rule-hairline) bg-(--paper-sheet) text-xs shadow-xs">
-        {fields.map((field) => (
-          <div key={field.key} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
-            <div>
-              <div className="flex items-center gap-1 font-semibold text-(--ink-primary)">
-                {field.required && <span className="text-(--color-expense)">*</span>}
-                {field.label}
-              </div>
-              <div className="text-[10px] text-(--ink-tertiary)">{field.desc}</div>
-            </div>
-            <PaperSelect
-              value={(mapping as Record<string, string | undefined>)[field.key] || ''}
-              onChange={(e) =>
-                onChangeMapping({
-                  ...mapping,
-                  [field.key]: e.target.value || undefined,
-                })
-              }
-              containerClassName="max-w-40"
-              className="bg-(--paper-sunken)"
+        {coreFields.map(renderFieldRow)}
+        {isKnownPreset ? (
+          <div>
+            <PaperButton
+              type="button"
+              variant="ghost"
+              size="flush"
+              fullWidth
+              aria-expanded={showOptionalFields}
+              onClick={() => setShowOptionalFields((prev) => !prev)}
+              className="flex h-auto items-center justify-between px-3.5 py-2 font-mono text-[11px] font-medium text-(--ink-secondary) hover:bg-(--paper-hover)/50"
             >
-              {colOptions.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </PaperSelect>
+              <span>更多字段列 ({optionalFields.length})</span>
+              <ChevronDown
+                className={cn(
+                  'size-3.5 text-(--ink-tertiary) transition-transform duration-200',
+                  showOptionalFields && 'rotate-180'
+                )}
+              />
+            </PaperButton>
+            {showOptionalFields && (
+              <div className="divide-y divide-(--rule-hairline) border-t border-(--rule-hairline)">
+                {optionalFields.map(renderFieldRow)}
+              </div>
+            )}
           </div>
-        ))}
+        ) : (
+          optionalFields.map(renderFieldRow)
+        )}
       </div>
 
       {(isBillPlatform || onChangeSkipDuplicates) && (

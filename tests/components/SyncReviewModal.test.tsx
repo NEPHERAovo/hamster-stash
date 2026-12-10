@@ -90,13 +90,13 @@ describe('SyncReviewModal', () => {
     expect(screen.getByText('冲突 1')).toBeInTheDocument();
     expect(screen.getByText('云端下发 1')).toBeInTheDocument();
 
-    const remoteButtons = screen.getAllByRole('button', { name: '采用云端' });
-    expect(remoteButtons[0]).toHaveAttribute('aria-pressed', 'false');
-    fireEvent.click(remoteButtons[0]);
-    expect(remoteButtons[0]).toHaveAttribute('aria-pressed', 'true');
+    const remoteRadios = screen.getAllByRole('radio', { name: /云端/ });
+    expect(remoteRadios[0]).toHaveAttribute('aria-checked', 'false');
+    fireEvent.click(remoteRadios[0]);
+    expect(remoteRadios[0]).toHaveAttribute('aria-checked', 'true');
 
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: '确认合并' }));
+      fireEvent.click(screen.getByRole('button', { name: /确认合并/ }));
     });
 
     expect(onConfirm).toHaveBeenCalledWith({
@@ -261,8 +261,8 @@ describe('SyncReviewModal', () => {
       />
     );
 
-    expect(screen.getByText('深色 · 现代 · pine')).toBeInTheDocument();
-    expect(screen.getByText('浅色 · 纸张 · sage')).toBeInTheDocument();
+    expect(screen.getByText('深色 · 液态玻璃 · 幽林松柏')).toBeInTheDocument();
+    expect(screen.getByText('浅色 · 手帐拟物 · 竹青素笺')).toBeInTheDocument();
     expect(screen.getByText('已启用')).toBeInTheDocument();
     expect(screen.getByText('已停用')).toBeInTheDocument();
   });

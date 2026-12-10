@@ -105,6 +105,16 @@ export function App() {
   const [isLedgerMonthPickerOpen, setIsLedgerMonthPickerOpen] = useState(false);
   const [isLedgerSearching, setIsLedgerSearching] = useState(false);
   const [ledgerMonthDir, setLedgerMonthDir] = useState<'prev' | 'next' | null>(null);
+  const [pendingSyncReviewCount, setPendingSyncReviewCount] = useState(
+    () => syncService.getPendingReviewCount?.() ?? 0
+  );
+
+  useEffect(() => {
+    setPendingSyncReviewCount(syncService.getPendingReviewCount?.() ?? 0);
+    return syncService.subscribePendingReview?.(() => {
+      setPendingSyncReviewCount(syncService.getPendingReviewCount?.() ?? 0);
+    });
+  }, []);
 
   useEffect(() => {
     if (!freshTxId) return;
@@ -574,14 +584,30 @@ export function App() {
         modernTitle="资产"
         onDoubleClick={handleScrollToTop}
         rightAction={
-          <PaperIconButton
-            icon={Settings}
-            size="md"
-            variant="surface"
-            onClick={() => setIsSettingsOpen(true)}
-            title="设置"
-            aria-label="设置"
-          />
+          <div className="relative">
+            <PaperIconButton
+              icon={Settings}
+              size="md"
+              variant="surface"
+              onClick={() => setIsSettingsOpen(true)}
+              title={
+                pendingSyncReviewCount > 0
+                  ? `设置（${pendingSyncReviewCount} 项同步变更待确认）`
+                  : '设置'
+              }
+              aria-label={
+                pendingSyncReviewCount > 0
+                  ? `设置（${pendingSyncReviewCount} 项同步变更待确认）`
+                  : '设置'
+              }
+            />
+            {pendingSyncReviewCount > 0 && (
+              <span
+                className="pointer-events-none absolute top-0.5 right-0.5 size-2 rounded-full bg-(--color-expense) ring-2 ring-(--paper-base)"
+                aria-hidden="true"
+              />
+            )}
+          </div>
         }
       />
     );

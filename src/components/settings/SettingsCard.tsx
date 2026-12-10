@@ -1,11 +1,29 @@
-import React, { useState } from 'react';
-import { SlidersHorizontalIcon as SlidersHorizontal, ReceiptIcon as ReceiptText, CalendarCheckIcon as CalendarClock, TargetIcon as Target, TagIcon as Tags, DatabaseIcon as Database, SquaresFourIcon as Blocks, TrashIcon as Trash2, ArrowsClockwiseIcon as RefreshCw, DownloadSimpleIcon as Download, FlaskIcon as Flask, ArrowUpRightIcon as ArrowUpRight, GithubLogoIcon as GithubLogo } from '@phosphor-icons/react';
+import React, { useEffect, useState } from 'react';
+import {
+  SlidersHorizontalIcon as SlidersHorizontal,
+  ReceiptIcon as ReceiptText,
+  CalendarCheckIcon as CalendarClock,
+  TargetIcon as Target,
+  CoinsIcon as Coins,
+  TagIcon as Tags,
+  DatabaseIcon as Database,
+  SquaresFourIcon as Blocks,
+  TrashIcon as Trash2,
+  ArrowsClockwiseIcon as RefreshCw,
+  DownloadSimpleIcon as Download,
+  FlaskIcon as Flask,
+  ArrowUpRightIcon as ArrowUpRight,
+  GithubLogoIcon as GithubLogo,
+  CaretDownIcon as ChevronDown,
+} from '@phosphor-icons/react';
 import { dataLifecycleService } from '../../domain/data/dataLifecycleService';
+import { syncService } from '../../domain/sync/syncService';
 import { isSandboxModeActive, setSandboxMode, resetSandboxData } from '../../core/db/schema';
 import { useAccountStore } from '../../stores/useAccountStore';
 import { useLedgerStore } from '../../stores/useLedgerStore';
 import { reloadAllDomainStores } from '../../stores/appCoordinator';
 import { toast } from '../../stores/useToastStore';
+import { confirmAction } from '../../stores/useConfirmStore';
 import { useThemeStore } from '../../stores/useThemeStore';
 import { usePreferenceStore } from '../../stores/usePreferenceStore';
 import { usePwaStore } from '../../stores/usePwaStore';
@@ -16,7 +34,6 @@ import { PaperSwitch } from '../ui/PaperSwitch';
 import { PaperButton } from '../ui/PaperButton';
 import { PaperInput } from '../ui/PaperInput';
 import { PaperChip } from '../ui/PaperChip';
-import { PaperCard } from '../ui/PaperCard';
 import { SettingSection, SettingRow } from '../ui/SettingList';
 import { ClearAllDataModal } from './ClearAllDataModal';
 import { PwaInstallGuideModal } from './PwaInstallGuideModal';
@@ -70,6 +87,16 @@ export const SettingsCard: React.FC<SettingsCardProps> = ({
   const [isAboutExpanded, setIsAboutExpanded] = useState(false);
   const [isClearAllOpen, setIsClearAllOpen] = useState(false);
   const [isInstallGuideOpen, setIsInstallGuideOpen] = useState(false);
+  const [pendingReviewCount, setPendingReviewCount] = useState(
+    () => syncService.getPendingReviewCount?.() ?? 0
+  );
+
+  useEffect(() => {
+    setPendingReviewCount(syncService.getPendingReviewCount?.() ?? 0);
+    return syncService.subscribePendingReview?.(() => {
+      setPendingReviewCount(syncService.getPendingReviewCount?.() ?? 0);
+    });
+  }, []);
 
   const openMajorModal = () => {
     setMajorInput(String(majorThresholdYuan));
@@ -116,48 +143,55 @@ export const SettingsCard: React.FC<SettingsCardProps> = ({
     await reloadAllDomainStores({ includeSettings: true, syncPlugins: true });
   };
 
+  const handleResetSandbox = async () => {
+    const confirmed = await confirmAction({
+      title: '重置演示数据',
+      message: '将清空当前沙盒内的修改并重新生成演示账单与账户，是否继续？',
+      confirmText: '确认重置',
+      cancelText: '取消',
+      isDestructive: true,
+    });
+    if (!confirmed) return;
+    await resetSandboxData();
+  };
+
   return (
     <div className="mb-8 space-y-3.5 select-none">
-      <div className="px-1 font-mono text-xs tracking-wider text-(--ink-tertiary) uppercase">
-        <span>外观风格</span>
-      </div>
+      <SettingSection title="外观" uppercase>
+        <div className="space-y-2 py-2.5">
+          <div className="text-[13px] font-medium text-(--ink-primary)">外观风格</div>
+          <SegToggle
+            options={[
+              { value: 'modern', label: '液态玻璃' },
+              { value: 'paper', label: '手帐拟物' },
+            ]}
+            value={uiStyle}
+            onChange={setUiStyle}
+            size="sm"
+          />
+        </div>
 
-      <SegToggle
-        options={[
-          { value: 'modern', label: '液态玻璃' },
-          { value: 'paper', label: '手帐拟物' },
-        ]}
-        value={uiStyle}
-        onChange={setUiStyle}
-        size="sm"
-      />
+        <div className="space-y-2 py-2.5">
+          <div className="text-[13px] font-medium text-(--ink-primary)">色彩模式</div>
+          <SegToggle
+            options={[
+              { value: 'light', label: '浅色' },
+              { value: 'dark', label: '深色' },
+              { value: 'auto', label: '跟随系统' },
+            ]}
+            value={colorMode}
+            onChange={setColorMode}
+            size="sm"
+          />
+        </div>
 
-      <div className="px-1 pt-1 font-mono text-xs tracking-wider text-(--ink-tertiary) uppercase">
-        <span>色彩模式</span>
-      </div>
-
-      <SegToggle
-        options={[
-          { value: 'light', label: '浅色' },
-          { value: 'dark', label: '深色' },
-          { value: 'auto', label: '跟随系统' },
-        ]}
-        value={colorMode}
-        onChange={setColorMode}
-        size="sm"
-      />
-
-      {uiStyle === 'paper' && (
-        <>
-          <div className="px-1 pt-1 font-mono text-xs tracking-wider text-(--ink-tertiary) uppercase">
-            <span>配色主题</span>
-          </div>
-
-          <PaperCard rounded="md" padding="sm" className="shadow-xs">
+        {uiStyle === 'paper' && (
+          <div className="space-y-2 py-2.5">
+            <div className="text-[13px] font-medium text-(--ink-primary)">配色主题</div>
             <ThemeSelector />
-          </PaperCard>
-        </>
-      )}
+          </div>
+        )}
+      </SettingSection>
 
       <SettingSection title="记账偏好" uppercase>
         <SettingRow
@@ -213,7 +247,7 @@ export const SettingsCard: React.FC<SettingsCardProps> = ({
         />
         {isBudgetEnabled && (
           <SettingRow
-            icon={<SlidersHorizontal className="stroke-1.75 size-3.5" />}
+            icon={<Coins className="stroke-1.75 size-3.5" />}
             title="月度默认预算"
             value={<span>{monthlyBudgetCents ? `¥${centsToYuan(monthlyBudgetCents)}` : '未设置'}</span>}
             onClick={() => setIsBudgetModalOpen(true)}
@@ -222,10 +256,17 @@ export const SettingsCard: React.FC<SettingsCardProps> = ({
         )}
       </SettingSection>
 
-      <SettingSection title="数据与备份" uppercase>
+      <SettingSection title="数据" uppercase>
         <SettingRow
           icon={<Database className="stroke-1.75 size-3.5" />}
           title="数据与备份"
+          value={
+            pendingReviewCount > 0 ? (
+              <span className="rounded-full bg-(--color-expense-bg) px-1.5 py-0.5 text-[10px] font-semibold text-(--color-expense)">
+                待确认 {pendingReviewCount}
+              </span>
+            ) : undefined
+          }
           onClick={onOpenDataManage}
           chevron
         />
@@ -241,7 +282,7 @@ export const SettingsCard: React.FC<SettingsCardProps> = ({
                 <PaperButton
                   variant="ghost"
                   size="xs"
-                  onClick={() => void resetSandboxData()}
+                  onClick={() => void handleResetSandbox()}
                 >
                   重置演示数据
                 </PaperButton>
@@ -284,7 +325,6 @@ export const SettingsCard: React.FC<SettingsCardProps> = ({
               {isChecking && <span>检查中...</span>}
             </>
           }
-          chevron
           onClick={async () => {
             if (needRefresh) {
               await applyUpdate();
@@ -304,17 +344,27 @@ export const SettingsCard: React.FC<SettingsCardProps> = ({
           <SettingRow
             className="py-3"
             icon={
-              <div className="flex size-7 shrink-0 items-center justify-center overflow-hidden rounded-(--badge-radius) border border-(--rule-hairline) bg-(--paper-sunken)">
-                <img src="/pwa-64x64.png" alt="仓鼠囤囤" className="size-full object-cover" />
-              </div>
+              <img
+                src="/pwa-64x64.png"
+                alt="仓鼠囤囤"
+                className="size-full rounded-[inherit] object-cover"
+              />
             }
             title="关于"
             value={<span>v{__APP_VERSION__}</span>}
-            chevron
+            right={
+              <ChevronDown
+                className={cn(
+                  'size-3.5 text-(--ink-tertiary) transition-transform duration-200',
+                  isAboutExpanded && 'rotate-180'
+                )}
+              />
+            }
+            ariaExpanded={isAboutExpanded}
             onClick={() => setIsAboutExpanded((prev) => !prev)}
           />
           {isAboutExpanded && (
-            <div className="space-y-2.5 pb-2.5 pl-8.5">
+            <div className="space-y-2.5 pb-2.5 pl-10">
               <p className="font-mono text-[11px] leading-relaxed text-(--ink-tertiary)">
                 个人账本 - 日常收支、物品收纳、资产管理。
               </p>
@@ -362,7 +412,6 @@ export const SettingsCard: React.FC<SettingsCardProps> = ({
                     </span>
                   </div>
                 }
-                description={p.manifest.description}
                 right={
                   <PaperSwitch
                     checked={isEnabled}
