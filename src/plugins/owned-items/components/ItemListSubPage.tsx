@@ -6,6 +6,7 @@ import {
   centsToYuan,
   cn,
   IconBadge,
+  PaperButton,
   PaperCard,
   PaperSummaryCard,
   PaperSelect,
@@ -37,6 +38,7 @@ const SORT_OPTIONS: PaperSelectOption[] = [
 
 export const ItemListSubPage: React.FC = () => {
   const items = usePluginItemStore((s) => s.items);
+  const loading = usePluginItemStore((s) => s.loading);
   const sortOption = usePluginItemStore((s) => s.sortOption);
   const setSortOption = usePluginItemStore((s) => s.setSortOption);
   const transactions = useHostTransactions();
@@ -50,31 +52,42 @@ export const ItemListSubPage: React.FC = () => {
   }, [items, transactions]);
 
   const overallSummary = useMemo(() => {
-    const soldItems = items.filter((i) => isItemDisposed(i.status));
-
-    const m = computeOverallItemMetrics(items, transactions, metricsMap);
-    return {
-      ...m,
-      soldCount: soldItems.length,
-      totalCount: items.length,
-    };
+    return computeOverallItemMetrics(items, transactions, metricsMap);
   }, [items, transactions, metricsMap]);
 
+  const kindScopedItems = useMemo(() => {
+    if (kindFilter === 'all') return items;
+    if (kindFilter === 'subscription') {
+      return items.filter((i) => i.kind === 'subscription');
+    }
+    return items.filter((i) => !i.kind || i.kind === 'physical');
+  }, [items, kindFilter]);
+
+  const tabCounts = useMemo(() => {
+    let usingCount = 0;
+    let soldCount = 0;
+    for (const item of kindScopedItems) {
+      if (isItemDisposed(item.status)) {
+        soldCount += 1;
+      } else {
+        usingCount += 1;
+      }
+    }
+    return {
+      usingCount,
+      soldCount,
+      totalCount: kindScopedItems.length,
+    };
+  }, [kindScopedItems]);
+
   const filteredItems = useMemo(() => {
-    const filtered = items.filter((i) => {
-      const matchKind =
-        kindFilter === 'all' ||
-        (kindFilter === 'physical' && (!i.kind || i.kind === 'physical')) ||
-        (kindFilter === 'subscription' && i.kind === 'subscription');
-
-      if (!matchKind) return false;
-
+    const filtered = kindScopedItems.filter((i) => {
       if (activeTab === 'all') return true;
       if (activeTab === 'sold') return isItemDisposed(i.status);
       return !isItemDisposed(i.status);
     });
     return sortItems(filtered, metricsMap, sortOption);
-  }, [items, activeTab, kindFilter, metricsMap, sortOption]);
+  }, [kindScopedItems, activeTab, metricsMap, sortOption]);
 
   const getPhysicalStatusLabel = (status: ItemStatus): string => {
     if (status === 'idle') return '闲置';
@@ -118,6 +131,124 @@ export const ItemListSubPage: React.FC = () => {
     }
   };
 
+  let listBody: React.ReactNode;
+  if (loading && items.length === 0) {
+    listBody = (
+      <div className="space-y-2.5">
+        {[0, 1, 2].map((idx) => (
+          <div
+            key={idx}
+            className="h-24 animate-pulse rounded-(--radius-md) border border-(--rule-hairline) bg-(--paper-sunken)/50"
+          />
+        ))}
+      </div>
+    );
+  } else if (filteredItems.length > 0) {
+    listBody = (
+      <div className="space-y-2.5">
+        {filteredItems.map((item) => {
+          const metrics = metricsMap.get(item.id) ?? computeItemMetrics(item, transactions);
+          const isSub = item.kind === 'subscription';
+          let dateMetaText = `${item.buyDate} 购入 · 已使用 ${metrics.holdingDays} 天`;
+          if (item.endDate) {
+            dateMetaText = `${item.buyDate} ~ ${item.endDate} · 共 ${metrics.holdingDays} 天`;
+          } else if (isSub) {
+            dateMetaText = `${item.buyDate} 起订 · 订阅 ${metrics.holdingDays} 天`;
+          }
+
+          return (
+            <PaperCard
+              key={item.id}
+              rounded="md"
+              interactive
+              onClick={() => openSubPage('item-detail', { itemId: item.id })}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  openSubPage('item-detail', { itemId: item.id });
+                }
+              }}
+              className="active:scale-0.995 relative w-full p-3.5 shadow-xs hover:border-(--rule-strong)"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <IconBadge icon={item.icon} size="md" />
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 truncate">
+                      <span className="truncate text-sm leading-snug font-semibold text-(--ink-solid)">
+                        {item.name}
+                      </span>
+                      {isSub && (
+                        <span className="py-0.2 rounded-full border border-(--rule-hairline) bg-(--paper-sunken) px-1.5 font-mono text-[9px] text-(--ink-tertiary)">
+                          {formatCycle(item.billingCycle) || '订阅'}
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-0.5 font-mono text-[10px] text-(--ink-tertiary)">
+                      {dateMetaText}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="shrink-0 pt-0.5">
+                  {getStatusStamp(item)}
+                </div>
+              </div>
+
+              <div className="my-2.5 border-t border-dashed border-(--rule-hairline)" />
+
+              <div className="flex items-center justify-between font-mono text-xs">
+                <div>
+                  <span className="text-[10px] text-(--ink-tertiary)">日均成本 </span>
+                  <span className="text-sm font-bold text-(--ink-solid) tabular-nums">
+                    ¥{centsToYuan(metrics.dailyCost)}
+                  </span>
+                  <span className="text-[10px] text-(--ink-tertiary)">/天</span>
+                </div>
+
+                <div className="text-right">
+                  <span className="text-[10px] text-(--ink-tertiary)">
+                    {item.status === 'sold' ? '售出回款 ' : '累计投入 '}
+                  </span>
+                  <span className="font-bold text-(--ink-primary) tabular-nums">
+                    ¥{centsToYuan(item.status === 'sold' ? metrics.recoveredAmount : metrics.grossCost)}
+                  </span>
+                  {item.status === 'sold' && metrics.retentionRate !== null && metrics.retentionRate > 0 && (
+                    <span className="ml-1 text-[10px] font-semibold text-(--color-income)">
+                      ({metrics.retentionRate}%)
+                    </span>
+                  )}
+                </div>
+              </div>
+            </PaperCard>
+          );
+        })}
+      </div>
+    );
+  } else {
+    listBody = (
+      <div className="space-y-2.5 py-12 text-center text-xs text-(--ink-tertiary)">
+        <Package className="stroke-1.2 mx-auto size-8 text-(--ink-tertiary) opacity-40" />
+        <p>{items.length > 0 ? '当前筛选条件下暂无记录' : '暂无记录'}</p>
+        {items.length > 0 && (kindFilter !== 'all' || activeTab !== 'all') && (
+          <PaperButton
+            type="button"
+            variant="secondary"
+            size="xs"
+            onClick={() => {
+              setKindFilter('all');
+              setActiveTab('all');
+            }}
+          >
+            查看全部
+          </PaperButton>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="w-full pb-20 select-none">
       <div className="space-y-3.5 px-4 pt-2">
@@ -136,7 +267,7 @@ export const ItemListSubPage: React.FC = () => {
             <div className="grid grid-cols-2 divide-x divide-dashed divide-(--rule-hairline) pt-1">
               <div>
                 <div className="font-mono text-[10px] text-(--ink-tertiary)">日均成本</div>
-                <div className="mt-0.5 font-mono text-xl font-bold text-(--color-income) tabular-nums sm:text-2xl">
+                <div className="mt-0.5 font-mono text-xl font-bold text-(--color-accent) tabular-nums sm:text-2xl">
                   ¥{centsToYuan(overallSummary.totalUsingDailyCost)}
                   <span className="ml-0.5 text-xs font-normal text-(--ink-tertiary)">/天</span>
                 </div>
@@ -184,9 +315,17 @@ export const ItemListSubPage: React.FC = () => {
 
             <SegToggle
               options={[
-                { value: 'using', label: '在用', count: overallSummary.usingCount },
-                { value: 'sold', label: '已出', count: overallSummary.soldCount },
-                { value: 'all', label: '全部', count: overallSummary.totalCount },
+                {
+                  value: 'using',
+                  label: kindFilter === 'subscription' ? '在订' : '持有',
+                  count: tabCounts.usingCount,
+                },
+                {
+                  value: 'sold',
+                  label: kindFilter === 'subscription' ? '已退' : '已处置',
+                  count: tabCounts.soldCount,
+                },
+                { value: 'all', label: '全部', count: tabCounts.totalCount },
               ]}
               value={activeTab}
               onChange={(val) => setActiveTab(val as FilterTab)}
@@ -195,88 +334,7 @@ export const ItemListSubPage: React.FC = () => {
             />
           </div>
 
-          {filteredItems.length > 0 ? (
-            <div className="space-y-2.5">
-              {filteredItems.map((item) => {
-                const metrics = metricsMap.get(item.id) ?? computeItemMetrics(item, transactions);
-                const isSub = item.kind === 'subscription';
-
-                return (
-                  <PaperCard
-                    key={item.id}
-                    rounded="md"
-                    interactive
-                    onClick={() => openSubPage('item-detail', { itemId: item.id })}
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        openSubPage('item-detail', { itemId: item.id });
-                      }
-                    }}
-                    className="active:scale-0.995 relative w-full p-3.5 shadow-xs hover:border-(--rule-strong)"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex min-w-0 items-center gap-2.5">
-                        <IconBadge icon={item.icon} size="md" />
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5 truncate">
-                            <span className="truncate text-sm leading-snug font-semibold text-(--ink-solid)">
-                              {item.name}
-                            </span>
-                            {isSub && (
-                              <span className="py-0.2 rounded-full border border-(--rule-hairline) bg-(--paper-sunken) px-1.5 font-mono text-[9px] text-(--ink-tertiary)">
-                                {formatCycle(item.billingCycle) || '订阅'}
-                              </span>
-                            )}
-                          </div>
-                          <div className="mt-0.5 font-mono text-[10px] text-(--ink-tertiary)">
-                            {isSub ? `${item.buyDate} 起订 · 订阅 ${metrics.holdingDays} 天` : `${item.buyDate} 购入 · 已使用 ${metrics.holdingDays} 天`}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="shrink-0 pt-0.5">
-                        {getStatusStamp(item)}
-                      </div>
-                    </div>
-
-                    <div className="my-2.5 border-t border-dashed border-(--rule-hairline)" />
-
-                    <div className="flex items-center justify-between font-mono text-xs">
-                      <div>
-                        <span className="text-[10px] text-(--ink-tertiary)">日均成本 </span>
-                        <span className="text-sm font-bold text-(--color-income) tabular-nums">
-                          ¥{centsToYuan(metrics.dailyCost)}
-                        </span>
-                        <span className="text-[10px] text-(--ink-tertiary)">/天</span>
-                      </div>
-
-                      <div className="text-right">
-                        <span className="text-[10px] text-(--ink-tertiary)">
-                          {item.status === 'sold' ? '售出回款 ' : '累计投入 '}
-                        </span>
-                        <span className="font-bold text-(--ink-primary) tabular-nums">
-                          ¥{centsToYuan(item.status === 'sold' ? metrics.recoveredAmount : metrics.grossCost)}
-                        </span>
-                        {item.status === 'sold' && metrics.retentionRate !== null && metrics.retentionRate > 0 && (
-                          <span className="ml-1 text-[10px] font-semibold text-(--color-income)">
-                            ({metrics.retentionRate}%)
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </PaperCard>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="space-y-2 py-12 text-center text-xs text-(--ink-tertiary)">
-              <Package className="stroke-1.2 mx-auto size-8 text-(--ink-tertiary) opacity-40" />
-              <p>暂无记录</p>
-            </div>
-          )}
+          {listBody}
         </div>
       </div>
     </div>

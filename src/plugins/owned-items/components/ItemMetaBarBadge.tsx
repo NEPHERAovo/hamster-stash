@@ -1,6 +1,6 @@
 import React from 'react';
 import { PackageIcon as Package, CaretDownIcon as CaretDown } from '@phosphor-icons/react';
-import { PaperChip } from '../../../plugin-sdk';
+import { cn, PaperChip } from '../../../plugin-sdk';
 import { usePluginItemStore } from '../store/usePluginItemStore';
 import { getOwnedItemExt } from '../types';
 
@@ -59,12 +59,24 @@ export const ItemMetaBarBadge: React.FC<ItemMetaBarBadgeProps> = ({ context }) =
       <span aria-hidden="true" className="metadata-sep shrink-0 text-(--ink-faint) select-none">·</span>
 
       <PaperChip
-        selected={isActive || isTrayOpen}
+        selected={isActive}
         leftIcon={<Package className="stroke-1.8 size-3 shrink-0 opacity-75" />}
-        rightIcon={<CaretDown className="size-3.5 shrink-0 opacity-70" weight="bold" />}
+        rightIcon={
+          <CaretDown
+            className={cn(
+              'size-3.5 shrink-0 opacity-70 transition-transform duration-150',
+              isTrayOpen && 'rotate-180'
+            )}
+            weight="bold"
+          />
+        }
         onClick={toggleTray}
         title={badgeTitle}
-        className="max-w-28 shrink-0"
+        aria-expanded={isTrayOpen}
+        className={cn(
+          'max-w-28 shrink-0',
+          !isActive && isTrayOpen && 'border-(--ink-primary)/50 bg-(--paper-hover) text-(--ink-primary)'
+        )}
       >
         <span className="max-w-20 truncate">{displayText}</span>
       </PaperChip>

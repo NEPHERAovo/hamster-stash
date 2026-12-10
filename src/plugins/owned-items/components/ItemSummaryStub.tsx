@@ -31,12 +31,6 @@ function resolveStampColorClass(disposed: boolean, status: ItemStatus): string {
   return 'text-(--color-income)';
 }
 
-function resolveRecoveredTitle(status: ItemStatus): string {
-  if (status === 'gifted') return '已赠';
-  if (status === 'scrapped') return '报废';
-  return '回款收益';
-}
-
 function formatCycle(cycle?: string): string {
   switch (cycle) {
     case 'monthly':
@@ -61,7 +55,12 @@ export const ItemSummaryStub: React.FC<ItemSummaryStubProps> = ({
   const disposed = isItemDisposed(item.status);
   const statusLabel = resolveStatusLabel(isSub, disposed, item.status);
   const stampColorClass = resolveStampColorClass(disposed, item.status);
-  const recoveredTitle = resolveRecoveredTitle(item.status);
+  let dateSummaryText = `${item.buyDate} 购入 · 已使用 ${metrics.holdingDays} 天`;
+  if (item.endDate) {
+    dateSummaryText = `${item.buyDate} ~ ${item.endDate} · 共 ${metrics.holdingDays} 天`;
+  } else if (isSub) {
+    dateSummaryText = `${item.buyDate} 起订 · 订阅 ${metrics.holdingDays} 天`;
+  }
 
   return (
     <PaperSummaryCard className="pb-4">
@@ -74,10 +73,8 @@ export const ItemSummaryStub: React.FC<ItemSummaryStubProps> = ({
                 {item.name}
               </h2>
               <div className="mt-0.5 font-mono text-[10px] text-(--ink-tertiary)">
-                {isSub
-                  ? `${item.buyDate} 起订 · 订阅 ${metrics.holdingDays} 天`
-                  : `${item.buyDate} 购入 · 已使用 ${metrics.holdingDays} 天`}
-                {isSub && item.nextRenewalDate && ` · 下期 ${item.nextRenewalDate}`}
+                {dateSummaryText}
+                {isSub && !disposed && item.nextRenewalDate && ` · 下期 ${item.nextRenewalDate}`}
               </div>
             </div>
           </div>
@@ -92,7 +89,7 @@ export const ItemSummaryStub: React.FC<ItemSummaryStubProps> = ({
         <div className="border-t border-dashed border-(--rule-hairline) pt-2">
           <div className="font-mono text-[10px] text-(--ink-tertiary)">日均成本</div>
           <div className="mt-0.5 flex items-baseline gap-1">
-            <span className="font-mono text-3xl font-bold tracking-tight text-(--color-income) tabular-nums sm:text-4xl">
+            <span className="font-mono text-3xl font-bold tracking-tight text-(--color-accent) tabular-nums sm:text-4xl">
               ¥{centsToYuan(metrics.dailyCost)}
             </span>
             <span className="font-mono text-xs text-(--ink-tertiary)">/天</span>
@@ -118,9 +115,14 @@ export const ItemSummaryStub: React.FC<ItemSummaryStubProps> = ({
             </div>
           ) : (
             <div>
-              <div className="font-mono text-[9px] text-(--ink-tertiary)">{recoveredTitle}</div>
-              <div className="mt-0.5 font-mono text-xs font-bold text-(--color-income) tabular-nums">
-                ¥{centsToYuan(metrics.recoveredAmount)}
+              <div className="font-mono text-[9px] text-(--ink-tertiary)">回款收益</div>
+              <div
+                className={cn(
+                  'mt-0.5 font-mono text-xs font-bold tabular-nums',
+                  metrics.recoveredAmount > 0 ? 'text-(--color-income)' : 'text-(--ink-tertiary)'
+                )}
+              >
+                {metrics.recoveredAmount > 0 ? `¥${centsToYuan(metrics.recoveredAmount)}` : '-'}
               </div>
             </div>
           )}
@@ -144,14 +146,21 @@ export const ItemSummaryStub: React.FC<ItemSummaryStubProps> = ({
           {isSub ? (
             <div>
               <div className="font-mono text-[9px] text-(--ink-tertiary)">扣费笔数</div>
-              <div className="mt-0.5 font-mono text-xs font-bold text-(--color-income) tabular-nums">
+              <div className="mt-0.5 font-mono text-xs font-bold text-(--ink-solid) tabular-nums">
                 {transactionCount}笔
               </div>
             </div>
           ) : (
             <div>
               <div className="font-mono text-[9px] text-(--ink-tertiary)">保值率</div>
-              <div className="mt-0.5 font-mono text-xs font-bold text-(--color-income) tabular-nums">
+              <div
+                className={cn(
+                  'mt-0.5 font-mono text-xs font-bold tabular-nums',
+                  metrics.recoveredAmount > 0 && metrics.retentionRate !== null
+                    ? 'text-(--color-income)'
+                    : 'text-(--ink-tertiary)'
+                )}
+              >
                 {metrics.recoveredAmount > 0 && metrics.retentionRate !== null
                   ? `${metrics.retentionRate}%`
                   : '-'}

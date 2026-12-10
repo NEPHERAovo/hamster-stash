@@ -1,5 +1,9 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import { CheckIcon as Check, DotsThreeIcon as DotsThree, MagnifyingGlassIcon as Search } from '@phosphor-icons/react';
+import React, { useState, useEffect, useMemo, useId } from 'react';
+import {
+  CheckIcon as Check,
+  CaretRightIcon as ChevronRight,
+  MagnifyingGlassIcon as Search,
+} from '@phosphor-icons/react';
 import {
   useHostAccounts,
   useHostCategories,
@@ -7,16 +11,16 @@ import {
   useHostTransactionActions,
   yuanToCents,
   centsToYuan,
-  getCategoryIcon,
+  getIconLabel,
   toast,
   dayjs,
   todayDate,
   cn,
+  IconBadge,
   SegToggle,
   PaperButton,
   IosHapticSwitchOverlay,
   triggerHaptic,
-  PaperIconButton,
   PaperInput,
   PaperSelect,
   PaperModal,
@@ -57,43 +61,9 @@ function calculateNextRenewalDate(startDate: string, cycle: SubscriptionCycle): 
   }
 }
 
-const POPULAR_ITEM_ICONS = [
-  'box',
-  'smartphone',
-  'laptop',
-  'camera',
-  'headphones',
-  'gamepad',
-  'watch',
-  'tv',
-  'car',
-  'bike',
-  'armchair',
-  'gift',
-  'shirt',
-  'bag',
-  'wrench',
-];
-
-const POPULAR_SUB_ICONS = [
-  'credit-card',
-  'receipt',
-  'sparkles',
-  'clapperboard',
-  'music',
-  'cloud',
-  'shield-check',
-  'globe',
-  'book-open',
-  'graduation-cap',
-  'wrench',
-  'tv',
-  'gamepad',
-  'lightning',
-  'smartphone',
-];
-
 export const ItemFormModal: React.FC<ItemFormModalProps> = ({ onClose, params }) => {
+  const nameInputId = useId();
+  const noteInputId = useId();
   const storeItems = usePluginItemStore((s) => s.items);
   const editingItem = params?.itemId
     ? storeItems.find((i) => i.id === params.itemId) ?? params?.item
@@ -295,22 +265,16 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({ onClose, params })
 
   const [isIconPickerOpen, setIsIconPickerOpen] = useState(false);
 
-  const baseIcons = kind === 'subscription' ? POPULAR_SUB_ICONS : POPULAR_ITEM_ICONS;
-  const currentIconChoices = useMemo(() => {
-    if (icon && !baseIcons.includes(icon)) {
-      return [icon, ...baseIcons.slice(0, 14)];
-    }
-    return baseIcons.slice(0, 15);
-  }, [baseIcons, icon]);
-
   const getModalTitle = () => {
     if (editingItem) {
-      if (editingItem.kind === 'subscription') return '编辑订阅';
+      if (kind === 'subscription') return '编辑订阅';
       return '编辑物品';
     }
     if (kind === 'subscription') return '新建订阅';
     return '新建物品';
   };
+
+  const isDateSyncedFromBill = !editingItem && expenseSource === 'existing';
 
   return (
     <PaperModal
@@ -347,56 +311,43 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({ onClose, params })
           />
         </div>
 
-        <div>
-          <label className="mb-1 block font-mono text-[11px] text-(--ink-tertiary)">
-            {kind === 'subscription' ? '服务名称' : '物品名称'}
-          </label>
-          <PaperInput
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder={kind === 'subscription' ? '输入服务名称' : '输入物品名称'}
-          />
-        </div>
-
-        <div>
-          <label className="mb-1.5 block font-mono text-[11px] text-(--ink-tertiary)">
-            图标
-          </label>
-          <div className="grid grid-cols-8 gap-1.5">
-            {currentIconChoices.map((ic) => {
-              const IconComp = getCategoryIcon(ic);
-              const isSelected = icon === ic;
-              return (
-                <PaperIconButton
-                  key={ic}
-                  icon={IconComp}
-                  size="md"
-                  variant={isSelected ? 'primary' : 'sunken'}
-                  className={cn(
-                    'flex aspect-square h-auto w-full items-center justify-center transition-all',
-                    isSelected && 'ring-1 ring-(--color-income)'
-                  )}
-                  onClick={() => setIcon(ic)}
-                  title={ic}
-                  aria-label={ic}
-                />
-              );
-            })}
-            <PaperIconButton
-              icon={DotsThree}
-              size="md"
-              variant="sunken"
-              className="flex aspect-square h-auto w-full items-center justify-center text-(--ink-tertiary) hover:text-(--ink-primary)"
-              onClick={() => setIsIconPickerOpen(true)}
-              title="更多图标"
-              aria-label="更多图标"
+        <div className="grid grid-cols-[1fr_auto] items-end gap-2.5">
+          <div className="min-w-0">
+            <label
+              htmlFor={nameInputId}
+              className="mb-1 block font-mono text-[11px] text-(--ink-tertiary)"
+            >
+              {kind === 'subscription' ? '服务名称' : '物品名称'}
+            </label>
+            <PaperInput
+              id={nameInputId}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder={kind === 'subscription' ? '输入服务名称' : '输入物品名称'}
             />
           </div>
+
+          <PaperButton
+            type="button"
+            variant="sunken"
+            size="sm"
+            onClick={() => setIsIconPickerOpen(true)}
+            aria-label={`选择图标，当前为${getIconLabel(icon)}`}
+            title={`更换图标（${getIconLabel(icon)}）`}
+            className="h-9.5 gap-1.5 px-2.5 font-normal"
+          >
+            <IconBadge icon={icon} size="sm" tone="neutral" />
+            <ChevronRight className="size-3 text-(--ink-tertiary)" />
+          </PaperButton>
+
           <PaperIconPickerModal
             isOpen={isIconPickerOpen}
             onClose={() => setIsIconPickerOpen(false)}
             selectedIcon={icon}
-            onSelect={(newIcon) => setIcon(newIcon)}
+            onSelect={(newIcon) => {
+              setIcon(newIcon);
+              setIsIconPickerOpen(false);
+            }}
           />
         </div>
 
@@ -422,7 +373,7 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({ onClose, params })
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="mb-1 block font-mono text-[11px] text-(--ink-tertiary)">
-                    {kind === 'subscription' ? '首次支出' : '购入金额'}
+                    {kind === 'subscription' ? '本次扣费' : '购入金额'}
                   </label>
                   <AmountInput
                     size="sm"
@@ -467,7 +418,7 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({ onClose, params })
                   onClear={() => setBillSearchQuery('')}
                 />
 
-                <div className="max-h-36 space-y-1 overflow-y-auto pr-0.5">
+                <div className="max-h-40 space-y-1.5 overflow-y-auto pr-0.5">
                   {candidateExpenseTxs.length === 0 ? (
                     <div className="py-4 text-center font-mono text-xs text-(--ink-tertiary)">
                       暂无未关联物品的消费记录
@@ -481,8 +432,8 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({ onClose, params })
                         <PaperButton
                           key={tx.id}
                           type="button"
-                          variant={isSelected ? 'sunken' : 'ghost'}
-                          size="compact"
+                          variant="ghost"
+                          size="flush"
                           fullWidth
                           onClick={() => {
                             setSelectedExpenseId(tx.id);
@@ -495,19 +446,35 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({ onClose, params })
                               setNextRenewalDate(calculateNextRenewalDate(tx.date, billingCycle));
                             }
                           }}
-                          className="h-auto justify-between px-2.5 py-2 text-left font-normal"
+                          className={cn(
+                            'flex h-auto items-center justify-between rounded-(--radius-sm) border p-2 text-left font-normal transition-colors',
+                            isSelected
+                              ? 'border-(--color-accent) bg-(--paper-sunken)'
+                              : 'border-(--rule-hairline) bg-(--paper-sunken)/40 hover:border-(--border-strong) hover:bg-(--paper-hover)'
+                          )}
                         >
-                          <div className="min-w-0 flex-1 pr-2">
-                            <div className="truncate text-xs font-medium text-(--ink-primary)">
-                              {tx.note || cat?.name || '支出'}
-                            </div>
-                            <div className="font-mono text-[10px] text-(--ink-tertiary)">
-                              {tx.date} · {acct?.name || '账户'}
+                          <div className="flex min-w-0 flex-1 items-center gap-2 pr-2">
+                            <IconBadge
+                              icon={cat?.icon || 'squares-four'}
+                              size="sm"
+                              tone="solid"
+                              surface="sheet"
+                            />
+                            <div className="min-w-0">
+                              <div className="truncate text-xs font-medium text-(--ink-primary)">
+                                {tx.note || cat?.name || '支出'}
+                              </div>
+                              <div className="font-mono text-[10px] text-(--ink-tertiary)">
+                                {tx.date} · {acct?.name || '账户'}
+                              </div>
                             </div>
                           </div>
-                          <span className="shrink-0 font-mono text-xs font-semibold text-(--ink-solid) tabular-nums">
-                            -¥{centsToYuan(tx.amount)}
-                          </span>
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            <span className="font-mono text-xs font-semibold text-(--ink-solid) tabular-nums">
+                              -¥{centsToYuan(tx.amount)}
+                            </span>
+                            {isSelected && <Check className="size-3.5 shrink-0 stroke-2 text-(--color-accent)" />}
+                          </div>
                         </PaperButton>
                       );
                     })
@@ -545,7 +512,7 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({ onClose, params })
 
               <div>
                 <label className="mb-1 block font-mono text-[11px] text-(--ink-tertiary)">
-                  每期金额
+                  每期续费
                 </label>
                 <AmountInput
                   size="sm"
@@ -559,10 +526,11 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({ onClose, params })
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="mb-1 block font-mono text-[11px] text-(--ink-tertiary)">
-                  起始日期
+                  {isDateSyncedFromBill ? '起始日期（跟随账单）' : '起始日期'}
                 </label>
                 <PaperDateField
                   value={buyDate}
+                  disabled={isDateSyncedFromBill}
                   onChange={(val) => {
                     setBuyDate(val);
                     if (!editingItem && kind === 'subscription') {
@@ -588,20 +556,25 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({ onClose, params })
         ) : (
           <div className="pt-2 rule-dashed-t">
             <label className="mb-1 block font-mono text-[11px] text-(--ink-tertiary)">
-              购入日期
+              {isDateSyncedFromBill ? '购入日期（跟随账单）' : '购入日期'}
             </label>
             <PaperDateField
               value={buyDate}
+              disabled={isDateSyncedFromBill}
               onChange={setBuyDate}
             />
           </div>
         )}
 
         <div>
-          <label className="mb-1 block font-mono text-[11px] text-(--ink-tertiary)">
+          <label
+            htmlFor={noteInputId}
+            className="mb-1 block font-mono text-[11px] text-(--ink-tertiary)"
+          >
             备注
           </label>
           <PaperInput
+            id={noteInputId}
             value={note}
             onChange={(e) => setNote(e.target.value)}
             placeholder="添加备注"

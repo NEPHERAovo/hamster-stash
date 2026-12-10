@@ -66,6 +66,14 @@ export const ItemMetaTrayPanel: React.FC<ItemMetaTrayPanelProps> = ({ context })
 
   const handleSelectExistingItem = (itemId: string, kind: 'physical' | 'subscription' = 'physical') => {
     const nextRole = context.txType === 'income' ? incomeRole : 'maintenance';
+    if (
+      selectedItemId === itemId &&
+      !isCreateNew &&
+      (context.txType !== 'income' || itemExt?.itemRole === nextRole)
+    ) {
+      handleClearAssociation();
+      return;
+    }
     context.setExtKey('owned-items', {
       ...(itemExt || {}),
       createNewItem: false,
@@ -77,9 +85,14 @@ export const ItemMetaTrayPanel: React.FC<ItemMetaTrayPanelProps> = ({ context })
   };
 
   const handleSwitchIncomeRole = (nextRole: 'sell' | 'profit') => {
+    const isSubSelected =
+      Boolean(selectedItemId) && subscriptionItems.some((s) => s.id === selectedItemId);
+    const shouldClearItem = nextRole === 'sell' && isSubSelected;
     context.setExtKey('owned-items', {
       ...(itemExt || {}),
       createNewItem: false,
+      itemId: shouldClearItem ? undefined : selectedItemId,
+      kind: shouldClearItem ? undefined : itemExt?.kind,
       itemRole: nextRole,
     });
   };

@@ -1,19 +1,38 @@
-import React from 'react';
-import { XIcon as X } from '@phosphor-icons/react';
-import { centsToYuan, cn, PaperCard, PaperIconButton, type Transaction } from '../../../plugin-sdk';
+import React, { useMemo } from 'react';
+import { LinkBreakIcon as LinkBreak } from '@phosphor-icons/react';
+import {
+  centsToYuan,
+  cn,
+  PaperCard,
+  PaperIconButton,
+  type Account,
+  type Transaction,
+} from '../../../plugin-sdk';
 import { getOwnedItemExt } from '../types';
 
 export interface ItemTimelineListProps {
   isSub: boolean;
   transactions: Transaction[];
+  accounts?: Account[];
   onUnlinkTransaction: (tx: Transaction) => void;
+}
+
+function getFallbackLabel(tx: Transaction, isSub: boolean): string {
+  const role = getOwnedItemExt(tx.ext)?.itemRole;
+  if (role === 'profit') return '物品收益';
+  if (role === 'sell') return '售出收入';
+  if (role === 'buy') return isSub ? '首次订阅' : '购入支出';
+  if (role === 'maintenance') return isSub ? '订阅续费' : '配件支出';
+  return tx.type === 'income' ? '收入' : '支出';
 }
 
 export const ItemTimelineList: React.FC<ItemTimelineListProps> = ({
   isSub,
   transactions,
+  accounts = [],
   onUnlinkTransaction,
 }) => {
+  const accountMap = useMemo(() => new Map(accounts.map((a) => [a.id, a.name])), [accounts]);
   const getRoleTag = (tx: Transaction) => {
     const role = getOwnedItemExt(tx.ext)?.itemRole;
     if (role === 'buy') {
@@ -62,21 +81,23 @@ export const ItemTimelineList: React.FC<ItemTimelineListProps> = ({
         <PaperCard rounded="md" padding="none" divided>
           {transactions.map((tx) => {
             const isIncome = tx.type === 'income';
+            const acctName = accountMap.get(tx.accountId);
             return (
               <div
                 key={tx.id}
-                className="flex items-center justify-between p-3 transition-colors hover:bg-(--paper-hover)/50"
+                className="flex items-center justify-between p-3"
               >
                 <div className="mr-3 flex min-w-0 flex-1 items-center gap-2.5">
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
                       <span className="truncate text-xs font-semibold text-(--ink-solid)">
-                        {tx.note || (isIncome ? '售出收入' : '支出')}
+                        {tx.note || getFallbackLabel(tx, isSub)}
                       </span>
                       {getRoleTag(tx)}
                     </div>
                     <div className="mt-0.5 font-mono text-[10px] text-(--ink-tertiary)">
                       {tx.date}
+                      {acctName ? ` · ${acctName}` : ''}
                     </div>
                   </div>
                 </div>
@@ -91,11 +112,11 @@ export const ItemTimelineList: React.FC<ItemTimelineListProps> = ({
                     {isIncome ? `+¥${centsToYuan(tx.amount)}` : `-¥${centsToYuan(tx.amount)}`}
                   </span>
                   <PaperIconButton
-                    icon={X}
+                    icon={LinkBreak}
                     size="sm"
                     variant="ghost"
                     onClick={() => onUnlinkTransaction(tx)}
-                    className="text-(--ink-faint) hover:text-(--color-expense)"
+                    className="text-(--ink-tertiary) hover:text-(--color-expense)"
                     title="解除关联"
                     aria-label="解除关联"
                   />

@@ -7,6 +7,7 @@ import {
   type CreateTransactionInput,
   getHostCategories,
   getHostTransactions,
+  todayDate,
 } from '../../plugin-sdk';
 import type { Item, ItemKind, OwnedItemTxExt } from './types';
 import { getOwnedItemExt } from './types';
@@ -42,7 +43,7 @@ async function createLinkedItemFromTx(params: {
   const itemKind: ItemKind = params.itemExt.kind || 'physical';
   const defaultIcon = itemKind === 'subscription' ? 'credit-card' : 'box';
   const itemIcon = (params.itemExt as Record<string, unknown>).icon as string | undefined;
-  const buyDate = params.date || new Date().toISOString().split('T')[0];
+  const buyDate = params.date || todayDate();
 
   const created = await usePluginItemStore.getState().createItem({
     name: itemName,

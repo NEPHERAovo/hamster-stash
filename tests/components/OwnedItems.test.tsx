@@ -191,16 +191,21 @@ describe('OwnedItems Plugin Components', () => {
 
     render(<ItemListSubPage />);
 
-    const usingBtn = screen.getByRole('button', { name: '在用1' });
-    const soldBtn = screen.getByRole('button', { name: '已出1' });
-    expect(usingBtn).toHaveTextContent('在用1');
-    expect(soldBtn).toHaveTextContent('已出1');
+    const usingBtn = screen.getByRole('button', { name: '持有1' });
+    const soldBtn = screen.getByRole('button', { name: '已处置1' });
+    expect(usingBtn).toHaveTextContent('持有1');
+    expect(soldBtn).toHaveTextContent('已处置1');
     expect(usingBtn.textContent).not.toMatch(/\(|\)|（|）/);
     expect(usingBtn.className).toContain('px-1.5');
 
     fireEvent.click(soldBtn);
     expect(screen.getByText('Sony Camera')).toBeInTheDocument();
     expect(screen.queryByText('Nintendo Switch')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: '订阅' }));
+    expect(screen.getByRole('button', { name: '在订0' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '已退0' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '查看全部' })).toBeInTheDocument();
   });
 
   it('reorders items in ItemListSubPage when selecting time, cost, and daily cost sort options', () => {

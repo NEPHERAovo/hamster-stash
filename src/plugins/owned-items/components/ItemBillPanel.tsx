@@ -1,5 +1,5 @@
 import React from 'react';
-import { MagnifyingGlassIcon as Search } from '@phosphor-icons/react';
+import { CheckIcon as Check, MagnifyingGlassIcon as Search } from '@phosphor-icons/react';
 import {
   centsToYuan,
   cn,
@@ -18,12 +18,15 @@ import {
 
 export interface ItemBillPanelProps {
   isSub: boolean;
-  billRole: 'maintenance' | 'profit';
-  onChangeBillRole: (role: 'maintenance' | 'profit') => void;
+  hasBuyBill: boolean;
+  billRole: 'buy' | 'maintenance' | 'profit';
+  onChangeBillRole: (role: 'buy' | 'maintenance' | 'profit') => void;
   billSource: 'existing' | 'new';
   onChangeBillSource: (source: 'existing' | 'new') => void;
   searchBillQuery: string;
   onChangeSearchBillQuery: (query: string) => void;
+  selectedBillId: string;
+  onSelectBillId: (id: string) => void;
   candidateExpenses: Transaction[];
   candidateIncomeTxs: Transaction[];
   accounts: Account[];
@@ -44,12 +47,15 @@ export interface ItemBillPanelProps {
 
 export const ItemBillPanel: React.FC<ItemBillPanelProps> = ({
   isSub,
+  hasBuyBill,
   billRole,
   onChangeBillRole,
   billSource,
   onChangeBillSource,
   searchBillQuery,
   onChangeSearchBillQuery,
+  selectedBillId,
+  onSelectBillId,
   candidateExpenses,
   candidateIncomeTxs,
   accounts,
@@ -69,6 +75,17 @@ export const ItemBillPanel: React.FC<ItemBillPanelProps> = ({
 }) => {
   const isProfitRole = !isSub && billRole === 'profit';
   const activeCandidates = isProfitRole ? candidateIncomeTxs : candidateExpenses;
+  const selectedTx = activeCandidates.find((t) => t.id === selectedBillId);
+  const roleOptions = hasBuyBill
+    ? [
+        { value: 'maintenance', label: '支出' },
+        { value: 'profit', label: '收益' },
+      ]
+    : [
+        { value: 'buy', label: '购入' },
+        { value: 'maintenance', label: '支出' },
+        { value: 'profit', label: '收益' },
+      ];
 
   return (
     <PaperCard variant="elevated" rounded="md" padding="none" className="space-y-3 p-3.5">
@@ -78,13 +95,10 @@ export const ItemBillPanel: React.FC<ItemBillPanelProps> = ({
         </div>
         {!isSub && (
           <SegToggle
-            options={[
-              { value: 'maintenance', label: '支出' },
-              { value: 'profit', label: '收益' },
-            ]}
+            options={roleOptions}
             value={billRole}
             onChange={(val) => {
-              onChangeBillRole(val as 'maintenance' | 'profit');
+              onChangeBillRole(val as 'buy' | 'maintenance' | 'profit');
               onChangeSearchBillQuery('');
             }}
             size="sm"
@@ -127,13 +141,23 @@ export const ItemBillPanel: React.FC<ItemBillPanelProps> = ({
                 const cat = hostCategories.find((c) => c.id === tx.categoryId);
                 const acct = accounts.find((a) => a.id === tx.accountId);
                 const isInc = tx.type === 'income';
+                const isSelected = selectedBillId === tx.id;
                 return (
-                  <div
+                  <PaperButton
                     key={tx.id}
-                    onClick={() => onLinkTransaction(tx)}
-                    className="flex cursor-pointer items-center justify-between rounded-(--radius-sm) border border-(--rule-hairline) bg-(--paper-sunken)/40 p-2.5 transition-colors hover:border-(--border-strong) hover:bg-(--paper-hover)"
+                    type="button"
+                    variant="ghost"
+                    size="flush"
+                    fullWidth
+                    onClick={() => onSelectBillId(isSelected ? '' : tx.id)}
+                    className={cn(
+                      'flex h-auto items-center justify-between rounded-(--radius-sm) border p-2.5 text-left font-normal transition-colors',
+                      isSelected
+                        ? 'border-(--color-accent) bg-(--paper-sunken)'
+                        : 'border-(--rule-hairline) bg-(--paper-sunken)/40 hover:border-(--border-strong) hover:bg-(--paper-hover)'
+                    )}
                   >
-                    <div className="flex min-w-0 items-center gap-2">
+                    <div className="flex min-w-0 items-center gap-2 pr-2">
                       <IconBadge
                         icon={cat?.icon || 'squares-four'}
                         size="md"
@@ -149,29 +173,45 @@ export const ItemBillPanel: React.FC<ItemBillPanelProps> = ({
                         </div>
                       </div>
                     </div>
-                    <div
-                      className={cn(
-                        'shrink-0 font-mono text-xs font-bold tabular-nums',
-                        isInc ? 'text-(--color-income)' : 'text-(--ink-solid)'
-                      )}
-                    >
-                      {isInc ? `+¥${centsToYuan(tx.amount)}` : `-¥${centsToYuan(tx.amount)}`}
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <span
+                        className={cn(
+                          'font-mono text-xs font-bold tabular-nums',
+                          isInc ? 'text-(--color-income)' : 'text-(--ink-solid)'
+                        )}
+                      >
+                        {isInc ? `+¥${centsToYuan(tx.amount)}` : `-¥${centsToYuan(tx.amount)}`}
+                      </span>
+                      {isSelected && <Check className="size-3.5 shrink-0 stroke-2 text-(--color-accent)" />}
                     </div>
-                  </div>
+                  </PaperButton>
                 );
               })
             )}
           </div>
 
-          <div className="flex items-center justify-between pt-1 font-mono text-[10px] text-(--ink-tertiary)">
-            <span>
+          <div className="flex items-center justify-between gap-2 pt-1 font-mono text-[10px] text-(--ink-tertiary)">
+            <span className="truncate">
               {searchBillQuery
                 ? `搜索结果 ${activeCandidates.length} 笔`
-                : `展示最近 30 笔未关联${isProfitRole ? '收入' : '支出'}`}
+                : `最近 ${activeCandidates.length} 笔未关联${isProfitRole ? '收入' : '支出'}`}
             </span>
-            <PaperButton variant="secondary" size="xs" onClick={onClose}>
-              关闭
-            </PaperButton>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <PaperButton variant="secondary" size="xs" onClick={onClose} disabled={isSubmittingBill}>
+                取消
+              </PaperButton>
+              <PaperButton
+                variant={isProfitRole ? 'income' : 'primary'}
+                size="xs"
+                disabled={!selectedTx || isSubmittingBill}
+                loading={isSubmittingBill}
+                onClick={() => {
+                  if (selectedTx) onLinkTransaction(selectedTx);
+                }}
+              >
+                确认关联
+              </PaperButton>
+            </div>
           </div>
         </div>
       ) : (
@@ -233,7 +273,7 @@ export const ItemBillPanel: React.FC<ItemBillPanelProps> = ({
           </div>
 
           <div className="flex items-center justify-end gap-2 pt-1 font-mono text-xs">
-            <PaperButton variant="secondary" size="compact" onClick={onClose}>
+            <PaperButton variant="secondary" size="compact" onClick={onClose} disabled={isSubmittingBill}>
               取消
             </PaperButton>
             <PaperButton
@@ -241,6 +281,7 @@ export const ItemBillPanel: React.FC<ItemBillPanelProps> = ({
               size="compact"
               type="submit"
               disabled={isSubmittingBill}
+              loading={isSubmittingBill}
             >
               确认记录
             </PaperButton>

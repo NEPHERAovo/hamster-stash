@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import {
   CaretLeftIcon as ChevronLeft,
   PlusIcon as Plus,
@@ -16,6 +16,7 @@ import {
   useSubPage,
   centsToYuan,
   yuanToCents,
+  todayDate,
   toast,
   confirmAction,
   PaperButton,
@@ -72,21 +73,32 @@ export const ItemDetailSubPage: React.FC<ItemDetailSubPageProps> = ({ onClose, p
   const [selectedIncomeTxId, setSelectedIncomeTxId] = useState<string>('');
   const [sellPriceYuan, setSellPriceYuan] = useState('');
   const [sellAccountId, setSellAccountId] = useState(accounts[0]?.id || '');
-  const [disposeDate, setDisposeDate] = useState(new Date().toISOString().split('T')[0]);
+  const [disposeDate, setDisposeDate] = useState(() => todayDate());
   const [disposeNote, setDisposeNote] = useState('');
   const [isSubmittingDispose, setIsSubmittingDispose] = useState(false);
   const isSubmittingDisposeRef = useRef(false);
 
   const [isBillPanelOpen, setIsBillPanelOpen] = useState(false);
-  const [billRole, setBillRole] = useState<'maintenance' | 'profit'>('maintenance');
+  const [billRole, setBillRole] = useState<'buy' | 'maintenance' | 'profit'>('maintenance');
   const [billSource, setBillSource] = useState<'existing' | 'new'>('existing');
   const [searchBillQuery, setSearchBillQuery] = useState('');
+  const [selectedExistingBillId, setSelectedExistingBillId] = useState('');
   const [billPriceYuan, setBillPriceYuan] = useState('');
   const [billAccountId, setBillAccountId] = useState(accounts[0]?.id || '');
-  const [billDate, setBillDate] = useState(new Date().toISOString().split('T')[0]);
+  const [billDate, setBillDate] = useState(() => todayDate());
   const [billNote, setBillNote] = useState('');
   const [isSubmittingBill, setIsSubmittingBill] = useState(false);
   const isSubmittingBillRef = useRef(false);
+
+  useEffect(() => {
+    if (accounts.length === 0) return;
+    if (!sellAccountId || !accounts.some((a) => a.id === sellAccountId)) {
+      setSellAccountId(accounts[0].id);
+    }
+    if (!billAccountId || !accounts.some((a) => a.id === billAccountId)) {
+      setBillAccountId(accounts[0].id);
+    }
+  }, [accounts, sellAccountId, billAccountId]);
 
   const isSub = item?.kind === 'subscription';
 
@@ -96,6 +108,11 @@ export const ItemDetailSubPage: React.FC<ItemDetailSubPageProps> = ({ onClose, p
       .filter((t) => getOwnedItemExt(t.ext)?.itemId === item.id)
       .sort((a, b) => b.date.localeCompare(a.date));
   }, [transactions, item]);
+
+  const hasBuyBill = useMemo(
+    () => itemTransactions.some((t) => getOwnedItemExt(t.ext)?.itemRole === 'buy'),
+    [itemTransactions]
+  );
 
   const metrics = useMemo(() => {
     if (!item) return null;
@@ -130,24 +147,16 @@ export const ItemDetailSubPage: React.FC<ItemDetailSubPageProps> = ({ onClose, p
   }, [transactions, linkedTxIds, searchBillQuery, hostCategories, accounts]);
 
   const handleLinkTransaction = async (tx: Transaction) => {
-    if (!item) return;
-    let role: 'buy' | 'maintenance' | 'profit' = billRole === 'profit' ? 'profit' : 'maintenance';
-    if (tx.type === 'expense') {
-      const hasBuy = itemTransactions.some((t) => getOwnedItemExt(t.ext)?.itemRole === 'buy');
-      if (!hasBuy && (!item.kind || item.kind === 'physical')) {
-        const asBuy = await confirmAction({
-          title: '选择关联角色',
-          message: `是否将这笔「¥${centsToYuan(tx.amount)}」设为「${item.name}」的【初始购入账单】？（点击取消则作为配件支出）`,
-          confirmText: '设为初始购入',
-          cancelText: '作为配件支出',
-          isDestructive: false,
-        });
-        role = asBuy ? 'buy' : 'maintenance';
-      } else {
-        role = 'maintenance';
-      }
+    if (!item || isSubmittingBillRef.current) return;
+    let role: 'buy' | 'maintenance' | 'profit' = 'maintenance';
+    if (tx.type === 'income') {
+      role = 'profit';
+    } else if (!isSub && billRole === 'buy' && !hasBuyBill) {
+      role = 'buy';
     }
 
+    isSubmittingBillRef.current = true;
+    setIsSubmittingBill(true);
     try {
       await updateTransaction(tx.id, {
         ext: {
@@ -163,16 +172,30 @@ export const ItemDetailSubPage: React.FC<ItemDetailSubPageProps> = ({ onClose, p
         await updateItem(item.id, { buyDate: tx.date });
       }
       setIsBillPanelOpen(false);
+      setSelectedExistingBillId('');
       setSearchBillQuery('');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '关联失败');
+    } finally {
+      isSubmittingBillRef.current = false;
+      setIsSubmittingBill(false);
     }
   };
 
   const handleUnlinkTransaction = async (tx: Transaction) => {
+    const role = getOwnedItemExt(tx.ext)?.itemRole;
+    let unlinkMessage = '确定将本笔支出记录从该物品中移除关联吗？账单本身不会被删除。';
+    if (role === 'sell') {
+      unlinkMessage = '确定将本笔售出收入从该物品中移除关联吗？账单本身不会被删除。';
+    } else if (role === 'profit' || tx.type === 'income') {
+      unlinkMessage = '确定将本笔收益记录从该物品中移除关联吗？账单本身不会被删除。';
+    } else if (role === 'buy') {
+      unlinkMessage = '确定将本笔初始购入记录从该物品中移除关联吗？账单本身不会被删除。';
+    }
+
     const confirmed = await confirmAction({
       title: '解除关联',
-      message: '确定将本笔支出从该物品中移除关联吗？账单本身不会被删除。',
+      message: unlinkMessage,
       confirmText: '解除关联',
       isDestructive: true,
     });
@@ -292,8 +315,12 @@ export const ItemDetailSubPage: React.FC<ItemDetailSubPageProps> = ({ onClose, p
     isSubmittingDisposeRef.current = true;
     setIsSubmittingDispose(true);
     try {
-      if (disposeNote.trim()) {
-        await updateItem(item.id, { note: disposeNote.trim() });
+      const trimmedDisposeNote = disposeNote.trim();
+      if (trimmedDisposeNote) {
+        const mergedNote = item.note
+          ? `${item.note} · ${trimmedDisposeNote}`
+          : trimmedDisposeNote;
+        await updateItem(item.id, { note: mergedNote });
       }
       await changeStatus(item.id, dispositionMode, disposeDate);
       setIsDisposePanelOpen(false);
@@ -315,13 +342,25 @@ export const ItemDetailSubPage: React.FC<ItemDetailSubPageProps> = ({ onClose, p
       return;
     }
     const isProfit = !isSub && billRole === 'profit';
+    const isBuy = !isSub && billRole === 'buy' && !hasBuyBill;
     if (!billAccountId) {
       toast.error(isProfit ? '请选择入账账户' : '请选择支出账户');
       return;
     }
 
-    const defaultExpenseNote = isSub ? `订阅续费: ${item.name}` : `配件支出: ${item.name}`;
-    const defaultNote = isProfit ? `物品收益: ${item.name}` : defaultExpenseNote;
+    let defaultNote = isSub ? `订阅续费: ${item.name}` : `配件支出: ${item.name}`;
+    if (isProfit) {
+      defaultNote = `物品收益: ${item.name}`;
+    } else if (isBuy) {
+      defaultNote = `购入物品: ${item.name}`;
+    }
+
+    let resolvedRole: 'buy' | 'maintenance' | 'profit' = 'maintenance';
+    if (isProfit) {
+      resolvedRole = 'profit';
+    } else if (isBuy) {
+      resolvedRole = 'buy';
+    }
 
     isSubmittingBillRef.current = true;
     setIsSubmittingBill(true);
@@ -348,11 +387,14 @@ export const ItemDetailSubPage: React.FC<ItemDetailSubPageProps> = ({ onClose, p
         ext: {
           'owned-items': {
             itemId: item.id,
-            itemRole: isProfit ? 'profit' : 'maintenance',
+            itemRole: resolvedRole,
             kind: item.kind,
           },
         },
       });
+      if (isBuy && billDate) {
+        await updateItem(item.id, { buyDate: billDate });
+      }
 
       setIsBillPanelOpen(false);
       setBillPriceYuan('');
@@ -383,7 +425,7 @@ export const ItemDetailSubPage: React.FC<ItemDetailSubPageProps> = ({ onClose, p
   };
 
   const handleCancelSubscription = async () => {
-    const today = new Date().toISOString().split('T')[0];
+    const today = todayDate();
     const confirmed = await confirmAction({
       title: '确认退订',
       message: `确定将「${item.name}」标记为已退吗？`,
@@ -422,7 +464,12 @@ export const ItemDetailSubPage: React.FC<ItemDetailSubPageProps> = ({ onClose, p
     }
     if (isSub) {
       setBillRole('maintenance');
+    } else if (!hasBuyBill) {
+      setBillRole('buy');
+    } else if (billRole === 'buy') {
+      setBillRole('maintenance');
     }
+    setSelectedExistingBillId('');
     setSearchBillQuery('');
     setIsBillPanelOpen((prev) => !prev);
     setIsDisposePanelOpen(false);
@@ -430,18 +477,20 @@ export const ItemDetailSubPage: React.FC<ItemDetailSubPageProps> = ({ onClose, p
 
   const renderActionButtons = () => {
     if (isSub) {
+      const isCancelledSub = item.status !== 'using';
       return (
         <div className="grid grid-cols-2 gap-2 font-mono text-xs">
           <PaperButton
-            variant="secondary"
+            variant={isBillPanelOpen ? 'primary' : 'secondary'}
             size="compact"
-            leftIcon={<Plus className="size-3.5 stroke-2 text-(--color-expense)" />}
+            aria-expanded={isBillPanelOpen}
+            leftIcon={<Plus className="size-3.5 stroke-2" />}
             onClick={openBillPanel}
           >
-            续费
+            {isCancelledSub ? '记续费' : '续费'}
           </PaperButton>
 
-          {item.status === 'using' ? (
+          {!isCancelledSub ? (
             <PaperButton
               variant="secondary"
               size="compact"
@@ -456,7 +505,7 @@ export const ItemDetailSubPage: React.FC<ItemDetailSubPageProps> = ({ onClose, p
               leftIcon={<RotateCcw className="size-3.5 stroke-2" />}
               onClick={handleResumeItem}
             >
-              续订
+              恢复订阅
             </PaperButton>
           )}
         </div>
@@ -469,9 +518,10 @@ export const ItemDetailSubPage: React.FC<ItemDetailSubPageProps> = ({ onClose, p
       return (
         <div className="grid grid-cols-2 gap-2 font-mono text-xs">
           <PaperButton
-            variant="secondary"
+            variant={isBillPanelOpen ? 'primary' : 'secondary'}
             size="compact"
-            leftIcon={<Plus className="size-3.5 stroke-2 text-(--ink-secondary)" />}
+            aria-expanded={isBillPanelOpen}
+            leftIcon={<Plus className="size-3.5 stroke-2" />}
             onClick={openBillPanel}
           >
             关联账单
@@ -493,18 +543,20 @@ export const ItemDetailSubPage: React.FC<ItemDetailSubPageProps> = ({ onClose, p
       return (
         <div className="grid grid-cols-3 gap-2 font-mono text-xs">
           <PaperButton
-            variant="secondary"
+            variant={isBillPanelOpen ? 'primary' : 'secondary'}
             size="compact"
-            leftIcon={<Plus className="size-3.5 stroke-2 text-(--ink-secondary)" />}
+            aria-expanded={isBillPanelOpen}
+            leftIcon={<Plus className="size-3.5 stroke-2" />}
             onClick={openBillPanel}
           >
             关联账单
           </PaperButton>
 
           <PaperButton
-            variant="secondary"
+            variant={isDisposePanelOpen ? 'primary' : 'secondary'}
             size="compact"
-            leftIcon={<Package className="size-3.5 stroke-2 text-(--ink-secondary)" />}
+            aria-expanded={isDisposePanelOpen}
+            leftIcon={<Package className="size-3.5 stroke-2" />}
             onClick={openDisposePanel}
           >
             处置
@@ -525,18 +577,20 @@ export const ItemDetailSubPage: React.FC<ItemDetailSubPageProps> = ({ onClose, p
     return (
       <div className="grid grid-cols-2 gap-2 font-mono text-xs">
         <PaperButton
-          variant="secondary"
+          variant={isBillPanelOpen ? 'primary' : 'secondary'}
           size="compact"
-          leftIcon={<Plus className="size-3.5 stroke-2 text-(--ink-secondary)" />}
+          aria-expanded={isBillPanelOpen}
+          leftIcon={<Plus className="size-3.5 stroke-2" />}
           onClick={openBillPanel}
         >
           关联账单
         </PaperButton>
 
         <PaperButton
-          variant="secondary"
+          variant={isDisposePanelOpen ? 'primary' : 'secondary'}
           size="compact"
-          leftIcon={<Package className="size-3.5 stroke-2 text-(--ink-secondary)" />}
+          aria-expanded={isDisposePanelOpen}
+          leftIcon={<Package className="size-3.5 stroke-2" />}
           onClick={openDisposePanel}
         >
           处置
@@ -595,12 +649,18 @@ export const ItemDetailSubPage: React.FC<ItemDetailSubPageProps> = ({ onClose, p
         {isBillPanelOpen && (
           <ItemBillPanel
             isSub={isSub}
+            hasBuyBill={hasBuyBill}
             billRole={billRole}
-            onChangeBillRole={setBillRole}
+            onChangeBillRole={(nextRole) => {
+              setBillRole(nextRole);
+              setSelectedExistingBillId('');
+            }}
             billSource={billSource}
             onChangeBillSource={setBillSource}
             searchBillQuery={searchBillQuery}
             onChangeSearchBillQuery={setSearchBillQuery}
+            selectedBillId={selectedExistingBillId}
+            onSelectBillId={setSelectedExistingBillId}
             candidateExpenses={candidateExpenses}
             candidateIncomeTxs={candidateIncomeTxs}
             accounts={accounts}
@@ -624,9 +684,13 @@ export const ItemDetailSubPage: React.FC<ItemDetailSubPageProps> = ({ onClose, p
           <ItemDisposePanel
             dispositionMode={dispositionMode}
             onChangeDispositionMode={setDispositionMode}
+            isAlreadyIdle={item.status === 'idle'}
             sellSource={sellSource}
             onChangeSellSource={setSellSource}
+            searchQuery={searchBillQuery}
+            onChangeSearchQuery={setSearchBillQuery}
             candidateIncomeTxs={candidateIncomeTxs}
+            hostCategories={hostCategories}
             selectedIncomeTxId={selectedIncomeTxId}
             onSelectIncomeTxId={setSelectedIncomeTxId}
             sellPriceYuan={sellPriceYuan}
@@ -647,6 +711,7 @@ export const ItemDetailSubPage: React.FC<ItemDetailSubPageProps> = ({ onClose, p
         <ItemTimelineList
           isSub={isSub}
           transactions={itemTransactions}
+          accounts={accounts}
           onUnlinkTransaction={handleUnlinkTransaction}
         />
       </div>
