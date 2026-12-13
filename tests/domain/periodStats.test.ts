@@ -9,9 +9,14 @@ import {
   computeCategoryDonutStats,
   computePeriodTrends,
   computeAccountMonthlyBalanceTrends,
+  computeCategoryDrilldownSnapshot,
   computeNetWorthMonthlyTrends,
 } from '../../src/domain/finance/periodStats';
-import { getIncludedNetWorthAccountIds } from '../../src/domain/finance/balanceCalculator';
+import {
+  computeAccountCashflow,
+  getIncludedNetWorthAccountIds,
+  sortTransactionsChronologicallyDesc,
+} from '../../src/domain/finance/balanceCalculator';
 import { computePendingSettlementSummary } from '../../src/domain/transaction/transactionService';
 import type { Transaction } from '../../src/types/transaction';
 import type { Category } from '../../src/types/category';
@@ -589,6 +594,38 @@ describe('Period Statistics Domain Logic', () => {
       const nw = computeNetWorthMonthlyTrends(accts, txs, '2026-12', 2);
       expect(nw[0].accountsBalance).toBe(100000);
       expect(nw[1].accountsBalance).toBe(100000);
+    });
+
+    it('computes account cashflow summary, chronological sorting, and category drilldown snapshots in domain layer', () => {
+      const cats: Category[] = [
+        { id: 'cat_food', name: '餐饮', type: 'expense', icon: 'utensils', color: 'var(--cat-food)', sortOrder: 1, createdAt: '', updatedAt: '' },
+      ];
+      const txs: Transaction[] = [
+        { id: 'tx_1', type: 'income', amount: 100000, categoryId: 'cat_salary', accountId: 'acct_1', date: '2026-11-01', createdAt: '2026-11-01T08:00:00.000Z', updatedAt: '' },
+        { id: 'tx_2', type: 'expense', amount: 30000, categoryId: 'cat_food', accountId: 'acct_1', date: '2026-11-10', createdAt: '2026-11-10T12:00:00.000Z', updatedAt: '' },
+        { id: 'tx_3', type: 'transfer', amount: 15000, categoryId: 'cat_transfer', accountId: 'acct_2', toAccountId: 'acct_1', date: '2026-11-10', createdAt: '2026-11-10T18:00:00.000Z', updatedAt: '' },
+        { id: 'tx_planned', type: 'expense', amount: 50000, categoryId: 'cat_food', accountId: 'acct_1', date: '2026-11-28', isPlanned: true, createdAt: '2026-11-28T00:00:00.000Z', updatedAt: '' },
+      ];
+
+      const sorted = sortTransactionsChronologicallyDesc(txs);
+      expect(sorted.map((t) => t.id)).toEqual(['tx_planned', 'tx_3', 'tx_2', 'tx_1']);
+
+      const flow = computeAccountCashflow(txs, 'acct_1', '2026-11');
+      expect(flow).toEqual({ flowIn: 115000, flowOut: 30000, netFlow: 85000 });
+
+      const drill = computeCategoryDrilldownSnapshot({
+        category: cats[0],
+        periodStart: '2026-11-01',
+        periodEnd: '2026-11-30',
+        periodKey: '2026-11',
+        mode: 'month',
+        txType: 'expense',
+        allTransactions: txs,
+        categories: cats,
+        isAmortizationEnabled: false,
+      });
+      expect(drill.totalExpense).toBe(30000);
+      expect(drill.transactions.map((t) => t.id)).toEqual(['tx_2']);
     });
   });
 });

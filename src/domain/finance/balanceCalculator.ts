@@ -60,6 +60,76 @@ export interface MonthSummary {
   plannedExpense?: number;
 }
 
+export function buildExpenseNoteMap(
+  transactions: Transaction[],
+  categoryNames: Map<string, string>
+): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const tx of transactions) {
+    if (tx.type === 'expense') {
+      map.set(tx.id, tx.note || categoryNames.get(tx.categoryId) || '支出');
+    }
+  }
+  return map;
+}
+
+export function sortTransactionsChronologicallyDesc(transactions: Transaction[]): Transaction[] {
+  return [...transactions].sort((a, b) => {
+    const dateCmp = b.date.localeCompare(a.date);
+    if (dateCmp !== 0) return dateCmp;
+    const timeA = a.createdAt || `${a.date}T00:00:00.000Z`;
+    const timeB = b.createdAt || `${b.date}T00:00:00.000Z`;
+    const msA = new Date(timeA).getTime();
+    const msB = new Date(timeB).getTime();
+    if (!Number.isNaN(msA) && !Number.isNaN(msB) && msA !== msB) {
+      return msB - msA;
+    }
+    const cmp = timeB.localeCompare(timeA);
+    if (cmp !== 0) return cmp;
+    return b.id.localeCompare(a.id);
+  });
+}
+
+export interface AccountCashflowSummary {
+  flowIn: number;
+  flowOut: number;
+  netFlow: number;
+}
+
+export function computeAccountCashflow(
+  transactions: Transaction[],
+  accountId: string,
+  monthKey?: string
+): AccountCashflowSummary {
+  let flowIn = 0;
+  let flowOut = 0;
+
+  for (const t of transactions) {
+    if (isPlannedTransaction(t)) continue;
+    if (monthKey && !t.date.startsWith(monthKey)) continue;
+
+    if (t.accountId === accountId) {
+      if (t.type === 'expense') flowOut += t.amount;
+      else if (t.type === 'income') flowIn += t.amount;
+      else if (t.type === 'transfer') flowOut += t.amount;
+      else if (t.type === 'loan') {
+        if (t.loanDirection === 'lend' && t.loanRole === 'origin') flowOut += t.amount;
+        else if (t.loanDirection === 'borrow' && t.loanRole === 'origin') flowIn += t.amount;
+        else if (t.loanDirection === 'lend' && t.loanRole === 'repayment') flowIn += t.amount;
+        else if (t.loanDirection === 'borrow' && t.loanRole === 'repayment') flowOut += t.amount;
+      }
+    } else if (t.toAccountId === accountId && t.type === 'transfer') {
+      flowIn += t.amount;
+    }
+  }
+
+  return {
+    flowIn,
+    flowOut,
+    netFlow: flowIn - flowOut,
+  };
+}
+
 /**
  * 构建全量流水中的支出抵扣映射表 (Map<expenseId, totalOffsetAmount>)
  */

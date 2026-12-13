@@ -9,6 +9,11 @@ import { SegToggle } from '../ui/SegToggle';
 import { PaperButton } from '../ui/PaperButton';
 import { PaperInput } from '../ui/PaperInput';
 import { PaperEmptyState } from '../ui/PaperEmptyState';
+import {
+  buildExpenseNoteMap,
+  buildOffsetMap,
+  sortTransactionsChronologicallyDesc,
+} from '../../domain/finance/balanceCalculator';
 import { fuzzyMatchTransaction } from '../../utils/fuzzySearch';
 import { useLedgerStore } from '../../stores/useLedgerStore';
 import { useThemeStore } from '../../stores/useThemeStore';
@@ -60,17 +65,12 @@ export const TransactionGroup: React.FC<TransactionGroupProps> = ({
   const dataSource = storeTransactions.length > 0 ? storeTransactions : transactions;
 
   const { offsetMap, expenseNoteMap } = useMemo(() => {
-    const oMap = new Map<string, number>();
-    const nMap = new Map<string, string>();
-    for (const t of dataSource) {
-      if (t.type === 'expense') {
-        nMap.set(t.id, t.note || catMap.get(t.categoryId)?.name || '支出');
-      } else if (t.type === 'income' && t.offsetTransactionId) {
-        oMap.set(t.offsetTransactionId, (oMap.get(t.offsetTransactionId) || 0) + t.amount);
-      }
-    }
-    return { offsetMap: oMap, expenseNoteMap: nMap };
-  }, [dataSource, catMap]);
+    const categoryNames = new Map(categories.map((c) => [c.id, c.name]));
+    return {
+      offsetMap: buildOffsetMap(dataSource),
+      expenseNoteMap: buildExpenseNoteMap(dataSource, categoryNames),
+    };
+  }, [dataSource, categories]);
 
   const [filter, setFilter] = useState<'all' | 'reimbursable' | 'major'>('all');
   const [filterAnimState, setFilterAnimState] = useState<{ periodKey: string | undefined; active: boolean }>({
@@ -152,18 +152,7 @@ export const TransactionGroup: React.FC<TransactionGroupProps> = ({
       acc[dateKey].push(tx);
     }
     for (const dateKey of Object.keys(acc)) {
-      acc[dateKey].sort((a, b) => {
-        const timeA = a.createdAt || `${a.date}T00:00:00.000Z`;
-        const timeB = b.createdAt || `${b.date}T00:00:00.000Z`;
-        const msA = new Date(timeA).getTime();
-        const msB = new Date(timeB).getTime();
-        if (!Number.isNaN(msA) && !Number.isNaN(msB) && msA !== msB) {
-          return msB - msA;
-        }
-        const cmp = timeB.localeCompare(timeA);
-        if (cmp !== 0) return cmp;
-        return b.id.localeCompare(a.id);
-      });
+      acc[dateKey] = sortTransactionsChronologicallyDesc(acc[dateKey]);
     }
     return acc;
   }, [filteredTransactions]);

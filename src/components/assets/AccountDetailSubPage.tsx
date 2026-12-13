@@ -9,8 +9,13 @@ import type { Account } from '../../types/account';
 import { isCreditAccount } from '../../types/account';
 import type { Transaction } from '../../types/transaction';
 import type { Category } from '../../types/category';
-import { centsToYuan } from '../../domain/finance/balanceCalculator';
-import { isPlannedTransaction } from '../../domain/finance/plannedTransaction';
+import {
+  buildExpenseNoteMap,
+  buildOffsetMap,
+  centsToYuan,
+  computeAccountCashflow,
+  sortTransactionsChronologicallyDesc,
+} from '../../domain/finance/balanceCalculator';
 import { TransactionItem } from '../ledger/TransactionItem';
 import { IconBadge } from '../ui/IconBadge';
 import { toast } from '../../stores/useToastStore';
@@ -56,39 +61,22 @@ export const AccountDetailSubPage: React.FC<AccountDetailSubPageProps> = ({
   const [flowScope, setFlowScope] = useState<'all' | 'month'>('all');
 
   const { offsetMap, expenseNoteMap } = useMemo(() => {
-    const oMap = new Map<string, number>();
-    const nMap = new Map<string, string>();
-    for (const t of transactions) {
-      if (t.type === 'expense') {
-        nMap.set(t.id, t.note || catMap.get(t.categoryId)?.name || '支出');
-      } else if (t.type === 'income' && t.offsetTransactionId) {
-        oMap.set(t.offsetTransactionId, (oMap.get(t.offsetTransactionId) || 0) + t.amount);
-      }
-    }
-    return { offsetMap: oMap, expenseNoteMap: nMap };
-  }, [transactions, catMap]);
+    const categoryNames = new Map(categories.map((c) => [c.id, c.name]));
+    return {
+      offsetMap: buildOffsetMap(transactions),
+      expenseNoteMap: buildExpenseNoteMap(transactions, categoryNames),
+    };
+  }, [transactions, categories]);
 
   const PAGE_SIZE = 20;
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const sentinelRef = useRef<HTMLDivElement>(null);
 
   const accountTxs = useMemo(() => {
-    return transactions
-      .filter((t) => t.accountId === account.id || t.toAccountId === account.id)
-      .sort((a, b) => {
-        const dateCmp = b.date.localeCompare(a.date);
-        if (dateCmp !== 0) return dateCmp;
-        const timeA = a.createdAt || `${a.date}T00:00:00.000Z`;
-        const timeB = b.createdAt || `${b.date}T00:00:00.000Z`;
-        const msA = new Date(timeA).getTime();
-        const msB = new Date(timeB).getTime();
-        if (!Number.isNaN(msA) && !Number.isNaN(msB) && msA !== msB) {
-          return msB - msA;
-        }
-        const cmp = timeB.localeCompare(timeA);
-        if (cmp !== 0) return cmp;
-        return b.id.localeCompare(a.id);
-      });
+    const filtered = transactions.filter(
+      (t) => t.accountId === account.id || t.toAccountId === account.id
+    );
+    return sortTransactionsChronologicallyDesc(filtered);
   }, [transactions, account.id]);
 
   const [trendOffset, setTrendOffset] = useState<number>(0);
@@ -176,35 +164,15 @@ export const AccountDetailSubPage: React.FC<AccountDetailSubPageProps> = ({
     return () => observer.disconnect();
   }, [hasMore, accountTxs.length]);
 
-  const { flowIn, flowOut, netFlow } = useMemo(() => {
-    let totalIn = 0;
-    let totalOut = 0;
-
-    for (const t of accountTxs) {
-      if (isPlannedTransaction(t)) continue;
-      if (flowScope === 'month' && !t.date.startsWith(currentMonthKey)) continue;
-
-      if (t.accountId === account.id) {
-        if (t.type === 'expense') totalOut += t.amount;
-        if (t.type === 'income') totalIn += t.amount;
-        if (t.type === 'transfer') totalOut += t.amount;
-        if (t.type === 'loan') {
-          if (t.loanDirection === 'lend' && t.loanRole === 'origin') totalOut += t.amount;
-          if (t.loanDirection === 'borrow' && t.loanRole === 'origin') totalIn += t.amount;
-          if (t.loanDirection === 'lend' && t.loanRole === 'repayment') totalIn += t.amount;
-          if (t.loanDirection === 'borrow' && t.loanRole === 'repayment') totalOut += t.amount;
-        }
-      } else if (t.toAccountId === account.id && t.type === 'transfer') {
-        totalIn += t.amount;
-      }
-    }
-
-    return {
-      flowIn: totalIn,
-      flowOut: totalOut,
-      netFlow: totalIn - totalOut,
-    };
-  }, [accountTxs, account.id, flowScope, currentMonthKey]);
+  const { flowIn, flowOut, netFlow } = useMemo(
+    () =>
+      computeAccountCashflow(
+        accountTxs,
+        account.id,
+        flowScope === 'month' ? currentMonthKey : undefined
+      ),
+    [accountTxs, account.id, flowScope, currentMonthKey]
+  );
 
   const handleDeleteClick = () => {
     if (accounts.length <= 1) {
