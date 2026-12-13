@@ -4,7 +4,13 @@ import { cn } from '../../../utils/cn';
 import { shouldUseIosSwitchOverlay, triggerHaptic } from '../../../utils/haptics';
 import { IosHapticSwitchOverlay } from '../IosHapticSwitchOverlay';
 import { rubberBand } from '../../../utils/gesturePhysics';
-import { stepDampedSpring } from './springPhysics';
+import {
+  resetViscoelasticControl,
+  safeReleasePointerCapture,
+  safeSetPointerCapture,
+  stepDampedSpring,
+  stepViscoelasticControl,
+} from './springPhysics';
 import { getSharedLiquidGlassHost } from './SharedLiquidGlassHost';
 import type { SegToggleOption, SegToggleProps } from '../SegToggle';
 
@@ -286,28 +292,22 @@ export function LiquidGlassSegToggle<T extends string | number>({
         1.0,
         Math.max(pressTargetRef.current, isDraggingRef.current ? 1.0 : Math.max(velEnergy, distEnergy * 0.9, reboundEnergy))
       );
-      const [nt, ntv] = stepDampedSpring(
-        s.trigger,
-        s.triggerV,
-        rawTrigger,
-        dt,
-        rawTrigger > s.trigger ? 0.14 : 0.28,
-        0.84
-      );
-      s.trigger = Math.max(0, Math.min(1.08, nt));
-      s.triggerV = ntv;
-
       const speedNorm = Math.tanh(Math.abs(nvx) / 300);
       const braking = Math.abs(nvx) > 15 && accel * Math.sign(nvx) < -200 ? Math.tanh(Math.abs(accel) / 1800) * 0.65 : 0;
       const targetDeform = (speedNorm - braking) * Math.min(1.0, Math.max(s.trigger, distEnergy));
-      const [nd, ndv] = stepDampedSpring(s.deform, s.deformV, targetDeform, dt, 0.24, 0.44);
-      s.deform = Math.max(-0.55, Math.min(1.0, nd));
-      s.deformV = ndv;
-
       const targetSkew = Math.tanh(nvx / 280) * Math.min(1.0, Math.max(s.trigger, velEnergy));
-      const [nsk, nskv] = stepDampedSpring(s.flowSkew, s.flowSkewV, targetSkew, dt, 0.22, 0.62);
-      s.flowSkew = Math.max(-1.0, Math.min(1.0, nsk));
-      s.flowSkewV = nskv;
+      stepViscoelasticControl(s, {
+        dt,
+        rawTrigger,
+        targetDeform,
+        targetSkew,
+        triggerMax: 1.08,
+        deformMin: -0.55,
+        deformResp: 0.24,
+        deformDamp: 0.44,
+        skewResp: 0.22,
+        skewDamp: 0.62,
+      });
 
       renderFrame();
 
@@ -326,12 +326,7 @@ export function LiquidGlassSegToggle<T extends string | number>({
         s.vx = 0;
         s.w = s.targetW;
         s.vw = 0;
-        s.trigger = 0;
-        s.triggerV = 0;
-        s.deform = 0;
-        s.deformV = 0;
-        s.flowSkew = 0;
-        s.flowSkewV = 0;
+        resetViscoelasticControl(s);
         renderFrame();
         return;
       }
@@ -474,11 +469,7 @@ export function LiquidGlassSegToggle<T extends string | number>({
     }
 
     if (!useIosOverlay) {
-      try {
-        track.setPointerCapture(e.pointerId);
-      } catch {
-        void 0;
-      }
+      safeSetPointerCapture(track, e.pointerId);
     }
     runLoop();
   };
@@ -492,11 +483,7 @@ export function LiquidGlassSegToggle<T extends string | number>({
       isDraggingRef.current = true;
       suppressClickRef.current = true;
       if (useIosOverlay) {
-        try {
-          track.setPointerCapture(e.pointerId);
-        } catch {
-          void 0;
-        }
+        safeSetPointerCapture(track, e.pointerId);
       }
     }
     if (!isDraggingRef.current) return;
@@ -532,16 +519,7 @@ export function LiquidGlassSegToggle<T extends string | number>({
 
   const finishPointer = (e: React.PointerEvent<HTMLDivElement>, commit: boolean) => {
     if (dragPointerIdRef.current !== e.pointerId) return;
-    const track = trackRef.current;
-    if (track) {
-      try {
-        if (track.hasPointerCapture(e.pointerId)) {
-          track.releasePointerCapture(e.pointerId);
-        }
-      } catch {
-        void 0;
-      }
-    }
+    safeReleasePointerCapture(trackRef.current, e.pointerId);
     const wasDrag = isDraggingRef.current;
     dragPointerIdRef.current = null;
     isDraggingRef.current = false;

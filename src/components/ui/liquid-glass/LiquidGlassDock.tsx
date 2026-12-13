@@ -10,9 +10,15 @@ import {
   resolveTabLabel,
   resolveTabType,
 } from './drawDockTexture';
-import { findVisibleScrollRoot, paintBackdropStrip } from './backdropProxy';
+import {
+  attachDockEnvironmentListeners,
+  createDockBackdropBandState,
+  sampleDockBackdropFrame,
+  type DockBackdropTimingState,
+} from './dockBackdropController';
 import type { DockWorkerInMessage, DockWorkerOutMessage } from './liquidGlassDock.worker';
 import { useLiquidSpring } from './useLiquidSpring';
+import { safeReleasePointerCapture, safeSetPointerCapture } from './springPhysics';
 import { getCategoryIcon } from '../../../utils/categoryIcons';
 import { VelocityTracker, rubberBand } from '../../../utils/gesturePhysics';
 import { shouldUseIosSwitchOverlay, triggerHaptic } from '../../../utils/haptics';
@@ -74,33 +80,38 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
   const isDraggingRef = useRef(false);
   const pressTargetRef = useRef(0);
   const texturesDirtyRef = useRef(true);
-  const backdropDirtyRef = useRef(true);
-  const backdropTrackUntilRef = useRef(0);
-  const scrollTrackUntilRef = useRef(0);
-  const backdropPauseUntilRef = useRef(0);
-  const lastPassiveBackdropRef = useRef(0);
-  const backdropLumaRef = useRef(isDark ? 0.1 : 0.92);
-  const cachedDockRectRef = useRef({ left: 0, top: 0, width: 0, height: 0 });
-  const backdropBandRef = useRef<{
-    scrollRoot: HTMLElement | null;
-    capturedScrollTop: number;
-    overscanTop: number;
-    bandHeight: number;
-    stripH: number;
-    valid: boolean;
-  }>({
-    scrollRoot: null,
-    capturedScrollTop: 0,
-    overscanTop: 0,
-    bandHeight: 1,
-    stripH: 1,
-    valid: false,
+  const backdropTimingRef = useRef<DockBackdropTimingState>({
+    dirty: true,
+    trackUntil: 0,
+    scrollTrackUntil: 0,
+    pauseUntil: 0,
+    lastPassiveCapture: 0,
+    luma: isDark ? 0.1 : 0.92,
   });
+  const cachedDockRectRef = useRef({ left: 0, top: 0, width: 0, height: 0 });
+  const backdropBandRef = useRef(createDockBackdropBandState());
   const scheduleRenderRef = useRef<(() => void) | null>(null);
   const workerRef = useRef<Worker | null>(null);
   const workerDisabledRef = useRef(false);
   const isRestoringContextRef = useRef(false);
   const velocityTrackerRef = useRef(new VelocityTracker(85));
+
+  const resolveTabAtClientX = (rect: { left: number; width: number }, clientX: number) => {
+    const currentTabs = tabsRef.current;
+    if (currentTabs.length === 0 || rect.width <= 0) return null;
+    const colW = (rect.width - SIDE_PAD * 2) / currentTabs.length;
+    const clampedX = Math.max(SIDE_PAD, Math.min(rect.width - SIDE_PAD - 0.001, clientX - rect.left));
+    const idx = Math.floor((clampedX - SIDE_PAD) / colW);
+    const tab = currentTabs[idx];
+    return tab ? { idx, tab, id: tab.id || tab.path || '' } : null;
+  };
+
+  const pauseBackdropForSwitch = (trackDurationMs = 460) => {
+    const now = performance.now();
+    backdropTimingRef.current.pauseUntil = now + 200;
+    backdropTimingRef.current.dirty = true;
+    backdropTimingRef.current.trackUntil = now + trackDurationMs;
+  };
 
   const visualActiveTabRef = useRef(activeTab);
   useEffect(() => {
@@ -108,10 +119,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
       visualActiveTabRef.current = activeTab;
       // Pause DOM-walking backdrop sampling during the initial launch/glide so iOS Safari
       // never stalls on getComputedStyle() while the new tab mounts.
-      const now = performance.now();
-      backdropPauseUntilRef.current = now + 180;
-      backdropDirtyRef.current = true;
-      backdropTrackUntilRef.current = now + 460;
+      pauseBackdropForSwitch(460);
       scheduleRenderRef.current?.();
     }
   }, [activeTab]);
@@ -125,8 +133,8 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
 
   useEffect(() => {
     texturesDirtyRef.current = true;
-    backdropDirtyRef.current = true;
-    backdropTrackUntilRef.current = performance.now() + 260;
+    backdropTimingRef.current.dirty = true;
+    backdropTimingRef.current.trackUntil = performance.now() + 260;
     scheduleRenderRef.current?.();
   }, [tabs, isDark]);
 
@@ -140,7 +148,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
           const r = dockShell.getBoundingClientRect();
           cachedDockRectRef.current = { left: r.left, top: r.top, width: r.width, height: r.height };
           texturesDirtyRef.current = true;
-          backdropDirtyRef.current = true;
+          backdropTimingRef.current.dirty = true;
           scheduleRenderRef.current?.();
         }
       }
@@ -321,84 +329,22 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
         const rect = cachedDockRectRef.current;
         if (rect.width <= 0 || rect.height <= 0) return;
 
-        const canvasW = rect.width + PAD_X * 2;
-        const canvasH = rect.height + PAD_Y * 2;
-        const isScrollingBackdrop = now < scrollTrackUntilRef.current;
-        const trackingBackdrop = isScrollingBackdrop || now < backdropTrackUntilRef.current;
-        const backdropReady = isScrollingBackdrop || now >= backdropPauseUntilRef.current;
+        const sampled = sampleDockBackdropFrame({
+          now,
+          rect,
+          padX: PAD_X,
+          padY: PAD_Y,
+          isDark: isDarkRef.current,
+          dockShell,
+          backdropCanvas,
+          backdropCtx,
+          band: backdropBandRef.current,
+          timing: backdropTimingRef.current,
+          canCapture: !backdropUploadPending,
+        });
 
-        const stripRect = {
-          left: rect.left - PAD_X,
-          top: rect.top - PAD_Y,
-          width: canvasW,
-          height: canvasH,
-        };
-        const band = backdropBandRef.current;
-        const activeScrollRoot =
-          !backdropDirtyRef.current && band.scrollRoot && band.scrollRoot.isConnected
-            ? band.scrollRoot
-            : findVisibleScrollRoot(stripRect, dockShell);
-        const currentScrollTop = activeScrollRoot ? activeScrollRoot.scrollTop : 0;
-        const scrollDeltaY =
-          band.valid && band.scrollRoot === activeScrollRoot
-            ? currentScrollTop - band.capturedScrollTop
-            : 0;
-        const bandTopEdge = band.overscanTop + scrollDeltaY;
-        const bandOutOfBounds =
-          !band.valid ||
-          band.scrollRoot !== activeScrollRoot ||
-          band.stripH !== canvasH ||
-          bandTopEdge < 20 ||
-          bandTopEdge + canvasH > band.bandHeight - 20;
-
-        const needsCapture =
-          backdropReady &&
-          !backdropUploadPending &&
-          (backdropDirtyRef.current ||
-            bandOutOfBounds ||
-            (!isScrollingBackdrop && trackingBackdrop && now - lastPassiveBackdropRef.current >= 64));
-
-        if (backdropCtx && needsCapture) {
-          const rootRect = activeScrollRoot?.getBoundingClientRect();
-          const maxSafeTop = rootRect ? Math.max(0, stripRect.top - rootRect.top) : 160;
-          let rawTopPad = 150;
-          let rawBotPad = 160;
-          if (scrollDeltaY > 8) {
-            rawTopPad = 96;
-            rawBotPad = 240;
-          } else if (scrollDeltaY < -8) {
-            rawTopPad = 220;
-            rawBotPad = 96;
-          }
-          const overscanTop = Math.min(rawTopPad, maxSafeTop);
-          const overscanBot = rawBotPad;
-          const bandHeight = canvasH + overscanTop + overscanBot;
-
-          const sample = paintBackdropStrip(
-            backdropCanvas,
-            backdropCtx,
-            {
-              left: stripRect.left,
-              top: stripRect.top - overscanTop,
-              width: canvasW,
-              height: bandHeight,
-            },
-            isDarkRef.current,
-            dockShell
-          );
-          backdropLumaRef.current = sample.luma;
-          band.scrollRoot = activeScrollRoot;
-          band.capturedScrollTop = currentScrollTop;
-          band.overscanTop = overscanTop;
-          band.bandHeight = bandHeight;
-          band.stripH = canvasH;
-          band.valid = true;
-          backdropDirtyRef.current = false;
-          lastPassiveBackdropRef.current = now;
+        if (sampled.captured) {
           backdropUploadPending = true;
-
-          const scaleY = canvasH / Math.max(1, bandHeight);
-          const offsetY = overscanTop / Math.max(1, bandHeight);
           void createImageBitmap(backdropCanvas)
             .then((bitmap) => {
               backdropUploadPending = false;
@@ -407,25 +353,29 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
                 return;
               }
               postToWorker(
-                { type: 'backdrop', bitmap, luma: sample.luma, scaleY, offsetY },
+                {
+                  type: 'backdrop',
+                  bitmap,
+                  luma: sampled.luma,
+                  scaleY: sampled.scaleY,
+                  offsetY: sampled.offsetY,
+                },
                 [bitmap]
               );
             })
             .catch(() => {
               backdropUploadPending = false;
             });
-        } else if (band.valid) {
-          const scaleY = canvasH / Math.max(1, band.bandHeight);
-          const offsetY = (band.overscanTop + scrollDeltaY) / Math.max(1, band.bandHeight);
+        } else if (sampled.valid) {
           postToWorker({
             type: 'scrollUv',
-            scaleY,
-            offsetY,
-            scrolling: isScrollingBackdrop,
+            scaleY: sampled.scaleY,
+            offsetY: sampled.offsetY,
+            scrolling: sampled.isScrollingBackdrop,
           });
         }
 
-        if (!isDestroyed && (trackingBackdrop || backdropDirtyRef.current)) {
+        if (!isDestroyed && (sampled.trackingBackdrop || backdropTimingRef.current.dirty)) {
           pumpRafId = requestAnimationFrame(pumpBackdrop);
         }
       };
@@ -469,88 +419,41 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
 
       postToWorker({ type: 'init', canvas: offscreen }, [offscreen]);
 
-      const handleScroll = (e: Event) => {
-        const target = e.target;
-        if (
-          target === document ||
-          target === window ||
-          (target instanceof HTMLElement && target.classList.contains('main-scroll-content'))
-        ) {
-          scrollTrackUntilRef.current = performance.now() + 360;
-          if (pumpRafId === null && workerReady) {
-            pumpRafId = requestAnimationFrame(pumpBackdrop);
-          }
-        }
-      };
-
-      const handlePageTouchMove = (e: TouchEvent) => {
-        const target = e.target;
-        if (target instanceof Node && dockShell.contains(target)) return;
-        scrollTrackUntilRef.current = performance.now() + 360;
+      const wakePump = () => {
         if (pumpRafId === null && workerReady) {
           pumpRafId = requestAnimationFrame(pumpBackdrop);
         }
       };
 
-      const handleVisibilityChange = () => {
-        const hidden = document.visibilityState === 'hidden';
-        postToWorker({ type: 'visibility', hidden });
-        if (!hidden) {
-          texturesDirtyRef.current = true;
-          backdropDirtyRef.current = true;
-          scheduleWorkerSync();
-        } else if (pumpRafId !== null) {
-          cancelAnimationFrame(pumpRafId);
-          pumpRafId = null;
-        }
-      };
-
-      let mutationObserver: MutationObserver | null = null;
-      let mutationTimer: number | null = null;
-      if (typeof MutationObserver !== 'undefined') {
-        const observeTarget = document.getElementById('root') || document.body;
-        mutationObserver = new MutationObserver(() => {
-          if (mutationTimer !== null) {
-            window.clearTimeout(mutationTimer);
+      const detachEnvListeners = attachDockEnvironmentListeners({
+        dockShell,
+        useIosOverlay,
+        onScrollWake: (untilMs) => {
+          backdropTimingRef.current.scrollTrackUntil = untilMs;
+          wakePump();
+        },
+        onMutationDirty: () => {
+          backdropTimingRef.current.dirty = true;
+          wakePump();
+        },
+        onVisibilityChange: (hidden) => {
+          postToWorker({ type: 'visibility', hidden });
+          if (!hidden) {
+            texturesDirtyRef.current = true;
+            backdropTimingRef.current.dirty = true;
+            scheduleWorkerSync();
+          } else if (pumpRafId !== null) {
+            cancelAnimationFrame(pumpRafId);
+            pumpRafId = null;
           }
-          mutationTimer = window.setTimeout(() => {
-            mutationTimer = null;
-            backdropDirtyRef.current = true;
-            if (pumpRafId === null && workerReady) {
-              pumpRafId = requestAnimationFrame(pumpBackdrop);
-            }
-          }, 150);
-        });
-        mutationObserver.observe(observeTarget, { childList: true, subtree: true });
-      }
-
-      const handleTouchStart = (e: TouchEvent) => {
-        if (e.cancelable) {
-          e.preventDefault();
-        }
-      };
-
-      if (!useIosOverlay) {
-        dockShell.addEventListener('touchstart', handleTouchStart, { passive: false });
-      }
-      document.addEventListener('scroll', handleScroll, { passive: true, capture: true });
-      document.addEventListener('touchmove', handlePageTouchMove, { passive: true });
-      document.addEventListener('visibilitychange', handleVisibilityChange);
+        },
+      });
 
       return () => {
         isDestroyed = true;
         workerRef.current = null;
         scheduleRenderRef.current = null;
-        if (mutationTimer !== null) {
-          window.clearTimeout(mutationTimer);
-        }
-        mutationObserver?.disconnect();
-        if (!useIosOverlay) {
-          dockShell.removeEventListener('touchstart', handleTouchStart);
-        }
-        document.removeEventListener('scroll', handleScroll, true);
-        document.removeEventListener('touchmove', handlePageTouchMove);
-        document.removeEventListener('visibilitychange', handleVisibilityChange);
+        detachEnvListeners();
         if (pumpRafId !== null) {
           cancelAnimationFrame(pumpRafId);
         }
@@ -638,7 +541,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
 
       if (renderer.resize(targetPixelW, targetPixelH)) {
         texturesDirtyRef.current = true;
-        backdropDirtyRef.current = true;
+        backdropTimingRef.current.dirty = true;
       }
 
       const currentTabs = tabsRef.current;
@@ -692,90 +595,29 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
         texturesDirtyRef.current = false;
       }
 
-      const isScrollingBackdrop = now < scrollTrackUntilRef.current;
-      const trackingBackdrop = isScrollingBackdrop || now < backdropTrackUntilRef.current;
-      const backdropReady = isScrollingBackdrop || now >= backdropPauseUntilRef.current;
-
-      const stripRect = {
-        left: rect.left - PAD_X,
-        top: rect.top - PAD_Y,
-        width: canvasW,
-        height: canvasH,
-      };
-      const band = backdropBandRef.current;
-      const activeScrollRoot =
-        !backdropDirtyRef.current && band.scrollRoot && band.scrollRoot.isConnected
-          ? band.scrollRoot
-          : findVisibleScrollRoot(stripRect, dockShell);
-      const currentScrollTop = activeScrollRoot ? activeScrollRoot.scrollTop : 0;
-      const scrollDeltaY = band.valid && band.scrollRoot === activeScrollRoot
-        ? currentScrollTop - band.capturedScrollTop
-        : 0;
-      const bandTopEdge = band.overscanTop + scrollDeltaY;
-      const bandOutOfBounds =
-        !band.valid ||
-        band.scrollRoot !== activeScrollRoot ||
-        band.stripH !== canvasH ||
-        bandTopEdge < 20 ||
-        bandTopEdge + canvasH > band.bandHeight - 20;
-
-      // Tall-band GPU UV scroll cache: most scroll frames shift UVs on GPU with zero DOM/2D repaint;
-      // only recapture the overscan band when scroll nears the band edge or DOM mutates.
-      const needsCapture =
-        backdropReady &&
-        (backdropDirtyRef.current ||
-          bandOutOfBounds ||
-          (!isScrollingBackdrop && trackingBackdrop && now - lastPassiveBackdropRef.current >= 64));
-
-      if (backdropCtx && needsCapture) {
-        const rootRect = activeScrollRoot?.getBoundingClientRect();
-        const maxSafeTop = rootRect ? Math.max(0, stripRect.top - rootRect.top) : 160;
-        // Bias overscan ahead of active scroll velocity for longer zero-cost GPU UV scroll runs.
-        let rawTopPad = 150;
-        let rawBotPad = 160;
-        if (scrollDeltaY > 8) {
-          rawTopPad = 96;
-          rawBotPad = 240;
-        } else if (scrollDeltaY < -8) {
-          rawTopPad = 220;
-          rawBotPad = 96;
-        }
-        const overscanTop = Math.min(rawTopPad, maxSafeTop);
-        const overscanBot = rawBotPad;
-        const bandHeight = canvasH + overscanTop + overscanBot;
-
-        const sample = paintBackdropStrip(
-          backdropCanvas,
-          backdropCtx,
-          {
-            left: stripRect.left,
-            top: stripRect.top - overscanTop,
-            width: canvasW,
-            height: bandHeight,
-          },
-          currentIsDark,
-          dockShell
-        );
-        backdropLumaRef.current = sample.luma;
+      const sampledBackdrop = sampleDockBackdropFrame({
+        now,
+        rect,
+        padX: PAD_X,
+        padY: PAD_Y,
+        isDark: currentIsDark,
+        dockShell,
+        backdropCanvas,
+        backdropCtx,
+        band: backdropBandRef.current,
+        timing: backdropTimingRef.current,
+        canCapture: true,
+      });
+      if (sampledBackdrop.captured) {
         renderer.uploadBackdropCanvas(backdropCanvas);
-        band.scrollRoot = activeScrollRoot;
-        band.capturedScrollTop = currentScrollTop;
-        band.overscanTop = overscanTop;
-        band.bandHeight = bandHeight;
-        band.stripH = canvasH;
-        band.valid = true;
-        backdropDirtyRef.current = false;
-        lastPassiveBackdropRef.current = now;
       }
-
-      const liveScrollDelta =
-        band.valid && band.scrollRoot === activeScrollRoot
-          ? currentScrollTop - band.capturedScrollTop
-          : 0;
-      const backdropUvScaleY = band.valid ? canvasH / Math.max(1, band.bandHeight) : 1.0;
-      const backdropUvOffsetY = band.valid
-        ? (band.overscanTop + liveScrollDelta) / Math.max(1, band.bandHeight)
-        : 0.0;
+      const {
+        isScrollingBackdrop,
+        trackingBackdrop,
+        scaleY: backdropUvScaleY,
+        offsetY: backdropUvOffsetY,
+        luma: backdropLuma,
+      } = sampledBackdrop;
 
       const activeIdx = Math.max(
         0,
@@ -821,7 +663,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
         deform: spring.deform,
         flowSkew: spring.flowSkew,
         velocityX: spring.dropletVelX,
-        backdropLuma: backdropLumaRef.current,
+        backdropLuma,
         dockShiftX: spring.dockOffsetX,
         backdropUvScaleY,
         backdropUvOffsetY,
@@ -835,7 +677,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
         isDraggingRef.current ||
         pressTargetRef.current > 0 ||
         trackingBackdrop ||
-        backdropDirtyRef.current ||
+        backdropTimingRef.current.dirty ||
         Math.abs(spring.dropletX - targetX) >= 0.08 ||
         Math.abs(spring.dropletVelX) >= 0.5 ||
         Math.abs(spring.dockOffsetX) >= 0.04 ||
@@ -861,81 +703,34 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
       }
     };
 
-    const handleScroll = (e: Event) => {
-      const target = e.target;
-      if (
-        target === document ||
-        target === window ||
-        (target instanceof HTMLElement && target.classList.contains('main-scroll-content'))
-      ) {
-        scrollTrackUntilRef.current = performance.now() + 360;
+    const detachEnvListeners = attachDockEnvironmentListeners({
+      dockShell,
+      useIosOverlay,
+      onScrollWake: (untilMs) => {
+        backdropTimingRef.current.scrollTrackUntil = untilMs;
         scheduleRender();
-      }
-    };
-
-    // Wake 90/120Hz GPU UV scroll tracking immediately on page touch drag (no forced DOM repaint).
-    const handlePageTouchMove = (e: TouchEvent) => {
-      const target = e.target;
-      if (target instanceof Node && dockShell.contains(target)) return;
-      scrollTrackUntilRef.current = performance.now() + 360;
-      scheduleRender();
-    };
-
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        texturesDirtyRef.current = true;
-        backdropDirtyRef.current = true;
+      },
+      onMutationDirty: () => {
+        backdropTimingRef.current.dirty = true;
         scheduleRender();
-      } else if (animationFrameId !== null) {
-        cancelAnimationFrame(animationFrameId);
-        animationFrameId = null;
-      }
-    };
-
-    let mutationObserver: MutationObserver | null = null;
-    let mutationTimer: number | null = null;
-    if (typeof MutationObserver !== 'undefined') {
-      const observeTarget = document.getElementById('root') || document.body;
-      mutationObserver = new MutationObserver(() => {
-        if (mutationTimer !== null) {
-          window.clearTimeout(mutationTimer);
-        }
-        mutationTimer = window.setTimeout(() => {
-          mutationTimer = null;
-          backdropDirtyRef.current = true;
+      },
+      onVisibilityChange: (hidden) => {
+        if (!hidden) {
+          texturesDirtyRef.current = true;
+          backdropTimingRef.current.dirty = true;
           scheduleRender();
-        }, 150);
-      });
-      mutationObserver.observe(observeTarget, { childList: true, subtree: true });
-    }
-
-    const handleTouchStart = (e: TouchEvent) => {
-      if (e.cancelable) {
-        e.preventDefault();
-      }
-    };
-
-    if (!useIosOverlay) {
-      dockShell.addEventListener('touchstart', handleTouchStart, { passive: false });
-    }
-    document.addEventListener('scroll', handleScroll, { passive: true, capture: true });
-    document.addEventListener('touchmove', handlePageTouchMove, { passive: true });
-    document.addEventListener('visibilitychange', handleVisibilityChange);
+        } else if (animationFrameId !== null) {
+          cancelAnimationFrame(animationFrameId);
+          animationFrameId = null;
+        }
+      },
+    });
     scheduleRender();
 
     return () => {
       isDestroyed = true;
       scheduleRenderRef.current = null;
-      if (mutationTimer !== null) {
-        window.clearTimeout(mutationTimer);
-      }
-      mutationObserver?.disconnect();
-      if (!useIosOverlay) {
-        dockShell.removeEventListener('touchstart', handleTouchStart);
-      }
-      document.removeEventListener('scroll', handleScroll, true);
-      document.removeEventListener('touchmove', handlePageTouchMove);
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      detachEnvListeners();
       canvas.removeEventListener('webglcontextlost', handleContextLost);
       canvas.removeEventListener('webglcontextrestored', handleContextRestored);
       if (animationFrameId !== null) {
@@ -965,26 +760,15 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
     velocityTrackerRef.current.reset(e.clientX - rect.left, performance.now());
 
     if (!useIosOverlay) {
-      try {
-        dockShell.setPointerCapture(e.pointerId);
-      } catch {
-        void 0;
-      }
+      safeSetPointerCapture(dockShell, e.pointerId);
     }
 
-    const currentTabs = tabsRef.current;
-    if (currentTabs.length > 0) {
-      const colW = (rect.width - SIDE_PAD * 2) / currentTabs.length;
-      const clampedX = Math.max(SIDE_PAD, Math.min(rect.width - SIDE_PAD - 0.001, e.clientX - rect.left));
-      const tabIdx = Math.floor((clampedX - SIDE_PAD) / colW);
-      const selectedTab = currentTabs[tabIdx];
-      if (selectedTab) {
-        const nextId = selectedTab.id || selectedTab.path || '';
-        if (nextId !== visualActiveTabRef.current) {
-          backdropPauseUntilRef.current = performance.now() + 200;
-        }
-        visualActiveTabRef.current = nextId;
+    const hit = resolveTabAtClientX(rect, e.clientX);
+    if (hit) {
+      if (hit.id !== visualActiveTabRef.current) {
+        backdropTimingRef.current.pauseUntil = performance.now() + 200;
       }
+      visualActiveTabRef.current = hit.id;
     }
 
     scheduleRenderRef.current?.();
@@ -1003,11 +787,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
     if (!isDraggingRef.current && dx > 7) {
       isDraggingRef.current = true;
       if (useIosOverlay) {
-        try {
-          dockShell.setPointerCapture(e.pointerId);
-        } catch {
-          void 0;
-        }
+        safeSetPointerCapture(dockShell, e.pointerId);
       }
     }
 
@@ -1016,38 +796,27 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
       velocityTrackerRef.current.push(rawLocalX, now);
       const velPxPerSec = velocityTrackerRef.current.getVelocity(now) * 1000;
 
-      const currentTabs = tabsRef.current;
-      const colW = (rect.width - SIDE_PAD * 2) / Math.max(1, currentTabs.length);
+      const colW = (rect.width - SIDE_PAD * 2) / Math.max(1, tabsRef.current.length);
       const minCenter = SIDE_PAD + colW * 0.5;
       const maxCenter = rect.width - SIDE_PAD - colW * 0.5;
 
       let boundedX = rawLocalX;
       let edgePushX = 0;
-      if (rawLocalX < minCenter) {
-        const over = rawLocalX - minCenter;
-        boundedX = minCenter + rubberBand(over, 34, 0.36);
-        edgePushX = rubberBand(over, 10, 0.24);
-      } else if (rawLocalX > maxCenter) {
-        const over = rawLocalX - maxCenter;
-        boundedX = maxCenter + rubberBand(over, 34, 0.36);
+      if (rawLocalX < minCenter || rawLocalX > maxCenter) {
+        const anchor = rawLocalX < minCenter ? minCenter : maxCenter;
+        const over = rawLocalX - anchor;
+        boundedX = anchor + rubberBand(over, 34, 0.36);
         edgePushX = rubberBand(over, 10, 0.24);
       }
 
       setDragPosition(boundedX, velPxPerSec, edgePushX);
 
-      let nextIdx = 0;
-      if (currentTabs.length > 0) {
-        const clampedX = Math.max(SIDE_PAD, Math.min(rect.width - SIDE_PAD - 0.001, rawLocalX));
-        const tabIdx = Math.floor((clampedX - SIDE_PAD) / colW);
-        nextIdx = tabIdx;
-        const selectedTab = currentTabs[tabIdx];
-        if (selectedTab) {
-          const nextVisualId = selectedTab.id || selectedTab.path || '';
-          if (nextVisualId && nextVisualId !== visualActiveTabRef.current) {
-            triggerHaptic('tick');
-          }
-          visualActiveTabRef.current = nextVisualId;
+      const hit = resolveTabAtClientX(rect, e.clientX);
+      if (hit) {
+        if (hit.id && hit.id !== visualActiveTabRef.current) {
+          triggerHaptic('tick');
         }
+        visualActiveTabRef.current = hit.id;
       }
       if (workerRef.current) {
         workerRef.current.postMessage({
@@ -1055,7 +824,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
           x: boundedX,
           velocityX: velPxPerSec,
           edgePushX,
-          activeIdx: nextIdx,
+          activeIdx: hit?.idx ?? 0,
         } satisfies DockWorkerInMessage);
       } else {
         scheduleRenderRef.current?.();
@@ -1071,49 +840,21 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
     pressTargetRef.current = 0.0;
 
     const dockShell = dockShellRef.current;
-    if (dockShell) {
-      try {
-        if (dockShell.hasPointerCapture(e.pointerId)) {
-          dockShell.releasePointerCapture(e.pointerId);
-        }
-      } catch {
-        void 0;
-      }
-    }
+    safeReleasePointerCapture(dockShell, e.pointerId);
 
     const rect = dockShell?.getBoundingClientRect();
-    if (!rect || rect.width <= 0) {
-      scheduleRenderRef.current?.();
-      return;
-    }
-
-    const currentTabs = tabsRef.current;
-    if (currentTabs.length === 0) {
-      scheduleRenderRef.current?.();
-      return;
-    }
-
-    const colW = (rect.width - SIDE_PAD * 2) / currentTabs.length;
-    const clampedX = Math.max(SIDE_PAD, Math.min(rect.width - SIDE_PAD - 0.001, e.clientX - rect.left));
-    const tabIdx = Math.floor((clampedX - SIDE_PAD) / colW);
-    const selectedTab = currentTabs[tabIdx];
-    if (selectedTab) {
-      const chosenId = selectedTab.id || selectedTab.path || '';
-      visualActiveTabRef.current = chosenId;
-      if (!isTabActive(selectedTab, activeTabRef.current) || !wasDragging) {
-        const isSwitchingTab = !isTabActive(selectedTab, activeTabRef.current);
-        activeTabRef.current = chosenId;
+    const hit = rect ? resolveTabAtClientX(rect, e.clientX) : null;
+    if (hit) {
+      visualActiveTabRef.current = hit.id;
+      if (!isTabActive(hit.tab, activeTabRef.current) || !wasDragging) {
+        const isSwitchingTab = !isTabActive(hit.tab, activeTabRef.current);
+        activeTabRef.current = hit.id;
         if (isSwitchingTab) {
-          if (!wasDragging) {
-            triggerHaptic('tap');
-          }
-          const now = performance.now();
-          backdropPauseUntilRef.current = now + 200;
-          backdropDirtyRef.current = true;
-          backdropTrackUntilRef.current = now + 480;
+          if (!wasDragging) triggerHaptic('tap');
+          pauseBackdropForSwitch(480);
         }
         startTransition(() => {
-          onTabChangeRef.current(chosenId);
+          onTabChangeRef.current(hit.id);
         });
       }
     }
@@ -1126,16 +867,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
     isDraggingRef.current = false;
     pressTargetRef.current = 0.0;
     visualActiveTabRef.current = activeTabRef.current;
-    const dockShell = dockShellRef.current;
-    if (dockShell) {
-      try {
-        if (dockShell.hasPointerCapture(e.pointerId)) {
-          dockShell.releasePointerCapture(e.pointerId);
-        }
-      } catch {
-        void 0;
-      }
-    }
+    safeReleasePointerCapture(dockShellRef.current, e.pointerId);
     scheduleRenderRef.current?.();
   };
 

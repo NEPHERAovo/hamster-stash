@@ -4,6 +4,7 @@ import { LiquidGlassDock } from '../ui/liquid-glass/LiquidGlassDock';
 import type { DockTabItem } from '../ui/liquid-glass/drawDockTexture';
 import { FloatingActionButton } from '../ui/FloatingActionButton';
 import { cn } from '../../utils/cn';
+import { resolveBottomNavAddTitle } from './bottomNavHelpers';
 
 export interface ModernBottomNavProps {
   currentTab: string;
@@ -30,14 +31,7 @@ export const ModernBottomNav: React.FC<ModernBottomNavProps> = ({
 }) => {
   const pluginTabs = usePluginUIStore((s) => s.navTabs);
 
-  const getDefaultTitle = () => {
-    if (isAddOpen) return '收起便签';
-    const activePluginTab = pluginTabs.find((pt) => pt.id === currentTab);
-    if (activePluginTab?.addAction?.title) return activePluginTab.addAction.title;
-    if (currentTab === 'assets') return '新建账户';
-    return '记账';
-  };
-  const resolvedAddTitle = addButtonTitle || getDefaultTitle();
+  const resolvedAddTitle = resolveBottomNavAddTitle(currentTab, isAddOpen, pluginTabs, addButtonTitle);
 
   const allTabs: DockTabItem[] = useMemo(() => {
     if (tabs && tabs.length > 0) {

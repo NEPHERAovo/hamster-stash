@@ -24,6 +24,27 @@ export function getLogicalSyncDay(input?: ConfigType, cutoffHour = 6): string {
   return d.isValid() ? d.subtract(cutoffHour, 'hour').format('YYYY-MM-DD') : '';
 }
 
+const MONTH_NAMES = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+const SHORT_MONTH_NAMES = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+];
+
+export function formatMonthDisplayTitle(yearMonth: string): {
+  paperTitle: string;
+  modernTitle: string;
+} {
+  const [yearStr, monthStr] = yearMonth.split('-');
+  const mIdx = parseInt(monthStr || '1', 10) - 1;
+  return {
+    paperTitle: `${MONTH_NAMES[mIdx] || `${monthStr}月`} ${yearStr}`,
+    modernTitle: `${SHORT_MONTH_NAMES[mIdx] || `${monthStr}月`}, ${yearStr}`,
+  };
+}
+
 export function currentYearMonth(): string {
   return dayjs().format('YYYY-MM');
 }

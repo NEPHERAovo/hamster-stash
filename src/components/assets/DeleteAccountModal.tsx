@@ -1,11 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import {
-  CreditCardIcon as CreditCard,
-  WalletIcon as Wallet,
-} from '@phosphor-icons/react';
 import { PaperModal } from '../ui/PaperModal';
 import { PaperButton } from '../ui/PaperButton';
-import { PaperChip } from '../ui/PaperChip';
+import { AccountBalanceChip } from '../ui/AccountBalanceChip';
 import { SegToggle } from '../ui/SegToggle';
 import { IconBadge } from '../ui/IconBadge';
 import { IosHapticSwitchOverlay } from '../ui/IosHapticSwitchOverlay';
@@ -145,57 +141,14 @@ export const DeleteAccountModal: React.FC<DeleteAccountModalProps> = ({
           <div className="picker-fade-enter space-y-2">
             <label className="block font-mono text-xs text-(--ink-tertiary)">目标账户</label>
             <div className="flex max-h-36 flex-wrap items-center gap-1.5 overflow-y-auto">
-              {targetCandidates.map((candidate) => {
-                const candidateCredit = isCreditAccount(candidate);
-                const isSelected = targetAccountId === candidate.id;
-                const formattedBal =
-                  candidate.balance < 0
-                    ? `-¥${centsToYuan(Math.abs(candidate.balance))}`
-                    : `¥${centsToYuan(candidate.balance)}`;
-                let balanceToneClass = 'text-(--ink-tertiary)';
-                if (candidate.balance > 0) {
-                  balanceToneClass = 'text-(--color-income)';
-                } else if (candidate.balance < 0) {
-                  balanceToneClass = 'text-(--color-expense)';
-                }
-
-                return (
-                  <PaperChip
-                    key={candidate.id}
-                    variant="tinted"
-                    selected={isSelected}
-                    leftIcon={
-                      candidateCredit ? (
-                        <CreditCard
-                          className={cn(
-                            'size-3 shrink-0',
-                            isSelected ? 'text-(--color-accent)' : 'opacity-75'
-                          )}
-                        />
-                      ) : (
-                        <Wallet
-                          className={cn(
-                            'size-3 shrink-0',
-                            isSelected ? 'text-(--color-accent)' : 'opacity-75'
-                          )}
-                        />
-                      )
-                    }
-                    onClick={() => setTargetAccountId(candidate.id)}
-                    className="max-w-full"
-                  >
-                    <span className="max-w-24 truncate">{candidate.name}</span>
-                    <span
-                      className={cn(
-                        'ml-1 font-mono text-[10px] font-medium tabular-nums',
-                        balanceToneClass
-                      )}
-                    >
-                      {formattedBal}
-                    </span>
-                  </PaperChip>
-                );
-              })}
+              {targetCandidates.map((candidate) => (
+                <AccountBalanceChip
+                  key={candidate.id}
+                  account={candidate}
+                  selected={targetAccountId === candidate.id}
+                  onClick={() => setTargetAccountId(candidate.id)}
+                />
+              ))}
             </div>
 
             {internalTransferCount > 0 && (

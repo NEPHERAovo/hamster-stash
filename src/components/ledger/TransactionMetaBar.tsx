@@ -1,10 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  PaperclipIcon as Paperclip,
-  CaretDownIcon as CaretDown,
-  WalletIcon as Wallet,
-  CreditCardIcon as CreditCard,
-} from '@phosphor-icons/react';
+import { PaperclipIcon as Paperclip, CaretDownIcon as CaretDown } from '@phosphor-icons/react';
 import type { Account } from '../../types/account';
 import type { Category } from '../../types/category';
 import type { Transaction, VoucherAttachment } from '../../types/transaction';
@@ -13,6 +8,7 @@ import { centsToYuan } from '../../domain/finance/balanceCalculator';
 import { cn } from '../../utils/cn';
 import { PaperButton } from '../ui/PaperButton';
 import { PaperChip } from '../ui/PaperChip';
+import { AccountBalanceChip } from '../ui/AccountBalanceChip';
 import { DotSeparated } from '../ui/DotSeparated';
 import { PaperSelect } from '../ui/PaperSelect';
 import { OffsetTrayPanel } from './OffsetTrayPanel';
@@ -333,57 +329,15 @@ export const TransactionMetaBar: React.FC<TransactionMetaBarProps> = ({
             </div>
           ) : (
             <div className="flex flex-wrap items-center gap-1.5">
-              {accounts.map((a) => {
-                const isCredit = a.type === 'credit';
-                const isSelected = selectedAcctId === a.id;
-                const formattedBal =
-                  a.balance < 0 ? `-¥${centsToYuan(Math.abs(a.balance))}` : `¥${centsToYuan(a.balance)}`;
-                let balanceToneClass = 'text-(--ink-tertiary)';
-                if (a.balance > 0) {
-                  balanceToneClass = 'text-(--color-income)';
-                } else if (a.balance < 0) {
-                  balanceToneClass = 'text-(--color-expense)';
-                }
-                return (
-                  <PaperChip
-                    key={a.id}
-                    variant="tinted"
-                    selected={isSelected}
-                    leftIcon={
-                      isCredit ? (
-                        <CreditCard
-                          className={cn(
-                            'size-3 shrink-0',
-                            isSelected ? 'text-(--color-accent)' : 'opacity-75'
-                          )}
-                        />
-                      ) : (
-                        <Wallet
-                          className={cn(
-                            'size-3 shrink-0',
-                            isSelected ? 'text-(--color-accent)' : 'opacity-75'
-                          )}
-                        />
-                      )
-                    }
-                    onClick={() => onSelectAccount(a.id)}
-                    className="max-w-full"
-                  >
-                    <span className="max-w-24 truncate">{a.name}</span>
-                    <span
-                      className={cn(
-                        'ml-1 font-mono text-[10px] font-medium tabular-nums',
-                        balanceToneClass
-                      )}
-                    >
-                      {formattedBal}
-                    </span>
-                    {a.includeInNetWorth === false && (
-                      <span className="ml-1 text-[9px] opacity-65">不计</span>
-                    )}
-                  </PaperChip>
-                );
-              })}
+              {accounts.map((a) => (
+                <AccountBalanceChip
+                  key={a.id}
+                  account={a}
+                  selected={selectedAcctId === a.id}
+                  showExcludedTag
+                  onClick={() => onSelectAccount(a.id)}
+                />
+              ))}
             </div>
           )}
         </div>

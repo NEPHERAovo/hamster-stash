@@ -6,6 +6,7 @@ import { FloatingActionButton } from '../ui/FloatingActionButton';
 import { IosHapticSwitchOverlay } from '../ui/IosHapticSwitchOverlay';
 import { shouldUseIosSwitchOverlay, triggerHaptic } from '../../utils/haptics';
 import { cn } from '../../utils/cn';
+import { resolveBottomNavAddTitle } from './bottomNavHelpers';
 
 export interface PaperBottomNavProps {
   currentTab: string;
@@ -32,14 +33,7 @@ export const PaperBottomNav: React.FC<PaperBottomNavProps> = ({
   const pluginTabs = usePluginUIStore((s) => s.navTabs);
   const useIosOverlay = shouldUseIosSwitchOverlay();
 
-  const getDefaultTitle = () => {
-    if (isAddOpen) return '收起便签';
-    const activePluginTab = pluginTabs.find((pt) => pt.id === currentTab);
-    if (activePluginTab?.addAction?.title) return activePluginTab.addAction.title;
-    if (currentTab === 'assets') return '新建账户';
-    return '记账';
-  };
-  const resolvedAddTitle = addButtonTitle || getDefaultTitle();
+  const resolvedAddTitle = resolveBottomNavAddTitle(currentTab, isAddOpen, pluginTabs, addButtonTitle);
 
   const allTabs = useMemo(() => {
     const builtinTabs = [

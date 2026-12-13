@@ -5,72 +5,15 @@ export const VERTEX_SHADER_SOURCE = `
   }
 `;
 
-export const SEPARABLE_BLUR_FRAGMENT_SHADER_SOURCE = `
+export const LIQUID_GLASS_PRECISION_GLSL = `
   #ifdef GL_FRAGMENT_PRECISION_HIGH
   precision highp float;
   #else
   precision mediump float;
   #endif
-
-  uniform sampler2D uSourceTex;
-  uniform vec2 uResolution;
-  uniform vec2 uDirection;
-
-  void main() {
-    vec2 uv = gl_FragCoord.xy / max(vec2(1.0), uResolution);
-    vec2 stepUV = uDirection / max(vec2(1.0), uResolution);
-
-    vec4 sum = texture2D(uSourceTex, clamp(uv, 0.002, 0.998)) * 0.227027;
-    sum += texture2D(uSourceTex, clamp(uv + stepUV * 1.384615, 0.002, 0.998)) * 0.316216;
-    sum += texture2D(uSourceTex, clamp(uv - stepUV * 1.384615, 0.002, 0.998)) * 0.316216;
-    sum += texture2D(uSourceTex, clamp(uv + stepUV * 3.230769, 0.002, 0.998)) * 0.070270;
-    sum += texture2D(uSourceTex, clamp(uv - stepUV * 3.230769, 0.002, 0.998)) * 0.070270;
-    gl_FragColor = sum;
-  }
 `;
 
-// Multi-level Liquid Glass optical pipeline:
-// - 3-level continuous LOD blur pyramid (sharp / midBlur / wideBlur) with blur_fill (darken/lighten)
-//   so resting TabBar shows a cool smoky-gray frosted veil that illuminates cleanly to white on press.
-// - Hydrodynamic teardrop/waist-pinch SDF deformation driven by uDeform & uFlowSkew.
-// - Inward-anchored foreground glassProfile refraction with tight box-filtered spectral dispersion
-//   and razor-sharp angular Key/Fill specular highlights (no wide flat white edge band).
-export const FRAGMENT_SHADER_SOURCE = `
-  #ifdef GL_FRAGMENT_PRECISION_HIGH
-  precision highp float;
-  #else
-  precision mediump float;
-  #endif
-
-  uniform vec2 uResolution;
-  uniform vec2 uCanvasSize;
-  uniform float uDpr;
-  uniform float uDark;
-
-  uniform vec4 uDockRect;
-  uniform vec4 uDropletRect;
-  uniform float uDockRadius;
-  uniform float uDropletRadius;
-  uniform float uTrigger;
-  uniform float uDockGlow;
-  uniform float uDockExpand;
-  uniform float uDeform;
-  uniform float uFlowSkew;
-  uniform float uVelocity;
-  uniform float uBackdropLuma;
-  uniform float uDockShiftX;
-  uniform vec2 uBackdropUvTransform;
-
-  uniform float uRefraction;
-  uniform float uDispersion;
-  uniform float uRimStrength;
-
-  uniform sampler2D uInactiveTex;
-  uniform sampler2D uActiveTex;
-  uniform sampler2D uBackdropTex;
-  uniform sampler2D uMidBlurTex;
-  uniform sampler2D uWideBlurTex;
-
+export const LIQUID_GLASS_SDF_MATH_GLSL = `
   float sdRoundBox(vec2 p, vec2 b, float r) {
     vec2 q = abs(p) - b + r;
     return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
@@ -109,6 +52,67 @@ export const FRAGMENT_SHADER_SOURCE = `
   vec4 overPremul(vec4 src, vec4 dst) {
     return src + dst * (1.0 - src.a);
   }
+`;
+
+export const SEPARABLE_BLUR_FRAGMENT_SHADER_SOURCE = `
+  ${LIQUID_GLASS_PRECISION_GLSL}
+
+  uniform sampler2D uSourceTex;
+  uniform vec2 uResolution;
+  uniform vec2 uDirection;
+
+  void main() {
+    vec2 uv = gl_FragCoord.xy / max(vec2(1.0), uResolution);
+    vec2 stepUV = uDirection / max(vec2(1.0), uResolution);
+
+    vec4 sum = texture2D(uSourceTex, clamp(uv, 0.002, 0.998)) * 0.227027;
+    sum += texture2D(uSourceTex, clamp(uv + stepUV * 1.384615, 0.002, 0.998)) * 0.316216;
+    sum += texture2D(uSourceTex, clamp(uv - stepUV * 1.384615, 0.002, 0.998)) * 0.316216;
+    sum += texture2D(uSourceTex, clamp(uv + stepUV * 3.230769, 0.002, 0.998)) * 0.070270;
+    sum += texture2D(uSourceTex, clamp(uv - stepUV * 3.230769, 0.002, 0.998)) * 0.070270;
+    gl_FragColor = sum;
+  }
+`;
+
+// Multi-level Liquid Glass optical pipeline:
+// - 3-level continuous LOD blur pyramid (sharp / midBlur / wideBlur) with blur_fill (darken/lighten)
+//   so resting TabBar shows a cool smoky-gray frosted veil that illuminates cleanly to white on press.
+// - Hydrodynamic teardrop/waist-pinch SDF deformation driven by uDeform & uFlowSkew.
+// - Inward-anchored foreground glassProfile refraction with tight box-filtered spectral dispersion
+//   and razor-sharp angular Key/Fill specular highlights (no wide flat white edge band).
+export const FRAGMENT_SHADER_SOURCE = `
+  ${LIQUID_GLASS_PRECISION_GLSL}
+
+  uniform vec2 uResolution;
+  uniform vec2 uCanvasSize;
+  uniform float uDpr;
+  uniform float uDark;
+
+  uniform vec4 uDockRect;
+  uniform vec4 uDropletRect;
+  uniform float uDockRadius;
+  uniform float uDropletRadius;
+  uniform float uTrigger;
+  uniform float uDockGlow;
+  uniform float uDockExpand;
+  uniform float uDeform;
+  uniform float uFlowSkew;
+  uniform float uVelocity;
+  uniform float uBackdropLuma;
+  uniform float uDockShiftX;
+  uniform vec2 uBackdropUvTransform;
+
+  uniform float uRefraction;
+  uniform float uDispersion;
+  uniform float uRimStrength;
+
+  uniform sampler2D uInactiveTex;
+  uniform sampler2D uActiveTex;
+  uniform sampler2D uBackdropTex;
+  uniform sampler2D uMidBlurTex;
+  uniform sampler2D uWideBlurTex;
+
+  ${LIQUID_GLASS_SDF_MATH_GLSL}
 
   vec2 mapBackdropUV(vec2 uv) {
     vec2 c = clamp(uv, 0.002, 0.998);

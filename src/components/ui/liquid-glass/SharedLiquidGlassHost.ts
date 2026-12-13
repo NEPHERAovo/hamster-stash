@@ -1,12 +1,13 @@
-import { VERTEX_SHADER_SOURCE, createLiquidProgram } from './liquidGlassShader';
+import {
+  LIQUID_GLASS_PRECISION_GLSL,
+  LIQUID_GLASS_SDF_MATH_GLSL,
+  VERTEX_SHADER_SOURCE,
+  createLiquidProgram,
+} from './liquidGlassShader';
 import { createConfiguredTexture } from './drawDockTexture';
 
 const CONTROL_GLASS_FRAGMENT_SHADER = `
-  #ifdef GL_FRAGMENT_PRECISION_HIGH
-  precision highp float;
-  #else
-  precision mediump float;
-  #endif
+  ${LIQUID_GLASS_PRECISION_GLSL}
 
   uniform vec2 uResolution;
   uniform vec2 uCanvasSize;
@@ -27,44 +28,7 @@ const CONTROL_GLASS_FRAGMENT_SHADER = `
 
   uniform sampler2D uContentTex;
 
-  float sdRoundBox(vec2 p, vec2 b, float r) {
-    vec2 q = abs(p) - b + r;
-    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
-  }
-
-  vec2 sdRoundBoxGrad(vec2 p, vec2 b, float r) {
-    vec2 q = abs(p) - (b - r);
-    if (max(q.x, q.y) > 0.0) {
-      return normalize(sign(p) * max(q, 0.0) + vec2(1e-5));
-    }
-    return abs(q.x) > abs(q.y) ? vec2(sign(p.x), 0.0) : vec2(0.0, sign(p.y));
-  }
-
-  float glassProfile(float depth, float amount, float height) {
-    float s = clamp(depth / max(height, 0.001), 0.0, 1.0);
-    return amount * (1.0 - sqrt(max(0.0, (2.0 - s) * s)));
-  }
-
-  float keyFillHighlight(float depth, vec2 grad, float height, vec2 keyDir, float spread, float gainBias) {
-    if (depth < -0.5 || depth > height + 0.5) return 0.0;
-    float t = 1.0 - clamp(depth / max(height, 0.001), 0.0, 1.0);
-    float radial = mix(1.0, t, 0.78);
-    float band = radial * smoothstep(-0.35, 0.35, depth) * smoothstep(height + 0.35, height - 0.35, depth);
-    float invSpread = 1.0 / max(1.0 - spread, 0.001);
-    float c = dot(keyDir, grad);
-    vec2 lobes = clamp((vec2(c, -c) - spread) * invSpread, 0.0, 1.0) * band;
-    vec2 resp = lobes / max(gainBias * (1.0 - lobes) + 1.0, vec2(0.001));
-    return clamp(resp.x + resp.y, 0.0, 1.0);
-  }
-
-  vec3 applySpecularBias(vec3 rgb, float highlight, float colorBias) {
-    float b = colorBias * highlight;
-    return clamp((b * (-2.0 * rgb + 3.0) + 1.0) * rgb, 0.0, 1.0);
-  }
-
-  vec4 overPremul(vec4 src, vec4 dst) {
-    return src + dst * (1.0 - src.a);
-  }
+  ${LIQUID_GLASS_SDF_MATH_GLSL}
 
   vec3 sampleTrackSurface(vec2 uv, vec2 trackHalf, float trackR) {
     vec2 clampedUV = clamp(uv, 0.002, 0.998);

@@ -282,6 +282,29 @@ export const TransactionKeypad: React.FC<TransactionKeypadProps> = ({
     );
   };
 
+  const renderInstantKey = (
+    keyId: string,
+    action: () => void,
+    content: React.ReactNode,
+    btnClassName: string,
+    extraProps?: Pick<React.ButtonHTMLAttributes<HTMLButtonElement>, 'title' | 'aria-label'>
+  ) =>
+    renderKeyCell(
+      createInstantHandlers(keyId, action),
+      <button
+        key={keyId}
+        type="button"
+        onClick={createInstantClick(keyId, action)}
+        className={btnClassName}
+        {...extraProps}
+      >
+        {content}
+      </button>
+    );
+
+  const renderDigitRow = (digits: string[]) =>
+    digits.map((d) => renderInstantKey(`digit-${d}`, () => onDigit(d), d, DIGIT_BTN_CLASS));
+
   return (
     <div
       ref={containerRef}
@@ -290,126 +313,33 @@ export const TransactionKeypad: React.FC<TransactionKeypadProps> = ({
       className={cn('keypad-container w-full bg-(--paper-sheet) select-none', className)}
     >
       <div className="keypad-tray grid touch-none grid-cols-4 gap-[0.5px] bg-(--rule-hairline) pt-[0.5px]">
-        {renderKeyCell(
-          createInstantHandlers('digit-1', () => onDigit('1')),
-          <button
-            type="button"
-            onClick={createInstantClick('digit-1', () => onDigit('1'))}
-            className={DIGIT_BTN_CLASS}
-          >
-            1
-          </button>
-        )}
-        {renderKeyCell(
-          createInstantHandlers('digit-2', () => onDigit('2')),
-          <button
-            type="button"
-            onClick={createInstantClick('digit-2', () => onDigit('2'))}
-            className={DIGIT_BTN_CLASS}
-          >
-            2
-          </button>
-        )}
-        {renderKeyCell(
-          createInstantHandlers('digit-3', () => onDigit('3')),
-          <button
-            type="button"
-            onClick={createInstantClick('digit-3', () => onDigit('3'))}
-            className={DIGIT_BTN_CLASS}
-          >
-            3
-          </button>
-        )}
-        {renderKeyCell(
-          createInstantHandlers('op-add-mul', () => onOperator('add-mul')),
-          <button
-            type="button"
-            onClick={createInstantClick('op-add-mul', () => onOperator('add-mul'))}
-            className={cn(OP_BTN_CLASS, 'font-mono text-sm font-bold')}
-            title="加法与乘法运算"
-            aria-label="加或乘"
-          >
+        {renderDigitRow(['1', '2', '3'])}
+        {renderInstantKey(
+          'op-add-mul',
+          () => onOperator('add-mul'),
+          <>
             <span className={cn('transition-colors', plusSymbolClass)}>+</span>
             <span className="mx-0.5 text-xs font-normal text-(--ink-faint)">/</span>
             <span className={cn('transition-colors', mulSymbolClass)}>×</span>
-          </button>
+          </>,
+          cn(OP_BTN_CLASS, 'font-mono text-sm font-bold'),
+          { title: '加法与乘法运算', 'aria-label': '加或乘' }
         )}
 
-        {renderKeyCell(
-          createInstantHandlers('digit-4', () => onDigit('4')),
-          <button
-            type="button"
-            onClick={createInstantClick('digit-4', () => onDigit('4'))}
-            className={DIGIT_BTN_CLASS}
-          >
-            4
-          </button>
-        )}
-        {renderKeyCell(
-          createInstantHandlers('digit-5', () => onDigit('5')),
-          <button
-            type="button"
-            onClick={createInstantClick('digit-5', () => onDigit('5'))}
-            className={DIGIT_BTN_CLASS}
-          >
-            5
-          </button>
-        )}
-        {renderKeyCell(
-          createInstantHandlers('digit-6', () => onDigit('6')),
-          <button
-            type="button"
-            onClick={createInstantClick('digit-6', () => onDigit('6'))}
-            className={DIGIT_BTN_CLASS}
-          >
-            6
-          </button>
-        )}
-        {renderKeyCell(
-          createInstantHandlers('op-sub-div', () => onOperator('sub-div')),
-          <button
-            type="button"
-            onClick={createInstantClick('op-sub-div', () => onOperator('sub-div'))}
-            className={cn(OP_BTN_CLASS, 'font-mono text-sm font-bold')}
-            title="减法与除法运算"
-            aria-label="减或除"
-          >
+        {renderDigitRow(['4', '5', '6'])}
+        {renderInstantKey(
+          'op-sub-div',
+          () => onOperator('sub-div'),
+          <>
             <span className={cn('transition-colors', minusSymbolClass)}>−</span>
             <span className="mx-0.5 text-xs font-normal text-(--ink-faint)">/</span>
             <span className={cn('transition-colors', divSymbolClass)}>÷</span>
-          </button>
+          </>,
+          cn(OP_BTN_CLASS, 'font-mono text-sm font-bold'),
+          { title: '减法与除法运算', 'aria-label': '减或除' }
         )}
 
-        {renderKeyCell(
-          createInstantHandlers('digit-7', () => onDigit('7')),
-          <button
-            type="button"
-            onClick={createInstantClick('digit-7', () => onDigit('7'))}
-            className={DIGIT_BTN_CLASS}
-          >
-            7
-          </button>
-        )}
-        {renderKeyCell(
-          createInstantHandlers('digit-8', () => onDigit('8')),
-          <button
-            type="button"
-            onClick={createInstantClick('digit-8', () => onDigit('8'))}
-            className={DIGIT_BTN_CLASS}
-          >
-            8
-          </button>
-        )}
-        {renderKeyCell(
-          createInstantHandlers('digit-9', () => onDigit('9')),
-          <button
-            type="button"
-            onClick={createInstantClick('digit-9', () => onDigit('9'))}
-            className={DIGIT_BTN_CLASS}
-          >
-            9
-          </button>
-        )}
+        {renderDigitRow(['7', '8', '9'])}
         {resolvedShowContinue
           ? renderKeyCell(
               createSubmitHandlers('submit-continue', true),
@@ -424,38 +354,16 @@ export const TransactionKeypad: React.FC<TransactionKeypadProps> = ({
               </button>,
               !isSubmitting
             )
-          : renderKeyCell(
-              createInstantHandlers('clear', onClear),
-              <button
-                type="button"
-                onClick={createInstantClick('clear', onClear)}
-                className={cn(OP_BTN_CLASS, 'font-mono text-xs font-semibold text-(--ink-tertiary)')}
-                title="清空重置"
-              >
-                C
-              </button>
+          : renderInstantKey(
+              'clear',
+              onClear,
+              'C',
+              cn(OP_BTN_CLASS, 'font-mono text-xs font-semibold text-(--ink-tertiary)'),
+              { title: '清空重置' }
             )}
 
-        {renderKeyCell(
-          createInstantHandlers('digit-dot', () => onDigit('.')),
-          <button
-            type="button"
-            onClick={createInstantClick('digit-dot', () => onDigit('.'))}
-            className={cn(DIGIT_BTN_CLASS, 'text-xl font-bold')}
-          >
-            .
-          </button>
-        )}
-        {renderKeyCell(
-          createInstantHandlers('digit-0', () => onDigit('0')),
-          <button
-            type="button"
-            onClick={createInstantClick('digit-0', () => onDigit('0'))}
-            className={DIGIT_BTN_CLASS}
-          >
-            0
-          </button>
-        )}
+        {renderInstantKey('digit-dot', () => onDigit('.'), '.', cn(DIGIT_BTN_CLASS, 'text-xl font-bold'))}
+        {renderInstantKey('digit-0', () => onDigit('0'), '0', DIGIT_BTN_CLASS)}
         {renderKeyCell(
           deletePointerHandlers,
           <button

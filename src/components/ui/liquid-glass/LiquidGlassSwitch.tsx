@@ -4,7 +4,13 @@ import { cn } from '../../../utils/cn';
 import { shouldUseIosSwitchOverlay, triggerHaptic } from '../../../utils/haptics';
 import { IosHapticSwitchOverlay } from '../IosHapticSwitchOverlay';
 import { rubberBand } from '../../../utils/gesturePhysics';
-import { stepDampedSpring } from './springPhysics';
+import {
+  resetViscoelasticControl,
+  safeReleasePointerCapture,
+  safeSetPointerCapture,
+  stepDampedSpring,
+  stepViscoelasticControl,
+} from './springPhysics';
 import { getSharedLiquidGlassHost } from './SharedLiquidGlassHost';
 import type { PaperSwitchProps } from '../PaperSwitch';
 
@@ -148,26 +154,20 @@ export const LiquidGlassSwitch: React.FC<PaperSwitchProps> = ({
 
       const travel = Math.min(1.0, Math.abs(s.targetProgress - s.progress) * 2.2 + Math.abs(npv) * 0.25);
       const rawTrig = Math.min(1.0, Math.max(pressTargetRef.current, isDraggingRef.current ? 1.0 : travel));
-      const [nt, ntv] = stepDampedSpring(
-        s.trigger,
-        s.triggerV,
-        rawTrig,
-        dt,
-        rawTrig > s.trigger ? 0.14 : 0.28,
-        0.84
-      );
-      s.trigger = Math.max(0, Math.min(1.06, nt));
-      s.triggerV = ntv;
-
       const speedNorm = Math.tanh(Math.abs(npv) / 4.5);
       const braking = Math.abs(npv) > 0.3 && accel * Math.sign(npv) < -6 ? 0.45 : 0;
-      const [nd, ndv] = stepDampedSpring(s.deform, s.deformV, (speedNorm - braking) * s.trigger, dt, 0.22, 0.45);
-      s.deform = Math.max(-0.5, Math.min(1.0, nd));
-      s.deformV = ndv;
-
-      const [nsk, nskv] = stepDampedSpring(s.flowSkew, s.flowSkewV, Math.tanh(npv / 4.5) * s.trigger, dt, 0.18, 0.65);
-      s.flowSkew = Math.max(-1.0, Math.min(1.0, nsk));
-      s.flowSkewV = nskv;
+      stepViscoelasticControl(s, {
+        dt,
+        rawTrigger: rawTrig,
+        targetDeform: (speedNorm - braking) * s.trigger,
+        targetSkew: Math.tanh(npv / 4.5) * s.trigger,
+        triggerMax: 1.06,
+        deformMin: -0.5,
+        deformResp: 0.22,
+        deformDamp: 0.45,
+        skewResp: 0.18,
+        skewDamp: 0.65,
+      });
 
       renderFrame();
 
@@ -182,12 +182,7 @@ export const LiquidGlassSwitch: React.FC<PaperSwitchProps> = ({
       if (settled) {
         s.progress = s.targetProgress;
         s.progressV = 0;
-        s.trigger = 0;
-        s.triggerV = 0;
-        s.deform = 0;
-        s.deformV = 0;
-        s.flowSkew = 0;
-        s.flowSkewV = 0;
+        resetViscoelasticControl(s);
         renderFrame();
         return;
       }
@@ -212,12 +207,7 @@ export const LiquidGlassSwitch: React.FC<PaperSwitchProps> = ({
       s.progress = nextTarget;
       s.targetProgress = nextTarget;
       s.progressV = 0;
-      s.trigger = 0;
-      s.triggerV = 0;
-      s.deform = 0;
-      s.deformV = 0;
-      s.flowSkew = 0;
-      s.flowSkewV = 0;
+      resetViscoelasticControl(s);
       renderFrame();
       return;
     }
@@ -258,11 +248,7 @@ export const LiquidGlassSwitch: React.FC<PaperSwitchProps> = ({
     dragSideRef.current = checkedRef.current;
     pressTargetRef.current = 1.0;
     if (!useIosOverlay) {
-      try {
-        rootRef.current?.setPointerCapture(e.pointerId);
-      } catch {
-        void 0;
-      }
+      safeSetPointerCapture(rootRef.current, e.pointerId);
     }
     runLoop();
   };
@@ -274,11 +260,7 @@ export const LiquidGlassSwitch: React.FC<PaperSwitchProps> = ({
       isDraggingRef.current = true;
       suppressClickRef.current = true;
       if (useIosOverlay) {
-        try {
-          rootRef.current?.setPointerCapture(e.pointerId);
-        } catch {
-          void 0;
-        }
+        safeSetPointerCapture(rootRef.current, e.pointerId);
       }
     }
     if (!isDraggingRef.current) return;
@@ -302,13 +284,7 @@ export const LiquidGlassSwitch: React.FC<PaperSwitchProps> = ({
 
   const finishPointer = (e: React.PointerEvent<HTMLElement>, commit: boolean) => {
     if (pointerIdRef.current !== e.pointerId) return;
-    try {
-      if (rootRef.current?.hasPointerCapture(e.pointerId)) {
-        rootRef.current.releasePointerCapture(e.pointerId);
-      }
-    } catch {
-      void 0;
-    }
+    safeReleasePointerCapture(rootRef.current, e.pointerId);
     const wasDrag = isDraggingRef.current;
     pointerIdRef.current = null;
     isDraggingRef.current = false;
