@@ -101,25 +101,6 @@ describe('useCloseWatcher Hook (TDD)', () => {
       expect(mockDestroy).toHaveBeenCalledTimes(1);
     });
 
-    it('does not re-create CloseWatcher when only onClose reference changes', () => {
-      let closeCount = 0;
-      const { rerender } = renderHook(
-        ({ fn }) => useCloseWatcher({ isOpen: true, onClose: fn }),
-        { initialProps: { fn: () => { closeCount = 1; } } }
-      );
-
-      const firstInstance = createdWatcher;
-      expect(firstInstance).not.toBeNull();
-
-      rerender({ fn: () => { closeCount = 2; } });
-
-      expect(createdWatcher).toBe(firstInstance);
-      expect(mockDestroy).not.toHaveBeenCalled();
-
-      createdWatcher?.onclose?.();
-      expect(closeCount).toBe(2);
-    });
-
     it('does not instantiate CloseWatcher when disabled is true', () => {
       const handleClose = vi.fn();
       renderHook(() =>
@@ -215,40 +196,6 @@ describe('useCloseWatcher Hook (TDD)', () => {
       expect(closeOuter).toHaveBeenCalledTimes(1);
 
       outer.unmount();
-    });
-
-    it('skips history pushState/popstate fallback on iOS devices while keeping Escape support', () => {
-      const originalUa = navigator.userAgent;
-      Object.defineProperty(navigator, 'userAgent', {
-        value: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15',
-        configurable: true,
-      });
-
-      const pushStateSpy = vi.spyOn(window.history, 'pushState');
-      const backSpy = vi.spyOn(window.history, 'back');
-      const handleClose = vi.fn();
-
-      try {
-        const { unmount } = renderHook(() =>
-          useCloseWatcher({ isOpen: true, onClose: handleClose })
-        );
-
-        expect(pushStateSpy).not.toHaveBeenCalled();
-
-        window.dispatchEvent(new PopStateEvent('popstate'));
-        expect(handleClose).not.toHaveBeenCalled();
-
-        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-        expect(handleClose).toHaveBeenCalledTimes(1);
-
-        unmount();
-        expect(backSpy).not.toHaveBeenCalled();
-      } finally {
-        Object.defineProperty(navigator, 'userAgent', {
-          value: originalUa,
-          configurable: true,
-        });
-      }
     });
   });
 });

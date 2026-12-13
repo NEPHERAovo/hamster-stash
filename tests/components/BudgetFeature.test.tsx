@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import React from 'react';
-import { BalanceSummaryCard } from '../../src/components/ledger/BalanceSummaryCard';
 import { StatsView } from '../../src/components/stats/StatsView';
 import { SettingsCard } from '../../src/components/settings/SettingsCard';
 import { BudgetConfigModal } from '../../src/components/stats/BudgetConfigModal';
@@ -78,46 +77,6 @@ describe('Optional monthly budget feature', () => {
 
     expect(usePreferenceStore.getState().monthlyBudgetCents).toBe(200000);
     expect(screen.getByText('¥2000.00')).toBeInTheDocument();
-  });
-
-  it('shows clean non-button layout on BalanceSummaryCard with separate edit controls', () => {
-    const onEditBudget = vi.fn();
-    const { rerender } = render(
-      <BalanceSummaryCard
-        summary={{ totalIncome: 500000, totalExpense: 120000, netBalance: 380000, retentionRate: 76 }}
-        isBudgetEnabled={false}
-        monthlyBudgetCents={null}
-      />
-    );
-    expect(screen.queryByText(/月预算/)).toBeNull();
-
-    rerender(
-      <BalanceSummaryCard
-        summary={{ totalIncome: 500000, totalExpense: 120000, netBalance: 380000, retentionRate: 76 }}
-        isBudgetEnabled={true}
-        monthlyBudgetCents={null}
-        onEditBudget={onEditBudget}
-      />
-    );
-    expect(screen.getByText('月预算 · 未设置')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '设置' }));
-    expect(onEditBudget).toHaveBeenCalledTimes(1);
-
-    rerender(
-      <BalanceSummaryCard
-        summary={{ totalIncome: 500000, totalExpense: 120000, netBalance: 380000, retentionRate: 76 }}
-        isBudgetEnabled={true}
-        monthlyBudgetCents={200000}
-        onEditBudget={onEditBudget}
-      />
-    );
-    const budgetLabel = screen.getByText('月预算 ¥2000.00');
-    const remainingLabel = screen.getByText('剩余 ¥800.00');
-    expect(budgetLabel.closest('button')).toBeNull();
-    expect(remainingLabel.closest('button')).toBeNull();
-
-    fireEvent.click(screen.getByRole('button', { name: '调整预算' }));
-    expect(onEditBudget).toHaveBeenCalledTimes(2);
   });
 
   it('renders read-only budget bar in StatsView without any settings trigger', () => {

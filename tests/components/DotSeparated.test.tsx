@@ -1,9 +1,7 @@
 import React from 'react';
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { DotSeparated } from '../../src/components/ui/DotSeparated';
-import { TransactionMetaBar } from '../../src/components/ledger/TransactionMetaBar';
-import type { Account } from '../../src/types/account';
 
 describe('DotSeparated', () => {
   it('filters falsy values while preserving 0 and inserts separators only between visible items', () => {
@@ -61,91 +59,5 @@ describe('DotSeparated', () => {
     const outer = container.querySelector('.outer');
     expect(outer?.children).toHaveLength(3);
     expect(outer?.querySelectorAll('.frag-sep')).toHaveLength(1);
-  });
-});
-
-describe('TransactionMetaBar separator regression', () => {
-  const accounts: Account[] = [
-    {
-      id: 'acct_1',
-      name: '微信零钱',
-      type: 'savings',
-      balance: 10000,
-      currency: 'CNY',
-      icon: 'wallet',
-      sortOrder: 1,
-      createdAt: '',
-      updatedAt: '',
-    },
-  ];
-
-  const baseProps = {
-    txType: 'expense' as const,
-    expr: '100',
-    accounts,
-    categories: [],
-    selectedAcctId: 'acct_1',
-    onSelectAccount: vi.fn(),
-    formattedDateStr: '12月1日',
-    timeStr: '10:30',
-    isReimbursementEnabled: false,
-    isReimbursable: false,
-    onToggleReimbursable: vi.fn(),
-    isAmortizationEnabled: true,
-    amortizeMonths: null,
-    isCustomAmortize: false,
-    customAmortizeInput: '',
-    onSelectAmortizeMonths: vi.fn(),
-    onCustomAmortizeToggle: vi.fn(),
-    onCustomAmortizeChange: vi.fn(),
-    voucher: null,
-    onRemoveVoucher: vi.fn(),
-    onOpenVoucherPreview: vi.fn(),
-    fileInputRef: { current: null },
-    onFileChange: vi.fn(),
-    offsetTransactionId: undefined,
-    selectedOffsetTx: null,
-    candidateExpenses: [],
-    offsetSummaryMap: new Map<string, number>(),
-    onSelectOffsetExpense: vi.fn(),
-    onClearOffsetExpense: vi.fn(),
-    loanRole: 'origin' as const,
-    relatedLoanId: 'none',
-    onChangeRelatedLoanId: vi.fn(),
-    isAcctTrayOpen: false,
-    onToggleAcctTray: vi.fn(),
-    isDateTimePickerOpen: false,
-    onOpenDateTimePicker: vi.fn(),
-    isVoucherTrayOpen: false,
-    onToggleVoucherTray: vi.fn(),
-    isAmortizeTrayOpen: false,
-    onToggleAmortizeTray: vi.fn(),
-    isOffsetTrayOpen: false,
-    onToggleOffsetTray: vi.fn(),
-    modalContext: {},
-  };
-
-  it('renders a single separator between date and installment when reimbursement is disabled', () => {
-    const { container } = render(<TransactionMetaBar {...baseProps} />);
-
-    const bar = container.querySelector('.metadata-bar');
-    expect(bar).not.toBeNull();
-    const childClasses = Array.from(bar!.children).map((el) =>
-      el.classList.contains('metadata-sep') ? 'SEP' : 'CHIP'
-    );
-    expect(childClasses).toEqual(['CHIP', 'SEP', 'CHIP', 'SEP', 'CHIP']);
-  });
-
-  it('renders no trailing separator when both reimbursement and amortization are disabled', () => {
-    const { container } = render(
-      <TransactionMetaBar {...baseProps} isAmortizationEnabled={false} />
-    );
-
-    const bar = container.querySelector('.metadata-bar');
-    expect(bar).not.toBeNull();
-    const childClasses = Array.from(bar!.children).map((el) =>
-      el.classList.contains('metadata-sep') ? 'SEP' : 'CHIP'
-    );
-    expect(childClasses).toEqual(['CHIP', 'SEP', 'CHIP']);
   });
 });

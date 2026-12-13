@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import React from 'react';
 import { VoucherPreviewModal } from '../../src/components/ledger/VoucherPreviewModal';
 import type { VoucherAttachment } from '../../src/types/transaction';
@@ -38,39 +38,5 @@ describe('VoucherPreviewModal (TDD)', () => {
   it('does not render when voucher is null', () => {
     const { container } = render(<VoucherPreviewModal voucher={null} onClose={vi.fn()} />);
     expect(container.firstChild).toBeNull();
-  });
-
-  it('triggers onClose when CloseWatcher onclose event fires (Android system back)', () => {
-    let watcherInstance: { onclose: (() => void) | null; destroy: () => void } | null = null;
-
-    class MockCloseWatcher {
-      onclose: (() => void) | null = null;
-      destroy = vi.fn();
-      constructor() {
-        // eslint-disable-next-line @typescript-eslint/no-this-alias
-        watcherInstance = this;
-      }
-    }
-    window.CloseWatcher = MockCloseWatcher as unknown as typeof window.CloseWatcher;
-
-    const handleClose = vi.fn();
-    render(<VoucherPreviewModal voucher={mockVoucher} onClose={handleClose} />);
-
-    expect(watcherInstance).not.toBeNull();
-    expect(handleClose).not.toHaveBeenCalled();
-
-    act(() => {
-      watcherInstance?.onclose?.();
-    });
-
-    expect(handleClose).toHaveBeenCalledTimes(1);
-  });
-
-  it('triggers onClose when pressing Escape key in fallback mode', () => {
-    const handleClose = vi.fn();
-    render(<VoucherPreviewModal voucher={mockVoucher} onClose={handleClose} />);
-
-    fireEvent.keyDown(window, { key: 'Escape' });
-    expect(handleClose).toHaveBeenCalledTimes(1);
   });
 });

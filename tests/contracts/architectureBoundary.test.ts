@@ -120,11 +120,35 @@ describe('Architecture & Language Boundary Contracts', () => {
 
     const uiCoreSingletonViolations = collectLayerImportViolations(
       [componentsDir],
-      [],
+      ['core/attachments'],
       { exactMatches: ['core', 'core/index'] },
     );
 
-    expect([...sharedViolations, ...uiCoreSingletonViolations]).toEqual([]);
+    const uiServiceSingletonViolations: { file: string; line: string }[] = [];
+    const uiFiles = [
+      ...getFilesRecursively(componentsDir, ['.ts', '.tsx']),
+      path.resolve(process.cwd(), 'src/App.tsx'),
+    ];
+    for (const filePath of uiFiles) {
+      const lines = fs.readFileSync(filePath, 'utf-8').split('\n');
+      for (const line of lines) {
+        if (
+          /from\s+['"][^'"]*(?:domain\/sync\/(?:syncService|webdavClient)|domain\/data\/dataLifecycleService|core\/attachments\/attachmentStore)['"]/.test(line) &&
+          !/^\s*import\s+type\b/.test(line)
+        ) {
+          uiServiceSingletonViolations.push({
+            file: path.relative(process.cwd(), filePath),
+            line: line.trim(),
+          });
+        }
+      }
+    }
+
+    expect([
+      ...sharedViolations,
+      ...uiCoreSingletonViolations,
+      ...uiServiceSingletonViolations,
+    ]).toEqual([]);
   });
 
   it('contract: src/core/adapters/** must NOT contain seeding logic or import domain/repository modules', () => {
@@ -165,5 +189,12 @@ describe('Architecture & Language Boundary Contracts', () => {
     }
 
     expect([...importViolations, ...concreteRepoViolations]).toEqual([]);
+  });
+
+  it('contract: index.css must NOT contain !important outside prefers-reduced-motion', () => {
+    const cssContent = fs.readFileSync(path.resolve(process.cwd(), 'src/index.css'), 'utf-8');
+    const [stylesBeforeReducedMotion] = cssContent.split('@media (prefers-reduced-motion: reduce)');
+    expect(stylesBeforeReducedMotion.includes('!important')).toBe(false);
+    expect(cssContent.split('\n').length).toBeLessThan(700);
   });
 });

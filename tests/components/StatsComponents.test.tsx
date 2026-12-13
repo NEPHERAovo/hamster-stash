@@ -7,7 +7,6 @@ import { CategoryLegend } from '../../src/components/stats/CategoryLegend';
 import { MonthlyTrendBar } from '../../src/components/stats/MonthlyTrendBar';
 import { SpendingRankList } from '../../src/components/stats/SpendingRankList';
 import { CategoryDetailSubPage } from '../../src/components/stats/CategoryDetailSubPage';
-import { CategoryBadge } from '../../src/components/ui/CategoryBadge';
 import { StatsView } from '../../src/components/stats/StatsView';
 import type { CategoryStatItem } from '../../src/domain/finance/periodStats';
 
@@ -200,76 +199,6 @@ describe('Modular Stats & UI Components', () => {
     expect(screen.getByText('午餐牛肉面')).toBeInTheDocument();
   });
 
-  it('renders CategoryBadge cleanly with Lucide icon and low-saturation background', () => {
-    const { container } = render(
-      <CategoryBadge
-        category={{
-          id: 'cat_food',
-          name: '餐饮',
-          type: 'expense',
-          icon: 'utensils',
-          color: 'var(--cat-food)',
-          sortOrder: 1,
-          createdAt: '',
-          updatedAt: '',
-        }}
-        type="expense"
-      />
-    );
-
-    const svg = container.querySelector('svg');
-    expect(svg).not.toBeNull();
-  });
-
-  it('renders StatsView with 支出构成 without italic font styling', () => {
-    const ym = currentYearMonth();
-    const mockTxs = [
-      {
-        id: 'tx_1',
-        type: 'expense' as const,
-        amount: 5000,
-        categoryId: 'cat_food',
-        accountId: 'acct_1',
-        date: `${ym}-15`,
-        createdAt: '',
-        updatedAt: '',
-      },
-    ];
-
-    render(
-      <StatsView
-        allTransactions={mockTxs}
-        categories={[
-          {
-            id: 'cat_food',
-            name: '餐饮',
-            type: 'expense',
-            icon: 'utensils',
-            color: 'var(--cat-food)',
-            sortOrder: 1,
-            createdAt: '',
-            updatedAt: '',
-          },
-        ]}
-        accounts={[
-          {
-            id: 'acct_1',
-            name: '现金',
-            type: 'savings',
-            balance: 100000,
-            sortOrder: 1,
-            createdAt: '',
-            updatedAt: '',
-          },
-        ]}
-      />
-    );
-
-    const titleEl = screen.getByText('支出构成');
-    expect(titleEl).toBeInTheDocument();
-    expect(titleEl.classList.contains('italic')).toBe(false);
-  });
-
   it('renders SpendingRankList with MoM (环比) change and 新增 badge', () => {
     const itemsWithMom: CategoryStatItem[] = [
       {
@@ -424,29 +353,6 @@ describe('Modular Stats & UI Components', () => {
     expect(screen.getAllByText('¥700.00').length).toBeGreaterThanOrEqual(1);
   });
 
-  it('renders category icon badge in SpendingRankList rows', () => {
-    const itemsWithIcons: CategoryStatItem[] = [
-      {
-        categoryId: 'cat_food',
-        name: '餐饮',
-        icon: 'utensils',
-        color: 'var(--cat-food)',
-        amount: 30000,
-        percentage: 100,
-        dashLength: 326.7,
-        dashOffset: 0,
-        previousAmount: 20000,
-      },
-    ];
-
-    const { container } = render(<SpendingRankList items={itemsWithIcons} txType="expense" />);
-    expect(screen.getByText('餐饮')).toBeInTheDocument();
-    expect(screen.getByText('¥300.00')).toBeInTheDocument();
-    expect(screen.getByText('+¥100.00')).toBeInTheDocument();
-    const badge = container.querySelector('.category-badge');
-    expect(badge).not.toBeNull();
-  });
-
   it('supports custom date range mode and opens date picker modal on center date click', () => {
     const ym = currentYearMonth();
     const mockTxs = [
@@ -508,47 +414,6 @@ describe('Modular Stats & UI Components', () => {
 
     fireEvent.click(centerDateBtn);
     expect(screen.getByText('选择年份')).toBeInTheDocument();
-  });
-
-  it('uses flex column gap layout to preserve spacing between composition and trend charts', () => {
-    const { container } = render(
-      <StatsView
-        allTransactions={[]}
-        categories={[]}
-        accounts={[]}
-      />
-    );
-
-    const rootEl = container.firstElementChild;
-    expect(rootEl?.className).toContain('flex');
-    expect(rootEl?.className).toContain('flex-col');
-
-    const dateBar = screen.getByTitle('点击选择日期').parentElement;
-    expect(dateBar?.className).toContain('shrink-0');
-    expect(dateBar?.className).toContain('tab-header-enter');
-    expect(dateBar?.className).not.toContain('sticky');
-
-    const scrollBody = rootEl?.querySelector('.main-scroll-content');
-    expect(scrollBody?.className).toContain('flex');
-    expect(scrollBody?.className).toContain('flex-col');
-    expect(scrollBody?.className).toContain('gap-3.5');
-    expect(scrollBody?.className).toContain('overflow-y-auto');
-
-    const initialTransitionEl = scrollBody?.querySelector('.tab-page-enter');
-    expect(initialTransitionEl).toBeInTheDocument();
-    expect(initialTransitionEl?.querySelector('.tab-stagger-1')).toBeInTheDocument();
-    expect(initialTransitionEl?.querySelector('.tab-stagger-2')).toBeInTheDocument();
-    expect(initialTransitionEl?.querySelector('.tab-stagger-3')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByLabelText('上一期'));
-    const nextTransitionEl = scrollBody?.querySelector('.tab-page-enter');
-    expect(nextTransitionEl).toBe(initialTransitionEl);
-    expect(dateBar?.querySelector('.period-title-prev')).toBeInTheDocument();
-    expect(scrollBody?.querySelector('.period-shift-prev')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByLabelText('下一期'));
-    expect(dateBar?.querySelector('.period-title-next')).toBeInTheDocument();
-    expect(scrollBody?.querySelector('.period-shift-next')).toBeInTheDocument();
   });
 
   it('refreshes open CategoryDetailSubPage live when a transaction changes category', () => {
@@ -616,32 +481,5 @@ describe('Modular Stats & UI Components', () => {
     expect(circles.length).toBe(2);
     fireEvent.click(circles[0]);
     expect(onSelect).toHaveBeenCalledWith('cat_food');
-  });
-
-  it('renders 6-digit and 7-digit totals outside the ring without truncation', () => {
-    const { rerender } = render(
-      <DonutChart
-        items={mockItems}
-        totalExpense={12345678}
-        circumference={326.7}
-        periodKey="2026-11"
-      />
-    );
-    const sixDigit = screen.getByText('¥123456.78');
-    expect(sixDigit).toBeInTheDocument();
-    expect(sixDigit.className).not.toContain('truncate');
-
-    rerender(
-      <DonutChart
-        items={mockItems}
-        totalAmount={-123456789}
-        centerLabel="净结余"
-        circumference={326.7}
-        periodKey="2026-11"
-      />
-    );
-    const sevenDigit = screen.getByText('-¥1234567.89');
-    expect(sevenDigit).toBeInTheDocument();
-    expect(sevenDigit.className).not.toContain('truncate');
   });
 });

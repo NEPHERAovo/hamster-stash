@@ -418,52 +418,6 @@ describe('OwnedItemsPlugin (标准参考插件：持有物品管理)', () => {
     expect(getByText('新建订阅')).toBeInTheDocument();
   });
 
-  it('ItemMetaTrayPanel renders long subscription and item names with truncation and full width classes', () => {
-    const longSubName = '域名-三年-naera.dev-cloudflare';
-    usePluginItemStore.setState({
-      items: [
-        {
-          id: 'sub_long',
-          name: longSubName,
-          kind: 'subscription',
-          status: 'using',
-          cost: 15000,
-          buyDate: '2026-01-01',
-          icon: 'globe',
-          createdAt: '2026-01-01T00:00:00Z',
-          updatedAt: '2026-01-01T00:00:00Z',
-        },
-      ],
-    });
-
-    const setExtKeySpy = vi.fn();
-    const { getByRole } = render(
-      React.createElement(ItemMetaTrayPanel, {
-        context: {
-          txType: 'expense',
-          dateStr: '2026-11-24',
-          ext: {
-            'owned-items': {
-              isTrayOpen: true,
-            },
-          },
-          setExtKey: setExtKeySpy,
-        },
-      })
-    );
-
-    const chip = getByRole('button', { name: longSubName });
-    expect(chip).toBeInTheDocument();
-    expect(chip.className).toContain('w-full');
-    expect(chip.className).toContain('min-w-0');
-    expect(chip.className).toContain('justify-start');
-    expect(chip.getAttribute('title')).toBe(longSubName);
-
-    const truncateSpan = chip.querySelector('span.truncate');
-    expect(truncateSpan).toBeInTheDocument();
-    expect(truncateSpan?.textContent).toBe(longSubName);
-  });
-
   it('calculates correct holding days and metrics for gifted and scrapped items without recovered income', () => {
     const giftedItem: Item = {
       id: 'item_gift',

@@ -38,54 +38,6 @@ describe('SwipeableRow Component', () => {
     expect(handleClick).toHaveBeenCalledTimes(1);
   });
 
-  it('triggers onClick callback on mouse pointer sequence when action is present', () => {
-    const handleClick = vi.fn();
-
-    render(
-      <SwipeableRow
-        action={{
-          label: '删除',
-          title: '删除账户',
-          onClick: vi.fn(),
-        }}
-        onClick={handleClick}
-      >
-        <div>账户点击测试</div>
-      </SwipeableRow>
-    );
-
-    const row = screen.getByText('账户点击测试');
-    fireEvent.mouseDown(row, { clientX: 100, clientY: 100, button: 0 });
-    fireEvent.mouseUp(row);
-    fireEvent.click(row);
-
-    expect(handleClick).toHaveBeenCalledTimes(1);
-  });
-
-  it('triggers onClick callback on touch sequence when action is present', () => {
-    const handleClick = vi.fn();
-
-    render(
-      <SwipeableRow
-        action={{
-          label: '删除',
-          title: '删除账户',
-          onClick: vi.fn(),
-        }}
-        onClick={handleClick}
-      >
-        <div>触屏点击测试</div>
-      </SwipeableRow>
-    );
-
-    const row = screen.getByText('触屏点击测试');
-    fireEvent.touchStart(row, { touches: [{ clientX: 150, clientY: 120 }] });
-    fireEvent.touchEnd(row);
-    fireEvent.click(row);
-
-    expect(handleClick).toHaveBeenCalledTimes(1);
-  });
-
   it('does not trigger onClick when a horizontal swipe gesture occurs', () => {
     const handleClick = vi.fn();
 

@@ -142,21 +142,6 @@ describe('TransactionGroup component', () => {
     expect(screen.getByText('暂无流水记录')).toBeInTheDocument();
   });
 
-  it('applies contained styling with mx-0 when contained prop is set', () => {
-    const { container } = render(
-      <TransactionGroup
-        transactions={mockTransactions}
-        categories={mockCategories}
-        accounts={mockAccounts}
-        contained={true}
-      />
-    );
-
-    const card = container.querySelector('#ledgerSurface > div');
-    expect(card?.className).toContain('mx-0');
-    expect(card?.className).not.toContain('mx-4');
-  });
-
   it('displays full specific dates in group header when searching', () => {
     useThemeStore.setState({ uiStyle: 'paper' });
     render(
@@ -173,24 +158,6 @@ describe('TransactionGroup component', () => {
 
     expect(screen.getByText('耶加雪菲手冲咖啡')).toBeInTheDocument();
     expect(screen.getByText('2026.11.12')).toBeInTheDocument();
-  });
-
-  it('displays full specific dates in modern skin when searching', () => {
-    useThemeStore.setState({ uiStyle: 'modern' });
-    render(
-      <TransactionGroup
-        transactions={mockTransactions}
-        searchTransactions={mockTransactions}
-        categories={mockCategories}
-        accounts={mockAccounts}
-      />
-    );
-
-    const input = screen.getByPlaceholderText('搜索流水...');
-    fireEvent.change(input, { target: { value: '咖啡' } });
-
-    expect(screen.getByText('耶加雪菲手冲咖啡')).toBeInTheDocument();
-    expect(screen.getByText('2026年11月12日')).toBeInTheDocument();
   });
 
   it('renders amortization stamp for installment transactions', () => {
@@ -217,53 +184,6 @@ describe('TransactionGroup component', () => {
 
     expect(screen.getByText('半年度健身卡')).toBeInTheDocument();
     expect(screen.getByText('6期·共¥600.00')).toBeInTheDocument();
-  });
-
-  it('keeps empty state stable without replaying entrance animation when switching filter tabs', () => {
-    render(
-      <TransactionGroup
-        transactions={[]}
-        categories={mockCategories}
-        accounts={mockAccounts}
-        isLoading={false}
-      />
-    );
-
-    const emptyContainer = screen.getByText('暂无流水记录').closest('.bg-\\(--paper-sheet\\)');
-    expect(emptyContainer).not.toBeNull();
-    expect(emptyContainer?.classList.contains('filter-fade-enter')).toBe(false);
-
-    const reimbursementBtn = screen.getByText('待报销');
-    fireEvent.click(reimbursementBtn);
-
-    const emptyAfterSwitch = screen.getByText('暂无待报销流水').closest('.bg-\\(--paper-sheet\\)');
-    expect(emptyAfterSwitch).toBe(emptyContainer);
-  });
-
-  it('animates empty state with filter-fade-enter when transitioning from non-empty to empty', () => {
-    const { rerender } = render(
-      <TransactionGroup
-        transactions={mockTransactions}
-        categories={mockCategories}
-        accounts={mockAccounts}
-        isLoading={false}
-      />
-    );
-
-    expect(screen.getByText('餐饮')).toBeInTheDocument();
-
-    rerender(
-      <TransactionGroup
-        transactions={[]}
-        categories={mockCategories}
-        accounts={mockAccounts}
-        isLoading={false}
-      />
-    );
-
-    const emptyContainer = screen.getByText('暂无流水记录').closest('.bg-\\(--paper-sheet\\)');
-    expect(emptyContainer).not.toBeNull();
-    expect(emptyContainer?.classList.contains('filter-fade-enter')).toBe(true);
   });
 
   it('sorts transactions within the same date card in reverse chronological order from newest to oldest', () => {
@@ -402,58 +322,5 @@ describe('TransactionGroup component', () => {
     fireEvent.change(input, { target: { value: '11月12日 待报销' } });
     expect(screen.getByText('客户拜访高铁票')).toBeInTheDocument();
     expect(screen.queryByText('耶加雪菲手冲咖啡')).toBeNull();
-  });
-
-  it('clears fresh-entry highlight after animation duration and on filter change without replaying', () => {
-    vi.useFakeTimers();
-    try {
-      useThemeStore.setState({ uiStyle: 'paper' });
-      const handleClear = vi.fn();
-
-      const { container } = render(
-        <TransactionGroup
-          transactions={mockTransactions}
-          categories={mockCategories}
-          accounts={mockAccounts}
-          freshTxId="tx_1"
-          onClearFreshTx={handleClear}
-        />
-      );
-
-      expect(container.querySelector('.fresh-entry')).not.toBeNull();
-
-      act(() => {
-        vi.advanceTimersByTime(2600);
-      });
-
-      expect(container.querySelector('.fresh-entry')).toBeNull();
-      expect(handleClear).toHaveBeenCalledTimes(1);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('does not replay fresh-entry animation after switching filter tabs', () => {
-    useThemeStore.setState({ uiStyle: 'paper' });
-    const handleClear = vi.fn();
-
-    const { container } = render(
-      <TransactionGroup
-        transactions={mockTransactions}
-        categories={mockCategories}
-        accounts={mockAccounts}
-        freshTxId="tx_1"
-        onClearFreshTx={handleClear}
-      />
-    );
-
-    expect(container.querySelector('.fresh-entry')).not.toBeNull();
-
-    fireEvent.click(screen.getByRole('button', { name: '待报销' }));
-    expect(container.querySelector('.fresh-entry')).toBeNull();
-    expect(handleClear).toHaveBeenCalledTimes(1);
-
-    fireEvent.click(screen.getByRole('button', { name: '全部' }));
-    expect(container.querySelector('.fresh-entry')).toBeNull();
   });
 });

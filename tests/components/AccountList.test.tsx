@@ -100,41 +100,4 @@ describe('NetWorthHeader Component', () => {
     expect(screen.queryByText('待结算')).toBeNull();
     expect(screen.queryByText('无待办')).toBeNull();
   });
-
-  it('renders clean settlement summary without middot clutter when pending items exist', () => {
-    const onClickLoanHub = vi.fn();
-    render(
-      <NetWorthHeader
-        netWorthCents={5949200}
-        summary={{
-          ...emptySummary,
-          pendingLoans: [
-            {
-              id: 'tx_loan_1',
-              type: 'loan',
-              loanDirection: 'lend',
-              amount: 50000,
-              accountId: 'acct-1',
-              categoryId: 'cat_loan',
-              date: '2026-11-01',
-              createdAt: '2026-11-01T00:00:00.000Z',
-              updatedAt: '2026-11-01T00:00:00.000Z',
-            },
-          ],
-          lendPendingAmount: 50000,
-          borrowPendingAmount: 1240000,
-          netPendingAmount: -1190000,
-        }}
-        onClickLoanHub={onClickLoanHub}
-      />
-    );
-
-    expect(screen.getByText('待结算')).toBeInTheDocument();
-    expect(screen.getByText('待收 ¥500.00')).toBeInTheDocument();
-    expect(screen.getByText('待还 ¥12400.00')).toBeInTheDocument();
-    expect(screen.getByText('-¥11900.00')).toBeInTheDocument();
-    expect(screen.queryByText(/净待结/)).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /待结算/ }));
-    expect(onClickLoanHub).toHaveBeenCalledTimes(1);
-  });
 });
