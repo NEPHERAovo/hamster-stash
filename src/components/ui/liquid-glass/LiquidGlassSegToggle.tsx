@@ -3,7 +3,7 @@ import { useThemeStore } from '../../../stores/useThemeStore';
 import { cn } from '../../../utils/cn';
 import { shouldUseIosSwitchOverlay, triggerHaptic } from '../../../utils/haptics';
 import { IosHapticSwitchOverlay } from '../IosHapticSwitchOverlay';
-import { VelocityTracker, rubberBand } from '../../../utils/gesturePhysics';
+import { rubberBand } from '../../../utils/gesturePhysics';
 import { stepDampedSpring } from './springPhysics';
 import { getSharedLiquidGlassHost } from './SharedLiquidGlassHost';
 import type { SegToggleOption, SegToggleProps } from '../SegToggle';
@@ -136,7 +136,6 @@ export function LiquidGlassSegToggle<T extends string | number>({
   const pressTargetRef = useRef(0);
   const suppressClickRef = useRef(false);
   const contentDirtyRef = useRef(true);
-  const velocityTrackerRef = useRef(new VelocityTracker(85));
   const [glActive, setGlActive] = useState(false);
 
   const isDarkRef = useRef(isDark);
@@ -374,7 +373,9 @@ export function LiquidGlassSegToggle<T extends string | number>({
 
   useLayoutEffect(() => {
     contentDirtyRef.current = true;
-    measureAndSync(activeIdx, !springRef.current.initialized);
+    if (dragPointerIdRef.current === null) {
+      measureAndSync(activeIdx, !springRef.current.initialized);
+    }
   }, [activeIdx, options, isDark, size, measureAndSync]);
 
   useEffect(() => {
@@ -395,7 +396,7 @@ export function LiquidGlassSegToggle<T extends string | number>({
       document.fonts.ready.then(() => {
         if (cancelled) return;
         contentDirtyRef.current = true;
-        if (!isDraggingRef.current) {
+        if (dragPointerIdRef.current === null) {
           measureAndSync(activeIdxRef.current, true);
         }
       });
@@ -405,7 +406,7 @@ export function LiquidGlassSegToggle<T extends string | number>({
     if (typeof ResizeObserver !== 'undefined') {
       ro = new ResizeObserver(() => {
         contentDirtyRef.current = true;
-        if (!isDraggingRef.current) {
+        if (dragPointerIdRef.current === null) {
           measureAndSync(activeIdxRef.current, true);
         }
       });
@@ -462,9 +463,16 @@ export function LiquidGlassSegToggle<T extends string | number>({
     pointerDownXRef.current = e.clientX;
     isDraggingRef.current = false;
     suppressClickRef.current = false;
-    dragHoveredIdxRef.current = activeIdxRef.current;
     pressTargetRef.current = 1.0;
-    velocityTrackerRef.current.reset(e.clientX, performance.now());
+
+    const pressedIdx = resolveIndexFromClientX(e.clientX);
+    dragHoveredIdxRef.current = pressedIdx;
+    const pressedBtn = btnRefs.current[pressedIdx];
+    if (pressedBtn && pressedBtn.offsetWidth > 0) {
+      springRef.current.targetX = pressedBtn.offsetLeft;
+      springRef.current.targetW = pressedBtn.offsetWidth;
+    }
+
     if (!useIosOverlay) {
       try {
         track.setPointerCapture(e.pointerId);
@@ -495,7 +503,6 @@ export function LiquidGlassSegToggle<T extends string | number>({
 
     const trackW = track.offsetWidth;
     if (trackW <= 0) return;
-    velocityTrackerRef.current.push(e.clientX, performance.now());
 
     const localX = resolveLocalX(e.clientX);
     const hoveredIdx = resolveIndexFromClientX(e.clientX);
