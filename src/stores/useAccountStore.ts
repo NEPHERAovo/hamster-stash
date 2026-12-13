@@ -1,7 +1,11 @@
 import { create } from 'zustand';
 import type { Account } from '../types/account';
 import { core } from '../core';
-import type { CreateAccountInput, UpdateAccountInput } from '../domain/account/accountService';
+import type {
+  CreateAccountInput,
+  DeleteAccountOptions,
+  UpdateAccountInput,
+} from '../domain/account/accountService';
 
 interface AccountState {
   accounts: Account[];
@@ -10,7 +14,7 @@ interface AccountState {
   loadAccounts: () => Promise<void>;
   createAccount: (input: CreateAccountInput) => Promise<Account>;
   updateAccount: (id: string, patch: UpdateAccountInput) => Promise<Account>;
-  deleteAccount: (id: string, force?: boolean) => Promise<void>;
+  deleteAccount: (id: string, options?: DeleteAccountOptions) => Promise<void>;
   runAutoRepay: () => Promise<number>;
   setActiveAccount: (id: string | null) => void;
 }
@@ -54,9 +58,9 @@ export const useAccountStore = create<AccountState>((set) => ({
     return acct;
   },
 
-  deleteAccount: async (id, force) => {
+  deleteAccount: async (id, options) => {
     await core.init();
-    await core.acctService.deleteAccount(id, force);
+    await core.acctService.deleteAccount(id, options);
     const accounts = await core.acctService.listAccounts();
     set({ accounts });
   },

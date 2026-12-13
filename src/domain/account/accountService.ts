@@ -1,6 +1,9 @@
 import type { Account, AccountType } from '../../types/account';
 import type { LoanStatus, Transaction } from '../../types/transaction';
-import { getIncludedNetWorthAccountIds } from '../finance/balanceCalculator';
+import {
+  computeAccountTransactionDelta,
+  getIncludedNetWorthAccountIds,
+} from '../finance/balanceCalculator';
 import type { MiddlewareRunner } from '../../types/middleware';
 import type { AccountRepository } from '../../core/repositories/AccountRepository';
 import type { TransactionRepository } from '../../core/repositories/TransactionRepository';
@@ -39,6 +42,11 @@ export interface UpdateAccountInput {
   autoRepayEnabledAt?: string;
 }
 
+export interface DeleteAccountOptions {
+  force?: boolean;
+  migrateToAccountId?: string;
+}
+
 const AUTO_REPAY_PREREQUISITE_ERROR = '开启自动还款需先设置出账日、还款日和关联还款账户';
 
 function validateDayOfMonth(day: number | undefined, label: string): void {
@@ -52,15 +60,18 @@ export class AccountService {
   private acctRepo: AccountRepository;
   private txRepo?: TransactionRepository;
   private runMiddleware?: MiddlewareRunner;
+  private onAttachmentPossiblyOrphaned?: (attachmentId: string) => Promise<void>;
 
   constructor(
     acctRepo: AccountRepository,
     txRepo?: TransactionRepository,
-    runMiddleware?: MiddlewareRunner
+    runMiddleware?: MiddlewareRunner,
+    onAttachmentPossiblyOrphaned?: (attachmentId: string) => Promise<void>
   ) {
     this.acctRepo = acctRepo;
     this.txRepo = txRepo;
     this.runMiddleware = runMiddleware;
+    this.onAttachmentPossiblyOrphaned = onAttachmentPossiblyOrphaned;
   }
 
   async listAccounts(): Promise<Account[]> {
@@ -247,7 +258,8 @@ export class AccountService {
     );
   }
 
-  async deleteAccount(id: string, force: boolean = false): Promise<void> {
+  async deleteAccount(id: string, options: DeleteAccountOptions = {}): Promise<void> {
+    const { force = false, migrateToAccountId } = options;
     const deletedTxs = await this.acctRepo.runInTransaction(
       [STORES.ACCOUNTS, STORES.TRANSACTIONS],
       async (tx) => {
@@ -258,11 +270,48 @@ export class AccountService {
           throw new Error('系统至少需保留一个资金账户');
         }
 
+        if (migrateToAccountId !== undefined) {
+          if (migrateToAccountId === id) {
+            throw new Error('不能将账单转移至当前待删除账户');
+          }
+          const targetExists = all.some((acct) => acct.id === migrateToAccountId);
+          if (!targetExists) {
+            throw new Error('目标转移账户不存在');
+          }
+        }
+
         const removedTxs: Transaction[] = [];
         if (txRepo) {
           const allTxs = await txRepo.findAll();
           const txs = allTxs.filter((item) => item.accountId === id || item.toAccountId === id);
-          if (txs.length > 0) {
+
+          if (txs.length > 0 && migrateToAccountId) {
+            // Shifting each transaction's signed delta for `id` onto `migrateToAccountId`
+            // conserves total net worth and cancels internal transfers between the two accounts.
+            let targetBalanceDelta = 0;
+            for (const item of txs) {
+              targetBalanceDelta += computeAccountTransactionDelta(item, id);
+
+              const isInternalTransfer =
+                item.type === 'transfer' &&
+                ((item.accountId === id && item.toAccountId === migrateToAccountId) ||
+                  (item.accountId === migrateToAccountId && item.toAccountId === id));
+
+              if (isInternalTransfer) {
+                await txRepo.delete(item.id);
+                removedTxs.push(item);
+              } else {
+                const txPatch: Partial<Transaction> = {};
+                if (item.accountId === id) txPatch.accountId = migrateToAccountId;
+                if (item.toAccountId === id) txPatch.toAccountId = migrateToAccountId;
+                await txRepo.update(item.id, txPatch);
+              }
+            }
+
+            if (targetBalanceDelta !== 0) {
+              await acctRepo.adjustBalance(migrateToAccountId, targetBalanceDelta);
+            }
+          } else if (txs.length > 0) {
             if (!force) {
               throw new Error(`该账户下已有 ${txs.length} 条交易流水`);
             }
@@ -272,7 +321,7 @@ export class AccountService {
             const affectedOffsetExpenseIds = new Set<string>();
 
             for (const item of txs) {
-              if (item.type === 'transfer' && item.toAccountId) {
+              if (!item.isPlanned && item.type === 'transfer' && item.toAccountId) {
                 if (item.accountId === id && item.toAccountId !== id) {
                   await acctRepo.adjustBalance(item.toAccountId, -item.amount);
                 } else if (item.toAccountId === id && item.accountId !== id) {
@@ -372,6 +421,18 @@ export class AccountService {
           { id: deletedTx.id, options: { unlinkOffsets: true }, deletedTx },
           async () => undefined
         );
+      }
+    }
+
+    if (this.onAttachmentPossiblyOrphaned && deletedTxs.length > 0) {
+      const attachmentIds = new Set<string>();
+      for (const deletedTx of deletedTxs) {
+        if (deletedTx.voucher?.attachmentId) {
+          attachmentIds.add(deletedTx.voucher.attachmentId);
+        }
+      }
+      for (const attachmentId of attachmentIds) {
+        await this.onAttachmentPossiblyOrphaned(attachmentId);
       }
     }
   }

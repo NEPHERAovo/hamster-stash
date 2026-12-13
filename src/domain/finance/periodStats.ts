@@ -3,6 +3,7 @@ import type { Category } from '../../types/category';
 import type { Account } from '../../types/account';
 import {
   buildOffsetMap,
+  computeAccountTransactionDelta,
   computeEffectiveExpenseAmount,
   filterTransactionsByIncludedAccounts,
   getIncludedNetWorthAccountIds,
@@ -763,26 +764,6 @@ export function computeAccountMonthlyBalanceTrends(
 ): TrendItem[] {
   const rawTrends: TrendItem[] = [];
 
-  const computeTxDelta = (tx: Transaction): number => {
-    let delta = 0;
-    if (tx.accountId === account.id) {
-      if (tx.type === 'expense') delta -= tx.amount;
-      else if (tx.type === 'income') delta += tx.amount;
-      else if (tx.type === 'transfer') delta -= tx.amount;
-      else if (tx.type === 'reconcile' && tx.reconcileDiff !== undefined) delta += tx.reconcileDiff;
-      else if (tx.type === 'loan') {
-        if (tx.loanDirection === 'lend' && tx.loanRole === 'origin') delta -= tx.amount;
-        else if (tx.loanDirection === 'borrow' && tx.loanRole === 'origin') delta += tx.amount;
-        else if (tx.loanDirection === 'lend' && tx.loanRole === 'repayment') delta += tx.amount;
-        else if (tx.loanDirection === 'borrow' && tx.loanRole === 'repayment') delta -= tx.amount;
-      }
-    }
-    if (tx.toAccountId === account.id && tx.type === 'transfer') {
-      delta += tx.amount;
-    }
-    return delta;
-  };
-
   for (let i = count; i >= 0; i--) {
     const ym = stepYearMonth(targetEndMonth, -i);
     const parsed = dayjs(`${ym}-01`, 'YYYY-MM-DD', true);
@@ -791,8 +772,8 @@ export function computeAccountMonthlyBalanceTrends(
 
     let postMonthDelta = 0;
     for (const tx of allTransactions) {
-      if (!isPlannedTransaction(tx) && tx.date > monthEnd) {
-        postMonthDelta += computeTxDelta(tx);
+      if (tx.date > monthEnd) {
+        postMonthDelta += computeAccountTransactionDelta(tx, account.id);
       }
     }
 

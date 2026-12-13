@@ -29,6 +29,7 @@ import { LoanChainModal } from './components/assets/LoanChainModal';
 import { ReconcileModal } from './components/assets/ReconcileModal';
 import { ReconcileRecordModal } from './components/assets/ReconcileRecordModal';
 import { CreateAccountModal } from './components/assets/CreateAccountModal';
+import { DeleteAccountModal } from './components/assets/DeleteAccountModal';
 import { TransferModal } from './components/assets/TransferModal';
 import { Toast } from './components/ui/Toast';
 import { ConfirmDialog } from './components/ui/ConfirmDialog';
@@ -38,6 +39,7 @@ import { PaperIconButton } from './components/ui/PaperIconButton';
 import { PaperDatePickerModal } from './components/ui/PaperDatePickerModal';
 import { SegToggle } from './components/ui/SegToggle';
 import { toast } from './stores/useToastStore';
+import { confirmAction } from './stores/useConfirmStore';
 import { useLedgerStore } from './stores/useLedgerStore';
 import { useAccountStore } from './stores/useAccountStore';
 import { useCategoryStore } from './stores/useCategoryStore';
@@ -65,6 +67,7 @@ import {
   filterTransactionsByPeriod,
   type PeriodMode,
 } from './domain/finance/periodStats';
+import type { DeleteAccountOptions } from './domain/account/accountService';
 import { isCreditAccount, type Account } from './types/account';
 import type { Transaction } from './types/transaction';
 import { usePluginUIStore } from './core/plugin/SlotStore';
@@ -81,6 +84,7 @@ export function App() {
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [isCreateAccountOpen, setIsCreateAccountOpen] = useState(false);
   const [editingAccountId, setEditingAccountId] = useState<string | null>(null);
+  const [deletingAccountId, setDeletingAccountId] = useState<string | null>(null);
   const [isLoanHubOpen, setIsLoanHubOpen] = useState(false);
   const [activeDetailAccountId, setActiveDetailAccountId] = useState<string | null>(null);
   const [isImportOpen, setIsImportOpen] = useState(false);
@@ -249,14 +253,39 @@ export function App() {
     setIsCreateAccountOpen(true);
   };
 
-  const handleDeleteAccount = async (acct: Account) => {
-    try {
-      await deleteAccount(acct.id, true);
-      await loadTransactions();
-      await loadSettlementSummary();
+  const executeDeleteAccount = async (accountId: string, options: DeleteAccountOptions) => {
+    await deleteAccount(accountId, options);
+    await loadTransactions();
+    if (activeDetailAccountId === accountId) {
       setActiveDetailAccountId(null);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : '删除账户失败');
+    }
+    setDeletingAccountId(null);
+  };
+
+  const handleRequestDeleteAccount = async (acct: Account) => {
+    if (accounts.length <= 1) {
+      toast.error('系统至少需保留一个资金账户');
+      return;
+    }
+    const hasTransactions = transactions.some(
+      (t) => t.accountId === acct.id || t.toAccountId === acct.id
+    );
+    if (hasTransactions) {
+      setDeletingAccountId(acct.id);
+      return;
+    }
+    const confirmed = await confirmAction({
+      title: '删除账户',
+      message: `确认删除账户「${acct.name}」吗？`,
+      confirmText: '确认删除',
+      isDestructive: true,
+    });
+    if (confirmed) {
+      try {
+        await executeDeleteAccount(acct.id, { force: true });
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : '删除账户失败');
+      }
     }
   };
 
@@ -268,6 +297,11 @@ export function App() {
   const editingAccount = useMemo(
     () => (editingAccountId ? accounts.find((a) => a.id === editingAccountId) ?? null : null),
     [editingAccountId, accounts]
+  );
+
+  const deletingAccount = useMemo(
+    () => (deletingAccountId ? accounts.find((a) => a.id === deletingAccountId) ?? null : null),
+    [deletingAccountId, accounts]
   );
 
   const reconcileAccount = useMemo(
@@ -316,17 +350,6 @@ export function App() {
     (settlementSummary?.lendPendingAmount || 0) - (settlementSummary?.borrowPendingAmount || 0);
   const totalNetWorth = totalAccountsNetWorth + loanNetBalance;
 
-  const txCountByAccount = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const t of transactions) {
-      counts.set(t.accountId, (counts.get(t.accountId) || 0) + 1);
-      if (t.toAccountId && t.toAccountId !== t.accountId) {
-        counts.set(t.toAccountId, (counts.get(t.toAccountId) || 0) + 1);
-      }
-    }
-    return counts;
-  }, [transactions]);
-
   const pluginNavTabs = usePluginUIStore((s) => s.navTabs);
 
   useEffect(() => {
@@ -372,6 +395,7 @@ export function App() {
       isTransactionModalOpen,
       isCreateAccountOpen,
       editingAccount,
+      deletingAccount,
       isLoanHubOpen,
       reconcileAccount,
       isTransferOpen,
@@ -745,9 +769,8 @@ export function App() {
                 <div className="tab-stagger-3 w-full">
                   <AccountList
                     accounts={accounts}
-                    txCountByAccount={txCountByAccount}
                     onSelectAccount={(acct) => setActiveDetailAccountId(acct.id)}
-                    onDeleteAccount={handleDeleteAccount}
+                    onDeleteAccount={handleRequestDeleteAccount}
                     onAddAccount={handleCreateNewAccount}
                   />
                 </div>
@@ -827,7 +850,7 @@ export function App() {
                 }
               }
             }}
-            onDeleteAccount={handleDeleteAccount}
+            onDeleteAccount={handleRequestDeleteAccount}
             onSelectTransaction={handleSelectTransaction}
           />
         )}
@@ -1088,6 +1111,18 @@ export function App() {
             }
           }
           await loadSettlementSummary();
+        }}
+      />
+
+      <DeleteAccountModal
+        isOpen={Boolean(deletingAccount)}
+        account={deletingAccount}
+        accounts={accounts}
+        transactions={displayTransactions}
+        onClose={() => setDeletingAccountId(null)}
+        onConfirm={async (options) => {
+          if (!deletingAccount) return;
+          await executeDeleteAccount(deletingAccount.id, options);
         }}
       />
 

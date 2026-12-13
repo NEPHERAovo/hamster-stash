@@ -15,6 +15,34 @@ export function getIncludedNetWorthAccountIds(accounts: Account[]): Set<string> 
   );
 }
 
+export function computeAccountTransactionDelta(
+  tx: Pick<
+    Transaction,
+    'type' | 'amount' | 'accountId' | 'toAccountId' | 'reconcileDiff' | 'loanDirection' | 'loanRole' | 'isPlanned'
+  >,
+  accountId: string
+): number {
+  if (isPlannedTransaction(tx)) return 0;
+
+  let delta = 0;
+  if (tx.accountId === accountId) {
+    if (tx.type === 'expense') delta -= tx.amount;
+    else if (tx.type === 'income') delta += tx.amount;
+    else if (tx.type === 'transfer') delta -= tx.amount;
+    else if (tx.type === 'reconcile' && tx.reconcileDiff !== undefined) delta += tx.reconcileDiff;
+    else if (tx.type === 'loan') {
+      if (tx.loanDirection === 'lend' && tx.loanRole === 'origin') delta -= tx.amount;
+      else if (tx.loanDirection === 'borrow' && tx.loanRole === 'origin') delta += tx.amount;
+      else if (tx.loanDirection === 'lend' && tx.loanRole === 'repayment') delta += tx.amount;
+      else if (tx.loanDirection === 'borrow' && tx.loanRole === 'repayment') delta -= tx.amount;
+    }
+  }
+  if (tx.type === 'transfer' && tx.toAccountId === accountId) {
+    delta += tx.amount;
+  }
+  return delta;
+}
+
 export function filterTransactionsByIncludedAccounts(
   transactions: Transaction[],
   includedAccountIds?: Set<string>

@@ -110,7 +110,12 @@ export class CoreContext {
       runMiddleware,
       cleanupOrphanAttachment
     );
-    this.acctService = new AccountService(this.acctRepo, this.txRepo, runMiddleware);
+    this.acctService = new AccountService(
+      this.acctRepo,
+      this.txRepo,
+      runMiddleware,
+      cleanupOrphanAttachment
+    );
     this.creditAutoRepayService = new CreditAutoRepayService(this.acctRepo, this.txRepo);
 
     const lifecycleDeps = {

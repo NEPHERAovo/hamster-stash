@@ -64,6 +64,9 @@ describe('AccountList Component', () => {
     expect(screen.getByText('23日还款')).toBeInTheDocument();
     expect(screen.getByText('可用额度 ¥18500.00')).toBeInTheDocument();
     expect(screen.getByText('-¥ 1500.00')).toBeInTheDocument();
+    expect(screen.queryByText(/合计/)).toBeNull();
+    expect(screen.queryByText('共 2 项')).toBeNull();
+    expect(screen.getByText('欠款 ¥1500.00')).toBeInTheDocument();
   });
 
   it('triggers onSelectAccount when account row is clicked in multi-account state', () => {

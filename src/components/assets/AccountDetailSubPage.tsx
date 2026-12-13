@@ -14,7 +14,6 @@ import { isPlannedTransaction } from '../../domain/finance/plannedTransaction';
 import { TransactionItem } from '../ledger/TransactionItem';
 import { IconBadge } from '../ui/IconBadge';
 import { toast } from '../../stores/useToastStore';
-import { confirmAction } from '../../stores/useConfirmStore';
 import { cn } from '../../utils/cn';
 import { parseLocalDate, currentYearMonth, stepYearMonth } from '../../utils/date';
 import { computeAccountMonthlyBalanceTrends } from '../../domain/finance/periodStats';
@@ -207,24 +206,12 @@ export const AccountDetailSubPage: React.FC<AccountDetailSubPageProps> = ({
     };
   }, [accountTxs, account.id, flowScope, currentMonthKey]);
 
-  const handleDeleteClick = async () => {
+  const handleDeleteClick = () => {
     if (accounts.length <= 1) {
       toast.error('系统至少需保留一个资金账户');
       return;
     }
-    const hasTxs = accountTxs.length > 0;
-    const msg = hasTxs
-      ? `该账户下已有 ${accountTxs.length} 条交易流水，删除账户将同时清除关联流水，是否确认删除？`
-      : `确认删除账户「${account.name}」吗？`;
-    const confirmed = await confirmAction({
-      title: '删除账户',
-      message: msg,
-      confirmText: '确认删除',
-      isDestructive: true,
-    });
-    if (confirmed) {
-      onDeleteAccount?.(account);
-    }
+    onDeleteAccount?.(account);
   };
 
   const isNetPositive = netFlow >= 0;
