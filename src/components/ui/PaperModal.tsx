@@ -1,8 +1,9 @@
-import React, { useId } from 'react';
+import React, { useEffect, useId } from 'react';
 import { createPortal } from 'react-dom';
 import { XIcon as X } from '@phosphor-icons/react';
 import { cn } from '../../utils/cn';
 import { useSheetDismissGesture } from '../../hooks/useSheetDismissGesture';
+import { useOverlayStore } from '../../stores/useOverlayStore';
 
 export interface PaperModalProps {
   isOpen: boolean;
@@ -30,6 +31,14 @@ export const PaperModal: React.FC<PaperModalProps> = ({
     maxThreshold: 100,
     lockBodyScroll: true,
   });
+
+  useEffect(() => {
+    if (!isOpen) return;
+    useOverlayStore.getState().incrementModal();
+    return () => {
+      useOverlayStore.getState().decrementModal();
+    };
+  }, [isOpen]);
 
   if (typeof document === 'undefined' || !shouldRender) return null;
 

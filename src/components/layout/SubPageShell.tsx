@@ -1,9 +1,11 @@
-import React, { useRef, useCallback, useMemo } from 'react';
+import React, { useEffect, useRef, useCallback, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { CaretLeftIcon as ChevronLeft } from '@phosphor-icons/react';
 import { cn } from '../../utils/cn';
-import { SubPageContext, useSubPage } from './SubPageContext';
+import { SubPageContext, useAppShellPortal, useSubPage } from './SubPageContext';
 import { PaperButton } from '../ui/PaperButton';
 import { useEdgeSwipeGesture } from '../../hooks/useEdgeSwipeGesture';
+import { useOverlayStore } from '../../stores/useOverlayStore';
 
 export const SubPageBackButton: React.FC<{ label?: string }> = ({ label = '返回' }) => {
   const subPage = useSubPage();
@@ -40,12 +42,21 @@ export const SubPageShell: React.FC<SubPageShellProps> = ({
 }) => {
   const contentRef = useRef<HTMLDivElement | null>(null);
   const lastHeaderTapRef = useRef(0);
+  const portalContainer = useAppShellPortal();
   const { containerRef, shouldRender, requestClose } = useEdgeSwipeGesture({
     isOpen,
     onClose,
     edgeThreshold,
     dismissThreshold,
   });
+
+  useEffect(() => {
+    if (!isOpen) return;
+    useOverlayStore.getState().incrementSubPage();
+    return () => {
+      useOverlayStore.getState().decrementSubPage();
+    };
+  }, [isOpen]);
 
   const scrollToTop = useCallback(() => {
     contentRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
@@ -76,7 +87,7 @@ export const SubPageShell: React.FC<SubPageShellProps> = ({
     }
   };
 
-  return (
+  const content = (
     <SubPageContext.Provider value={contextValue}>
       <div
         ref={containerRef}
@@ -111,6 +122,8 @@ export const SubPageShell: React.FC<SubPageShellProps> = ({
       </div>
     </SubPageContext.Provider>
   );
+
+  return portalContainer ? createPortal(content, portalContainer) : content;
 };
 
 export default SubPageShell;

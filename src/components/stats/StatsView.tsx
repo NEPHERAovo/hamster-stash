@@ -1,10 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
-import {
-  CaretLeftIcon as ChevronLeft,
-  CaretRightIcon as ChevronRight,
-  CaretDownIcon,
-  ChartPieIcon as PieChart,
-} from '@phosphor-icons/react';
+import { ChartPieIcon as PieChart } from '@phosphor-icons/react';
 import type { Transaction } from '../../types/transaction';
 import type { Category } from '../../types/category';
 import type { Account } from '../../types/account';
@@ -17,11 +12,11 @@ import {
   filterTransactionsByPeriod,
   computeBalanceDonutStats,
   computeCategoryDonutStats,
+  computeCategoryDrilldownSnapshot,
   computePeriodTrends,
   computePeriodBalanceSummary,
 } from '../../domain/finance/periodStats';
 import {
-  centsToYuan,
   filterTransactionsByIncludedAccounts,
   getIncludedNetWorthAccountIds,
 } from '../../domain/finance/balanceCalculator';
@@ -41,20 +36,22 @@ import { CategoryDetailSubPage } from './CategoryDetailSubPage';
 import { SubPageShell, SubPageBackButton } from '../layout/SubPageShell';
 import { PageHeader } from '../layout/PageHeader';
 import { SegToggle } from '../ui/SegToggle';
-import { PaperButton } from '../ui/PaperButton';
 import { PaperCard } from '../ui/PaperCard';
-import { PaperIconButton } from '../ui/PaperIconButton';
 import { PaperEmptyState } from '../ui/PaperEmptyState';
 import { BudgetProgressStrip } from '../ui/BudgetProgressStrip';
+import { BalanceComparisonList } from './BalanceComparisonList';
+import { StatsPeriodBar } from './StatsPeriodBar';
 import {
   PaperDatePickerModal,
   type DatePickerMode,
   type DateRangeValue,
 } from '../ui/PaperDatePickerModal';
 import { resolveMonthlyBudget, usePreferenceStore } from '../../stores/usePreferenceStore';
+import { useOverlayStore } from '../../stores/useOverlayStore';
 import {
   dayjs,
   type Dayjs,
+  formatMonthDisplayTitle,
   stepYearMonth,
   parseLocalDate,
   todayDate,
@@ -83,6 +80,7 @@ export interface StatsViewProps {
   allTransactions: Transaction[];
   categories: Category[];
   accounts: Account[];
+  showPageHeader?: boolean;
   onSelectTransaction?: (tx: Transaction) => void;
   mode?: PeriodMode;
   onModeChange?: (mode: PeriodMode) => void;
@@ -94,19 +92,11 @@ export interface StatsViewProps {
   onEditBudget?: (targetMonth: string, expenseCents: number, plannedExpenseCents: number) => void;
 }
 
-const MONTH_NAMES = [
-  'January', 'February', 'March', 'April', 'May', 'June',
-  'July', 'August', 'September', 'October', 'November', 'December',
-];
-const SHORT_MONTH_NAMES = [
-  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-];
-
 export const StatsView: React.FC<StatsViewProps> = ({
   allTransactions,
   categories,
   accounts,
+  showPageHeader = false,
   onSelectTransaction,
   mode: controlledMode,
   onModeChange,
@@ -117,6 +107,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
   onOpenCategoryDrilldown,
   onEditBudget,
 }) => {
+  const scrollRef = useRef<HTMLDivElement>(null);
   const [internalMode, setInternalMode] = useState<PeriodMode>('month');
   const [internalCompDimension, setInternalCompDimension] = useState<StatsDimension>(
     controlledCompDim || 'expense'
@@ -164,30 +155,13 @@ export const StatsView: React.FC<StatsViewProps> = ({
   const isModeSwitch = periodTransition.mode !== mode;
   const activePeriodDir = isModeSwitch ? null : periodTransition.dir;
 
-  const handlePrevPeriod = () => {
-    setPeriodTransition({ mode, dir: 'prev' });
+  const shiftPeriod = (direction: 'prev' | 'next') => {
+    setPeriodTransition({ mode, dir: direction });
     if (mode === 'custom') {
       const s = parseLocalDate(customRange.start);
       const e = parseLocalDate(customRange.end);
       const spanDays = Math.max(1, e.diff(s, 'day') + 1);
-      const prevEnd = s.subtract(1, 'day');
-      const prevStart = prevEnd.subtract(spanDays - 1, 'day');
-      setCustomRange({
-        start: prevStart.format('YYYY-MM-DD'),
-        end: prevEnd.format('YYYY-MM-DD'),
-      });
-      return;
-    }
-    setCurrentDate((prev) => prev.subtract(1, mode));
-  };
-
-  const handleNextPeriod = () => {
-    setPeriodTransition({ mode, dir: 'next' });
-    if (mode === 'custom') {
-      const s = parseLocalDate(customRange.start);
-      const e = parseLocalDate(customRange.end);
-      const spanDays = Math.max(1, e.diff(s, 'day') + 1);
-      const nextStart = e.add(1, 'day');
+      const nextStart = direction === 'prev' ? s.subtract(spanDays, 'day') : e.add(1, 'day');
       const nextEnd = nextStart.add(spanDays - 1, 'day');
       setCustomRange({
         start: nextStart.format('YYYY-MM-DD'),
@@ -195,7 +169,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
       });
       return;
     }
-    setCurrentDate((prev) => prev.add(1, mode));
+    setCurrentDate((prev) => (direction === 'prev' ? prev.subtract(1, mode) : prev.add(1, mode)));
   };
 
   const isAmortizationEnabled = usePreferenceStore((s) => s.isAmortizationEnabled);
@@ -316,84 +290,39 @@ export const StatsView: React.FC<StatsViewProps> = ({
   }, [allTransactions, mode, trendTargetKey, isAmortizationEnabled, trendDimension, includedAccountIds]);
 
   const trendPageStep = mode === 'year' ? 5 : 6;
-
-  const handleStepTrendPrev = () => {
+  const stepTrendOffset = (delta: number) => {
     if (mode === 'custom') return;
-    setTrendOffset((prev) => prev - 1);
+    setTrendOffset((prev) => Math.min(0, prev + delta));
   };
-
-  const handleStepTrendNext = () => {
-    if (mode === 'custom') return;
-    setTrendOffset((prev) => Math.min(0, prev + 1));
-  };
-
-  const handleSwipeTrendPrev = () => {
-    if (mode === 'custom') return;
-    setTrendOffset((prev) => prev - trendPageStep);
-  };
-
-  const handleSwipeTrendNext = () => {
-    if (mode === 'custom') return;
-    setTrendOffset((prev) => Math.min(0, prev + trendPageStep));
-  };
-
   const canStepTrendNext = mode !== 'custom' && trendOffset < 0;
 
-  const customSpanDays = useMemo(() => {
-    if (mode !== 'custom') return 0;
-    const s = parseLocalDate(periodInfo.start);
-    const e = parseLocalDate(periodInfo.end);
-    return Math.max(1, e.diff(s, 'day') + 1);
-  }, [mode, periodInfo.start, periodInfo.end]);
+  const customSpanDays =
+    mode === 'custom'
+      ? Math.max(1, parseLocalDate(periodInfo.end).diff(parseLocalDate(periodInfo.start), 'day') + 1)
+      : 0;
 
-  let trendStepUnit = '月';
-  let trendDiffLabel = '较上月';
-  let currentPeriodLabel = '本月';
-  if (mode === 'week') {
-    trendStepUnit = '周';
-    trendDiffLabel = '较上周';
-    currentPeriodLabel = '本周';
-  } else if (mode === 'year') {
-    trendStepUnit = '年';
-    trendDiffLabel = '较上年';
-    currentPeriodLabel = '今年';
-  } else if (mode === 'custom') {
-    trendDiffLabel = customSpanDays <= 14 ? '较前日' : '较上段';
-  }
-
-  const trendTitle = useMemo(() => {
-    let prefix = '月度';
-    if (mode === 'week') prefix = '周度';
-    else if (mode === 'year') prefix = '年度';
-    else if (mode === 'custom') prefix = '自定义';
-
-    let suffix = '支出趋势';
-    if (trendDimension === 'income') suffix = '收入趋势';
-    else if (trendDimension === 'balance') suffix = '结余趋势';
-
-    return `${prefix}${suffix}`;
-  }, [mode, trendDimension]);
-
-  const compositionTitle = useMemo(() => {
-    if (compositionDimension === 'income') return '收入构成';
-    if (compositionDimension === 'balance') return '收支对比';
-    return '支出构成';
-  }, [compositionDimension]);
-
-  const donutCenterLabel = useMemo(() => {
-    if (compositionDimension === 'income') return '总收入';
-    if (compositionDimension === 'balance') return '净结余';
-    return '总支出';
-  }, [compositionDimension]);
-
+  const MODE_META: Record<PeriodMode, { unit: string; diff: string; current: string; prefix: string; picker: DatePickerMode }> = {
+    week: { unit: '周', diff: '较上周', current: '本周', prefix: '周度', picker: 'date' },
+    month: { unit: '月', diff: '较上月', current: '本月', prefix: '月度', picker: 'month' },
+    year: { unit: '年', diff: '较上年', current: '今年', prefix: '年度', picker: 'year' },
+    custom: {
+      unit: '月',
+      diff: customSpanDays <= 14 ? '较前日' : '较上段',
+      current: '本月',
+      prefix: '自定义',
+      picker: 'range',
+    },
+  };
+  const DIM_META: Record<StatsDimension, { trend: string; comp: string; center: string; empty: string }> = {
+    expense: { trend: '支出趋势', comp: '支出构成', center: '总支出', empty: '本周期暂无支出记录' },
+    income: { trend: '收入趋势', comp: '收入构成', center: '总收入', empty: '本周期暂无收入记录' },
+    balance: { trend: '结余趋势', comp: '收支对比', center: '净结余', empty: '本周期暂无收支记录' },
+  };
+  const modeMeta = MODE_META[mode];
+  const dimMeta = DIM_META[compositionDimension];
+  const trendTitle = `${modeMeta.prefix}${DIM_META[trendDimension].trend}`;
   const trendBarColor =
     trendDimension === 'expense' ? 'var(--color-expense)' : 'var(--color-income)';
-
-  const emptyTitle = useMemo(() => {
-    if (compositionDimension === 'income') return '本周期暂无收入记录';
-    if (compositionDimension === 'balance') return '本周期暂无收支记录';
-    return '本周期暂无支出记录';
-  }, [compositionDimension]);
 
   const weekBadge = useMemo(() => {
     if (mode !== 'week') return null;
@@ -431,13 +360,8 @@ export const StatsView: React.FC<StatsViewProps> = ({
 
   const { paperPeriodTitle, modernPeriodTitle } = useMemo(() => {
     if (mode === 'month') {
-      const parts = periodInfo.key.split('-');
-      const y = parts[0];
-      const mIdx = parseInt(parts[1] || '1', 10) - 1;
-      return {
-        paperPeriodTitle: `${MONTH_NAMES[mIdx] || parts[1]} ${y}`,
-        modernPeriodTitle: `${SHORT_MONTH_NAMES[mIdx] || parts[1]}, ${y}`,
-      };
+      const { paperTitle, modernTitle } = formatMonthDisplayTitle(periodInfo.key);
+      return { paperPeriodTitle: paperTitle, modernPeriodTitle: modernTitle };
     }
     if (mode === 'year') {
       return {
@@ -455,18 +379,9 @@ export const StatsView: React.FC<StatsViewProps> = ({
     return { paperPeriodTitle: periodInfo.label, modernPeriodTitle: periodInfo.label };
   }, [mode, periodInfo]);
 
-  const datePickerMode: DatePickerMode = useMemo(() => {
-    if (mode === 'custom') return 'range';
-    if (mode === 'month') return 'month';
-    if (mode === 'year') return 'year';
-    return 'date';
-  }, [mode]);
-
-  const datePickerValue = useMemo(() => {
-    if (mode === 'month') return currentDate.format('YYYY-MM');
-    if (mode === 'year') return currentDate.format('YYYY');
-    return currentDate.format('YYYY-MM-DD');
-  }, [mode, currentDate]);
+  let datePickerValue = currentDate.format('YYYY-MM-DD');
+  if (mode === 'month') datePickerValue = currentDate.format('YYYY-MM');
+  else if (mode === 'year') datePickerValue = currentDate.format('YYYY');
 
   const handleSelectCategory = (categoryId: string) => {
     const activeTxType: 'expense' | 'income' =
@@ -513,29 +428,48 @@ export const StatsView: React.FC<StatsViewProps> = ({
 
   const liveInternalDrilldown = useMemo<CategoryDrilldownData | null>(() => {
     if (!internalDrilldown) return null;
-    const activeTxType: 'expense' | 'income' =
-      internalDrilldown.txType ??
-      (internalDrilldown.category.type === 'income' ? 'income' : 'expense');
-    const categoryId = internalDrilldown.category.id;
-    const latestCat = categories.find((c) => c.id === categoryId) ?? internalDrilldown.category;
-    const statItem = donutItems.find((d) => d.categoryId === categoryId);
-    const catTxs = periodTransactions.filter(
-      (tx) =>
-        tx.categoryId === categoryId &&
-        tx.type === activeTxType &&
-        (activeTxType === 'expense' || !tx.offsetTransactionId)
-    );
-    return {
-      ...internalDrilldown,
-      category: latestCat,
-      transactions: catTxs,
-      totalExpense: statItem ? statItem.amount : 0,
-      categoryPercentage: statItem ? statItem.percentage : 0,
-      previousAmount: statItem?.previousAmount,
-      momRate: statItem?.momRate,
-      isNew: statItem?.isNew,
-    };
-  }, [internalDrilldown, categories, donutItems, periodTransactions]);
+    if (!internalDrilldown.periodStart || !internalDrilldown.periodEnd) {
+      return internalDrilldown;
+    }
+    const snapshot = computeCategoryDrilldownSnapshot({
+      category: internalDrilldown.category,
+      periodStart: internalDrilldown.periodStart,
+      periodEnd: internalDrilldown.periodEnd,
+      periodKey: internalDrilldown.periodKey,
+      mode: internalDrilldown.mode ?? mode,
+      txType: internalDrilldown.txType,
+      allTransactions,
+      categories,
+      includedAccountIds,
+      isAmortizationEnabled,
+    });
+    return { ...internalDrilldown, ...snapshot };
+  }, [
+    internalDrilldown,
+    mode,
+    allTransactions,
+    categories,
+    includedAccountIds,
+    isAmortizationEnabled,
+  ]);
+
+  const handleSelectTx =
+    onSelectTransaction ?? ((tx: Transaction) => useOverlayStore.getState().openTransaction(tx, allTransactions));
+
+  const periodModeToggle = (
+    <SegToggle
+      options={[
+        { value: 'week', label: '周' },
+        { value: 'month', label: '月' },
+        { value: 'year', label: '年' },
+        { value: 'custom', label: '自定义' },
+      ]}
+      value={mode}
+      onChange={(val) => setMode(val as PeriodMode)}
+      size="sm"
+      fullWidth={false}
+    />
+  );
 
   let periodTitleAnim = '';
   let periodBodyAnim = '';
@@ -551,83 +485,41 @@ export const StatsView: React.FC<StatsViewProps> = ({
 
   return (
     <div className="flex size-full min-h-0 flex-col">
-      {!controlledMode && (
-        <div className="tab-header-enter flex shrink-0 justify-center px-4 pt-2 pb-1.5">
-          <SegToggle
-            options={[
-              { value: 'week', label: '周' },
-              { value: 'month', label: '月' },
-              { value: 'year', label: '年' },
-              { value: 'custom', label: '自定义' },
-            ]}
-            value={mode}
-            onChange={(val) => setMode(val as PeriodMode)}
-            size="sm"
-            fullWidth={false}
+      {showPageHeader && (
+        <div className="tab-header-enter w-full">
+          <PageHeader
+            title="Statistics"
+            modernTitle="统计"
+            onDoubleClick={() => scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })}
+            rightAction={periodModeToggle}
           />
         </div>
       )}
 
-      <div className="tab-header-enter flex shrink-0 items-center justify-between border-b border-(--rule-hairline)/60 bg-(--paper-base) px-4 py-1.5 select-none">
-        <PaperIconButton
-          icon={ChevronLeft}
-          onClick={handlePrevPeriod}
-          title="上一期"
-          aria-label="上一期"
-        />
-
-        <PaperButton
-          variant="ghost"
-          size="sm"
-          onClick={() => setIsDatePickerOpen(true)}
-          className="group h-auto max-w-[calc(100%-88px)] min-w-0 gap-1.5 border-0 px-2.5 py-1 leading-snug font-normal hover:bg-(--paper-sunken)/70"
-          title="点击选择日期"
-        >
-          <span
-            key={`${mode}-${periodInfo.key}`}
-            className={cn('inline-flex min-w-0 items-center gap-1.5', periodTitleAnim)}
-          >
-            <span className="truncate font-serif text-lg leading-snug tracking-tight text-(--ink-solid) not-italic sm:text-xl">
-              {paperPeriodTitle === modernPeriodTitle ? (
-                paperPeriodTitle
-              ) : (
-                <>
-                  <span className="skin-paper-only">{paperPeriodTitle}</span>
-                  <span className="skin-modern-only">{modernPeriodTitle}</span>
-                </>
-              )}
-            </span>
-            {weekBadge && (
-              <span className="shrink-0 rounded-(--badge-radius) bg-(--paper-sunken) px-1.5 py-0.5 font-mono text-[10px] text-(--ink-secondary)">
-                {weekBadge}
-              </span>
-            )}
-          </span>
-          <CaretDownIcon className="size-3.5 shrink-0 text-(--ink-tertiary) transition-transform group-hover:text-(--ink-primary)" />
-        </PaperButton>
-
-        <div className="flex shrink-0 items-center gap-1.5">
-          {!isCurrentPeriod && (
-            <PaperButton
-              type="button"
-              variant="secondary"
-              size="compact"
-              onClick={handleJumpCurrentPeriod}
-              title={`回到${currentPeriodLabel}`}
-            >
-              {currentPeriodLabel}
-            </PaperButton>
-          )}
-          <PaperIconButton
-            icon={ChevronRight}
-            onClick={handleNextPeriod}
-            title="下一期"
-            aria-label="下一期"
-          />
+      {!showPageHeader && !controlledMode && (
+        <div className="tab-header-enter flex shrink-0 justify-center px-4 pt-2 pb-1.5">
+          {periodModeToggle}
         </div>
-      </div>
+      )}
 
-      <div className="main-scroll-content flex min-h-0 flex-1 flex-col gap-3.5 overflow-x-hidden overflow-y-auto overscroll-contain px-4 pt-3.5">
+      <StatsPeriodBar
+        transitionKey={`${mode}-${periodInfo.key}`}
+        paperPeriodTitle={paperPeriodTitle}
+        modernPeriodTitle={modernPeriodTitle}
+        weekBadge={weekBadge}
+        periodTitleAnim={periodTitleAnim}
+        isCurrentPeriod={isCurrentPeriod}
+        currentPeriodLabel={modeMeta.current}
+        onPrev={() => shiftPeriod('prev')}
+        onNext={() => shiftPeriod('next')}
+        onJumpCurrent={handleJumpCurrentPeriod}
+        onOpenDatePicker={() => setIsDatePickerOpen(true)}
+      />
+
+      <div
+        ref={scrollRef}
+        className="main-scroll-content flex min-h-0 flex-1 flex-col gap-3.5 overflow-x-hidden overflow-y-auto overscroll-contain px-4 pt-3.5"
+      >
         <div className="tab-page-enter flex flex-col gap-3.5">
         <div className="tab-stagger-1 flex flex-col gap-2">
         <PaperCard
@@ -637,7 +529,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
         >
           <div className="flex items-center justify-between gap-2 select-none">
             <span className="truncate text-[13px] font-semibold tracking-tight text-(--ink-primary)">
-              {compositionTitle}
+              {dimMeta.comp}
             </span>
             <div className="shrink-0">
               <SegToggle
@@ -669,7 +561,12 @@ export const StatsView: React.FC<StatsViewProps> = ({
                 onEdit={
                   onEditBudget
                     ? () => onEditBudget(periodInfo.key, balanceSummary.expense, monthPlannedExpenseCents)
-                    : undefined
+                    : () =>
+                        useOverlayStore.getState().openBudgetModal({
+                          month: periodInfo.key,
+                          expenseCents: balanceSummary.expense,
+                          plannedExpenseCents: monthPlannedExpenseCents,
+                        })
                 }
                 className="border-y border-dashed border-(--rule-hairline)/70 py-2"
               />
@@ -678,7 +575,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
           {isCompositionEmpty ? (
             <PaperEmptyState
               icon={PieChart}
-              title={emptyTitle}
+              title={dimMeta.empty}
               variant="plain"
               animate={shouldAnimateEmpty}
             />
@@ -690,104 +587,14 @@ export const StatsView: React.FC<StatsViewProps> = ({
                   totalAmount={totalAmount}
                   circumference={circumference}
                   periodKey={`${periodInfo.key}-${compositionDimension}`}
-                  centerLabel={donutCenterLabel}
+                  centerLabel={dimMeta.center}
                   onSelectCategory={compositionDimension === 'balance' ? undefined : handleSelectCategory}
                 />
               </div>
 
               <div className="border-t border-(--rule-hairline)/60 pt-1">
                 {compositionDimension === 'balance' ? (
-                  <div className="divide-y divide-dashed divide-(--rule-hairline)/60 pt-0.5 text-xs">
-                    {(() => {
-                      const incomeDiff = balanceSummary.income - balanceSummary.previousIncome;
-                      const expenseDiff = balanceSummary.expense - balanceSummary.previousExpense;
-                      const balanceDiff = balanceSummary.netBalance - balanceSummary.previousNetBalance;
-
-                      const formatDiff = (diff: number) => {
-                        if (diff > 0) return `+¥${centsToYuan(diff)}`;
-                        if (diff < 0) return `-¥${centsToYuan(Math.abs(diff))}`;
-                        return '持平';
-                      };
-
-                      const getDiffColor = (type: 'income' | 'expense' | 'balance', diff: number) => {
-                        if (diff === 0) return 'text-(--ink-tertiary)';
-                        if (type === 'expense') {
-                          if (diff > 0) return 'text-(--color-expense)';
-                          return 'text-(--color-income)';
-                        }
-                        if (diff > 0) return 'text-(--color-income)';
-                        return 'text-(--color-expense)';
-                      };
-
-                      return (
-                        <>
-                          <div className="flex items-center justify-between px-1 py-2">
-                            <div className="flex items-center gap-2">
-                              <span className="size-2.5 rounded-(--badge-radius) bg-(--color-income)" />
-                              <span className="font-medium text-(--ink-primary)">总收入</span>
-                            </div>
-                            <div className="flex items-center gap-2 font-mono tabular-nums">
-                              <span className={cn('min-w-18 text-right text-[11px] font-medium tabular-nums', getDiffColor('income', incomeDiff))}>
-                                {formatDiff(incomeDiff)}
-                              </span>
-                              <span className="min-w-20 text-right text-[13px] font-semibold text-(--ink-primary) tabular-nums">
-                                ¥{centsToYuan(balanceSummary.income)}
-                              </span>
-                            </div>
-                          </div>
-
-                          <div className="flex items-center justify-between px-1 py-2">
-                            <div className="flex items-center gap-2">
-                              <span className="size-2.5 rounded-(--badge-radius) bg-(--color-expense)" />
-                              <span className="font-medium text-(--ink-primary)">净支出</span>
-                            </div>
-                            <div className="flex items-center gap-2 font-mono tabular-nums">
-                              <span className={cn('min-w-18 text-right text-[11px] font-medium tabular-nums', getDiffColor('expense', expenseDiff))}>
-                                {formatDiff(expenseDiff)}
-                              </span>
-                              <span className="min-w-20 text-right text-[13px] font-semibold text-(--ink-primary) tabular-nums">
-                                ¥{centsToYuan(balanceSummary.expense)}
-                              </span>
-                            </div>
-                          </div>
-
-                          <div className="flex items-center justify-between px-1 py-2">
-                            <div className="flex items-center gap-2">
-                              <span className="size-2.5 rounded-(--badge-radius) bg-(--ink-solid)" />
-                              <span className="font-medium text-(--ink-primary)">净结余</span>
-                            </div>
-                            <div className="flex items-center gap-2 font-mono tabular-nums">
-                              <span className={cn('min-w-18 text-right text-[11px] font-medium tabular-nums', getDiffColor('balance', balanceDiff))}>
-                                {formatDiff(balanceDiff)}
-                              </span>
-                              <span
-                                className={cn(
-                                  'min-w-20 text-right text-[13px] font-semibold tabular-nums',
-                                  balanceSummary.netBalance >= 0 ? 'text-(--color-income)' : 'text-(--color-expense)'
-                                )}
-                              >
-                                {balanceSummary.netBalance < 0
-                                  ? `-¥${centsToYuan(Math.abs(balanceSummary.netBalance))}`
-                                  : `¥${centsToYuan(balanceSummary.netBalance)}`}
-                              </span>
-                            </div>
-                          </div>
-
-                          <div className="flex items-center justify-between px-1 py-2">
-                            <div className="flex items-center gap-2">
-                              <span className="size-2.5" />
-                              <span className="font-medium text-(--ink-secondary)">结余储蓄率</span>
-                            </div>
-                            <div className="flex items-center gap-2 font-mono tabular-nums">
-                              <span className="min-w-20 text-right text-[13px] font-semibold text-(--ink-primary) tabular-nums">
-                                {balanceSummary.savingsRate}%
-                              </span>
-                            </div>
-                          </div>
-                        </>
-                      );
-                    })()}
-                  </div>
+                  <BalanceComparisonList summary={balanceSummary} />
                 ) : (
                   <SpendingRankList
                     items={donutItems}
@@ -810,14 +617,14 @@ export const StatsView: React.FC<StatsViewProps> = ({
           barColor={trendBarColor}
           dimension={trendDimension}
           onDimensionChange={setTrendDimension}
-          onStepPrev={mode !== 'custom' ? handleStepTrendPrev : undefined}
-          onStepNext={mode !== 'custom' ? handleStepTrendNext : undefined}
-          onSwipePrev={mode !== 'custom' ? handleSwipeTrendPrev : undefined}
-          onSwipeNext={mode !== 'custom' ? handleSwipeTrendNext : undefined}
+          onStepPrev={mode !== 'custom' ? () => stepTrendOffset(-1) : undefined}
+          onStepNext={mode !== 'custom' ? () => stepTrendOffset(1) : undefined}
+          onSwipePrev={mode !== 'custom' ? () => stepTrendOffset(-trendPageStep) : undefined}
+          onSwipeNext={mode !== 'custom' ? () => stepTrendOffset(trendPageStep) : undefined}
           onResetLatest={canStepTrendNext ? () => setTrendOffset(0) : undefined}
           canStepNext={canStepTrendNext}
-          stepUnitLabel={trendStepUnit}
-          diffLabel={trendDiffLabel}
+          stepUnitLabel={modeMeta.unit}
+          diffLabel={modeMeta.diff}
           invertDiffColor={trendDimension === 'expense'}
         />
       </div>
@@ -836,7 +643,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
           transactions={periodTransactions}
           categories={categories}
           accounts={accounts}
-          onSelectTransaction={onSelectTransaction}
+          onSelectTransaction={handleSelectTx}
           pageSize={12}
           contained
           showFullDate={mode !== 'month'}
@@ -863,14 +670,14 @@ export const StatsView: React.FC<StatsViewProps> = ({
             data={liveInternalDrilldown}
             categories={categories}
             accounts={accounts}
-            onSelectTransaction={onSelectTransaction}
+            onSelectTransaction={handleSelectTx}
           />
         )}
       </SubPageShell>
       <PaperDatePickerModal
         isOpen={isDatePickerOpen}
         onClose={() => setIsDatePickerOpen(false)}
-        mode={datePickerMode}
+        mode={modeMeta.picker}
         value={datePickerValue}
         onChange={(val) => {
           let parsed = parseLocalDate(val);

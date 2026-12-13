@@ -4,6 +4,7 @@ import { useLedgerStore } from '../../stores/useLedgerStore';
 import { useCategoryStore } from '../../stores/useCategoryStore';
 import { useAccountStore } from '../../stores/useAccountStore';
 import { usePreferenceStore } from '../../stores/usePreferenceStore';
+import { useOverlayStore } from '../../stores/useOverlayStore';
 import { evaluateArithmetic } from '../../utils/math';
 import { yuanToCents, centsToYuan } from '../../domain/finance/balanceCalculator';
 import { isFutureTransactionDate } from '../../domain/finance/plannedTransaction';
@@ -135,6 +136,14 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
       setContinuousSavedCount(0);
     },
   });
+
+  useEffect(() => {
+    if (!isOpen) return;
+    useOverlayStore.getState().incrementModal();
+    return () => {
+      useOverlayStore.getState().decrementModal();
+    };
+  }, [isOpen]);
 
   const {
     isKeyboardOpen,
