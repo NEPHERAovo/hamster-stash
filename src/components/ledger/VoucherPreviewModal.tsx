@@ -4,8 +4,7 @@ import { XIcon as X, DownloadSimpleIcon as Download, ArrowSquareOutIcon as Exter
 import type { VoucherAttachment } from '../../types/transaction';
 import { PaperButton } from '../ui/PaperButton';
 import { PaperIconButton } from '../ui/PaperIconButton';
-import { attachmentStore } from '../../core/attachments/attachmentStore';
-import { syncService } from '../../domain/sync/syncService';
+import { useSyncStore } from '../../stores/useSyncStore';
 import { useCloseWatcher } from '../../hooks/useCloseWatcher';
 import { cn } from '../../utils/cn';
 
@@ -66,17 +65,11 @@ export const VoucherPreviewModal: React.FC<VoucherPreviewModalProps> = ({
 
       setIsLoading(true);
       try {
-        const local = await attachmentStore.getAttachment(voucher.attachmentId);
+        const resolved = await useSyncStore
+          .getState()
+          .resolveVoucherDataUrl(voucher.attachmentId, onFetchRemote);
         if (!active) return;
-        if (local?.dataUrl) {
-          setResolvedUrl(local.dataUrl);
-          return;
-        }
-        const remoteFetcher =
-          onFetchRemote || ((id: string) => syncService.fetchAttachmentFromWebDav(id));
-        const remoteUrl = await remoteFetcher(voucher.attachmentId);
-        if (!active) return;
-        setResolvedUrl(remoteUrl);
+        setResolvedUrl(resolved);
         return;
       } catch {
         if (active) setResolvedUrl(null);

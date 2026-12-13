@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   SlidersHorizontalIcon as SlidersHorizontal,
   ReceiptIcon as ReceiptText,
@@ -16,12 +16,11 @@ import {
   GithubLogoIcon as GithubLogo,
   CaretDownIcon as ChevronDown,
 } from '@phosphor-icons/react';
-import { dataLifecycleService } from '../../domain/data/dataLifecycleService';
-import { syncService } from '../../domain/sync/syncService';
 import { isSandboxModeActive, setSandboxMode, resetSandboxData } from '../../core/db/schema';
 import { useAccountStore } from '../../stores/useAccountStore';
 import { useLedgerStore } from '../../stores/useLedgerStore';
-import { reloadAllDomainStores } from '../../stores/appCoordinator';
+import { clearAllDataAndRefresh } from '../../stores/appCoordinator';
+import { useSyncStore } from '../../stores/useSyncStore';
 import { toast } from '../../stores/useToastStore';
 import { confirmAction } from '../../stores/useConfirmStore';
 import { useThemeStore } from '../../stores/useThemeStore';
@@ -87,16 +86,7 @@ export const SettingsCard: React.FC<SettingsCardProps> = ({
   const [isAboutExpanded, setIsAboutExpanded] = useState(false);
   const [isClearAllOpen, setIsClearAllOpen] = useState(false);
   const [isInstallGuideOpen, setIsInstallGuideOpen] = useState(false);
-  const [pendingReviewCount, setPendingReviewCount] = useState(
-    () => syncService.getPendingReviewCount?.() ?? 0
-  );
-
-  useEffect(() => {
-    setPendingReviewCount(syncService.getPendingReviewCount?.() ?? 0);
-    return syncService.subscribePendingReview?.(() => {
-      setPendingReviewCount(syncService.getPendingReviewCount?.() ?? 0);
-    });
-  }, []);
+  const pendingReviewCount = useSyncStore((s) => s.pendingReviewCount);
 
   const openMajorModal = () => {
     setMajorInput(String(majorThresholdYuan));
@@ -138,9 +128,7 @@ export const SettingsCard: React.FC<SettingsCardProps> = ({
   };
 
   const handleClearAllData = async () => {
-    await dataLifecycleService.clearAllData();
-    usePreferenceStore.getState().resetPreferences();
-    await reloadAllDomainStores({ includeSettings: true, syncPlugins: true });
+    await clearAllDataAndRefresh();
   };
 
   const handleResetSandbox = async () => {

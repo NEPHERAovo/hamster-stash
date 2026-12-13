@@ -5,9 +5,9 @@ import {
   DownloadSimpleIcon as DownloadSimple,
   ClockCounterClockwiseIcon as RestoreIcon,
 } from '@phosphor-icons/react';
-import { dataLifecycleService } from '../../domain/data/dataLifecycleService';
 import type { ExportData } from '../../types/adapter';
-import { reloadAllDomainStores } from '../../stores/appCoordinator';
+import { restoreBackupAndRefresh } from '../../stores/appCoordinator';
+import { useSyncStore } from '../../stores/useSyncStore';
 import { toast } from '../../stores/useToastStore';
 import { confirmAction } from '../../stores/useConfirmStore';
 import { SettingSection, SettingRow } from '../ui/SettingList';
@@ -32,7 +32,7 @@ export const DataManageSubPage: React.FC<DataManageSubPageProps> = ({
     if (isExportingBackup) return;
     setIsExportingBackup(true);
     try {
-      const exportData = await dataLifecycleService.exportData();
+      const exportData = await useSyncStore.getState().exportData();
       const jsonStr = JSON.stringify(exportData, null, 2);
       const blob = new Blob([jsonStr], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
@@ -71,8 +71,7 @@ export const DataManageSubPage: React.FC<DataManageSubPageProps> = ({
       if (!confirmed) return;
 
       setIsRestoringBackup(true);
-      await dataLifecycleService.restoreBackup(data);
-      await reloadAllDomainStores({ includeSettings: true, syncPlugins: true });
+      await restoreBackupAndRefresh(data);
 
       toast.success('JSON 数据恢复成功');
     } catch (err) {

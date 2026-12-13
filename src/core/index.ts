@@ -35,6 +35,7 @@ export class CoreContext {
   public importService: ImportService;
   public dataLifecycleService: DataLifecycleService;
   public syncService: SyncService;
+  public attachmentStore: AttachmentStore;
   public txService: TransactionService;
   public acctService: AccountService;
   public creditAutoRepayService: CreditAutoRepayService;
@@ -86,6 +87,7 @@ export class CoreContext {
     const scopedAttachmentStore = customAdapter
       ? new AttachmentStore(resolveAdapter, () => this.init())
       : attachmentStore;
+    this.attachmentStore = scopedAttachmentStore;
 
     const cleanupOrphanAttachment = async (attachmentId: string): Promise<void> => {
       try {

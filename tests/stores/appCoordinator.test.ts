@@ -1,5 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { bootstrapApp, reloadAllDomainStores } from '../../src/stores/appCoordinator';
+import {
+  bootstrapApp,
+  createAccountAndRefresh,
+  deleteAccountAndRefresh,
+  reloadAllDomainStores,
+  toggleAccountIncludeInNetWorthAndRefresh,
+} from '../../src/stores/appCoordinator';
 import { useAccountStore } from '../../src/stores/useAccountStore';
 import { useCategoryStore } from '../../src/stores/useCategoryStore';
 import { useLedgerStore } from '../../src/stores/useLedgerStore';
@@ -101,5 +107,56 @@ describe('appCoordinator', () => {
     expect(syncPluginsSpy).toHaveBeenCalledTimes(1);
     expect(emitSpy).toHaveBeenCalledWith('data:imported');
     expect(loadTxs).toHaveBeenCalledTimes(2);
+  });
+
+  it('coordinates account mutations with ledger and settlement reloads', async () => {
+    const createAccount = vi.fn(async () => ({
+      id: 'acct_new',
+      name: '新账户',
+      type: 'savings' as const,
+      balance: 5000,
+      currency: 'CNY',
+      sortOrder: 1,
+      createdAt: '',
+      updatedAt: '',
+    }));
+    const updateAccount = vi.fn(async () => ({
+      id: 'acct_new',
+      name: '新账户',
+      type: 'savings' as const,
+      balance: 5000,
+      currency: 'CNY',
+      sortOrder: 1,
+      includeInNetWorth: false,
+      createdAt: '',
+      updatedAt: '',
+    }));
+    const deleteAccount = vi.fn(async () => undefined);
+    const runAutoRepay = vi.fn(async () => 0);
+    const loadTransactions = vi.fn(async () => undefined);
+    const loadSettlementSummary = vi.fn(async () => undefined);
+
+    useAccountStore.setState({
+      createAccount,
+      updateAccount,
+      deleteAccount,
+      runAutoRepay,
+    });
+    useLedgerStore.setState({
+      loadTransactions,
+      loadSettlementSummary,
+    });
+
+    await createAccountAndRefresh({ name: '新账户', type: 'savings', initialBalance: 5000 });
+    expect(createAccount).toHaveBeenCalledTimes(1);
+    expect(loadTransactions).toHaveBeenCalledTimes(1);
+
+    await toggleAccountIncludeInNetWorthAndRefresh('acct_new', false);
+    expect(updateAccount).toHaveBeenCalledWith('acct_new', { includeInNetWorth: false });
+    expect(loadSettlementSummary).toHaveBeenCalledTimes(1);
+
+    await deleteAccountAndRefresh('acct_new', { migrateToAccountId: 'acct_target' });
+    expect(deleteAccount).toHaveBeenCalledWith('acct_new', { migrateToAccountId: 'acct_target' });
+    expect(loadTransactions).toHaveBeenCalledTimes(2);
   });
 });

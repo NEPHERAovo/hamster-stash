@@ -91,15 +91,18 @@ const createThemeColorMeta = (media: string, content: string): HTMLMetaElement =
   return meta;
 };
 
-const applyChromeMetaAndRoot = (params: {
-  bg: string;
-  lightBg: string;
-  darkBg: string;
-  isDark: boolean;
+const syncSplashChrome = (params: {
   colorMode: ColorMode;
+  uiStyle: UiStyle;
+  lightThemeId: string;
+  darkThemeId: string;
+  isDark: boolean;
 }) => {
   if (typeof document === 'undefined') return;
-  const { bg, lightBg, darkBg, isDark, colorMode } = params;
+  const { colorMode, uiStyle, lightThemeId, darkThemeId, isDark } = params;
+  const lightBg = resolveBaseColor(lightThemeId, uiStyle, false);
+  const darkBg = resolveBaseColor(darkThemeId, uiStyle, true);
+  const bg = isDark ? darkBg : lightBg;
 
   safeSetStorage(SPLASH_LIGHT_BG_STORAGE_KEY, lightBg);
   safeSetStorage(SPLASH_DARK_BG_STORAGE_KEY, darkBg);
@@ -131,26 +134,6 @@ const applyChromeMetaAndRoot = (params: {
       document.head.appendChild(fragment);
     }
   }
-};
-
-const syncSplashChrome = (params: {
-  colorMode: ColorMode;
-  uiStyle: UiStyle;
-  lightThemeId: string;
-  darkThemeId: string;
-  isDark: boolean;
-}) => {
-  if (typeof document === 'undefined') return;
-  const { colorMode, uiStyle, lightThemeId, darkThemeId, isDark } = params;
-  const lightBg = resolveBaseColor(lightThemeId, uiStyle, false);
-  const darkBg = resolveBaseColor(darkThemeId, uiStyle, true);
-  applyChromeMetaAndRoot({
-    bg: isDark ? darkBg : lightBg,
-    lightBg,
-    darkBg,
-    isDark,
-    colorMode,
-  });
 };
 
 const isLightTheme = (id: string) => THEME_OPTIONS.some((t) => t.id === id && !t.isDark);
@@ -331,22 +314,19 @@ export const useThemeStore = create<ThemeState>((set, get) => {
     window.addEventListener('pageshow', handleSystemChange);
   }
 
-  const syncStateAndPersist = (next: {
-    colorMode: ColorMode;
-    lightThemeId: string;
-    darkThemeId: string;
-    uiStyle: UiStyle;
-  }) => {
+  const applyAndSyncState = (
+    next: {
+      colorMode: ColorMode;
+      lightThemeId: string;
+      darkThemeId: string;
+      uiStyle: UiStyle;
+    },
+    persistToDb: boolean
+  ) => {
     const resolved = resolveEffective(next.colorMode, next.lightThemeId, next.darkThemeId);
     applyThemeToDOM(resolved.themeId);
     applyUiStyleToDOM(next.uiStyle);
-    syncSplashChrome({
-      colorMode: next.colorMode,
-      uiStyle: next.uiStyle,
-      lightThemeId: next.lightThemeId,
-      darkThemeId: next.darkThemeId,
-      isDark: resolved.isDark,
-    });
+    syncSplashChrome({ ...next, isDark: resolved.isDark });
 
     safeSetStorage(UI_STYLE_STORAGE_KEY, next.uiStyle);
     safeSetStorage(COLOR_MODE_STORAGE_KEY, next.colorMode);
@@ -362,13 +342,9 @@ export const useThemeStore = create<ThemeState>((set, get) => {
       isDark: resolved.isDark,
     });
 
-    void persistThemeToDB({
-      themeId: resolved.themeId,
-      uiStyle: next.uiStyle,
-      colorMode: next.colorMode,
-      lightThemeId: next.lightThemeId,
-      darkThemeId: next.darkThemeId,
-    });
+    if (persistToDb) {
+      void persistThemeToDB({ themeId: resolved.themeId, ...next });
+    }
   };
 
   return {
@@ -414,42 +390,23 @@ export const useThemeStore = create<ThemeState>((set, get) => {
         ) {
           return;
         }
-        applyThemeToDOM(resolved.themeId);
-        applyUiStyleToDOM(nextUiStyle);
-        syncSplashChrome({
-          colorMode: nextMode,
-          uiStyle: nextUiStyle,
-          lightThemeId: nextLight,
-          darkThemeId: nextDark,
-          isDark: resolved.isDark,
-        });
-
-        safeSetStorage(UI_STYLE_STORAGE_KEY, nextUiStyle);
-        safeSetStorage(COLOR_MODE_STORAGE_KEY, nextMode);
-        safeSetStorage(LIGHT_THEME_STORAGE_KEY, nextLight);
-        safeSetStorage(DARK_THEME_STORAGE_KEY, nextDark);
-
-        set({
-          currentThemeId: resolved.themeId,
-          lightThemeId: nextLight,
-          darkThemeId: nextDark,
-          colorMode: nextMode,
-          uiStyle: nextUiStyle,
-          isDark: resolved.isDark,
-        });
+        applyAndSyncState(
+          {
+            colorMode: nextMode,
+            lightThemeId: nextLight,
+            darkThemeId: nextDark,
+            uiStyle: nextUiStyle,
+          },
+          false
+        );
       } catch {
         void 0;
       }
     },
 
     setColorMode: (mode: ColorMode) => {
-      const state = get();
-      syncStateAndPersist({
-        colorMode: mode,
-        lightThemeId: state.lightThemeId,
-        darkThemeId: state.darkThemeId,
-        uiStyle: state.uiStyle,
-      });
+      const { lightThemeId: l, darkThemeId: d, uiStyle: u } = get();
+      applyAndSyncState({ colorMode: mode, lightThemeId: l, darkThemeId: d, uiStyle: u }, true);
     },
 
     setTheme: (targetThemeId: string) => {
@@ -459,35 +416,30 @@ export const useThemeStore = create<ThemeState>((set, get) => {
       const state = get();
       const nextLight = theme.isDark ? state.lightThemeId : theme.id;
       const nextDark = theme.isDark ? theme.id : state.darkThemeId;
+      const isAuto = state.colorMode === 'auto';
+      let nextMode: ColorMode = theme.isDark ? 'dark' : 'light';
+      if (isAuto) {
+        nextMode = 'auto';
+      }
 
-      if (state.colorMode === 'auto') {
-        syncStateAndPersist({
-          colorMode: 'auto',
+      applyAndSyncState(
+        {
+          colorMode: nextMode,
           lightThemeId: nextLight,
           darkThemeId: nextDark,
           uiStyle: state.uiStyle,
-        });
-        return theme.isDark === state.isDark ? 'applied' : 'saved_only';
+        },
+        true
+      );
+      if (isAuto && theme.isDark !== state.isDark) {
+        return 'saved_only';
       }
-
-      const nextMode: ColorMode = theme.isDark ? 'dark' : 'light';
-      syncStateAndPersist({
-        colorMode: nextMode,
-        lightThemeId: nextLight,
-        darkThemeId: nextDark,
-        uiStyle: state.uiStyle,
-      });
       return 'applied';
     },
 
     setUiStyle: (style: UiStyle) => {
-      const state = get();
-      syncStateAndPersist({
-        colorMode: state.colorMode,
-        lightThemeId: state.lightThemeId,
-        darkThemeId: state.darkThemeId,
-        uiStyle: style,
-      });
+      const { colorMode: m, lightThemeId: l, darkThemeId: d } = get();
+      applyAndSyncState({ colorMode: m, lightThemeId: l, darkThemeId: d, uiStyle: style }, true);
     },
 
     setDark: (dark: boolean) => {

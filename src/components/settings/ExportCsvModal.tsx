@@ -3,8 +3,8 @@ import { PaperModal } from '../ui/PaperModal';
 import { PaperChip } from '../ui/PaperChip';
 import { PaperButton } from '../ui/PaperButton';
 import { PaperDateField } from '../ui/PaperDateField';
-import { dataLifecycleService } from '../../domain/data/dataLifecycleService';
 import { useLedgerStore } from '../../stores/useLedgerStore';
+import { useSyncStore } from '../../stores/useSyncStore';
 import { toast } from '../../stores/useToastStore';
 import { dayjs, todayDate } from '../../utils/date';
 
@@ -83,7 +83,7 @@ export const ExportCsvModal: React.FC<ExportCsvModalProps> = ({ isOpen, onClose 
     setIsExporting(true);
     try {
       const { start, end } = resolvedBounds;
-      const { csvContent, exportedCount } = await dataLifecycleService.exportCsvRange({
+      const { csvContent, exportedCount } = await useSyncStore.getState().exportCsvRange({
         start,
         end,
       });
