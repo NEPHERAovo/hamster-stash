@@ -3,7 +3,7 @@ import { cn } from '../../utils/cn';
 
 export interface PaperChipProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   selected?: boolean;
-  variant?: 'default' | 'accent' | 'expense' | 'income' | 'brass';
+  variant?: 'default' | 'accent' | 'tinted' | 'expense' | 'income' | 'brass';
   size?: 'xs' | 'sm' | 'md';
   leftIcon?: React.ReactNode;
   rightIcon?: React.ReactNode;
@@ -38,6 +38,9 @@ export const PaperChip = React.forwardRef<HTMLButtonElement, PaperChipProps>(
       accent: selected
         ? 'border-transparent bg-(--color-accent) text-white shadow-2xs'
         : 'border-(--color-accent)/30 bg-(--color-accent)/10 text-(--color-accent) hover:bg-(--color-accent)/20',
+      tinted: selected
+        ? 'border-(--color-accent)/40 bg-(--color-accent-bg) text-(--ink-primary) ring-1 ring-(--color-accent)/35 shadow-2xs'
+        : 'border-(--rule-hairline)/60 bg-(--paper-sunken)/70 text-(--ink-secondary) hover:bg-(--paper-sunken) hover:text-(--ink-primary)',
       expense: selected
         ? 'border-(--color-expense)/30 bg-(--color-expense-bg) text-(--color-expense) shadow-2xs'
         : 'border-(--rule-hairline)/60 bg-(--paper-sunken)/70 text-(--ink-secondary) hover:bg-(--paper-sunken) hover:text-(--ink-primary)',

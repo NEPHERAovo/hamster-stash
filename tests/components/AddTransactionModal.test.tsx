@@ -1009,5 +1009,60 @@ describe('AddTransactionModal - Amortization (分期支出)', () => {
         vi.useRealTimers();
       }
     });
+
+    it('renders positive, negative, and zero account balances with distinct colors in account selector', () => {
+      useAccountStore.setState({
+        accounts: [
+          {
+            id: 'acct_pos',
+            name: '工资卡',
+            type: 'savings',
+            balance: 125000,
+            currency: 'CNY',
+            icon: 'wallet',
+            sortOrder: 1,
+            createdAt: '',
+            updatedAt: '',
+          },
+          {
+            id: 'acct_neg',
+            name: '信用卡',
+            type: 'credit',
+            balance: -36800,
+            currency: 'CNY',
+            icon: 'credit-card',
+            sortOrder: 2,
+            createdAt: '',
+            updatedAt: '',
+          },
+          {
+            id: 'acct_zero',
+            name: '空卡',
+            type: 'savings',
+            balance: 0,
+            currency: 'CNY',
+            icon: 'wallet',
+            sortOrder: 3,
+            createdAt: '',
+            updatedAt: '',
+          },
+        ],
+      });
+
+      render(<AddTransactionModal isOpen={true} onClose={vi.fn()} />);
+
+      fireEvent.click(screen.getByRole('button', { name: '工资卡' }));
+
+      const posBal = screen.getByText('¥1250.00');
+      const negBal = screen.getByText('-¥368.00');
+      const zeroBal = screen.getByText('¥0.00');
+
+      expect(posBal.className).toContain('text-(--color-income)');
+      expect(negBal.className).toContain('text-(--color-expense)');
+      expect(zeroBal.className).toContain('text-(--ink-tertiary)');
+
+      const selectedChip = posBal.closest('button');
+      expect(selectedChip?.className).toContain('bg-(--color-accent-bg)');
+    });
   });
 });

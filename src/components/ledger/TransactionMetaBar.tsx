@@ -335,24 +335,47 @@ export const TransactionMetaBar: React.FC<TransactionMetaBarProps> = ({
             <div className="flex flex-wrap items-center gap-1.5">
               {accounts.map((a) => {
                 const isCredit = a.type === 'credit';
+                const isSelected = selectedAcctId === a.id;
                 const formattedBal =
                   a.balance < 0 ? `-¥${centsToYuan(Math.abs(a.balance))}` : `¥${centsToYuan(a.balance)}`;
+                let balanceToneClass = 'text-(--ink-tertiary)';
+                if (a.balance > 0) {
+                  balanceToneClass = 'text-(--color-income)';
+                } else if (a.balance < 0) {
+                  balanceToneClass = 'text-(--color-expense)';
+                }
                 return (
                   <PaperChip
                     key={a.id}
-                    selected={selectedAcctId === a.id}
+                    variant="tinted"
+                    selected={isSelected}
                     leftIcon={
                       isCredit ? (
-                        <CreditCard className="size-3 shrink-0 opacity-75" />
+                        <CreditCard
+                          className={cn(
+                            'size-3 shrink-0',
+                            isSelected ? 'text-(--color-accent)' : 'opacity-75'
+                          )}
+                        />
                       ) : (
-                        <Wallet className="size-3 shrink-0 opacity-75" />
+                        <Wallet
+                          className={cn(
+                            'size-3 shrink-0',
+                            isSelected ? 'text-(--color-accent)' : 'opacity-75'
+                          )}
+                        />
                       )
                     }
                     onClick={() => onSelectAccount(a.id)}
                     className="max-w-full"
                   >
                     <span className="max-w-24 truncate">{a.name}</span>
-                    <span className="ml-1 font-mono text-[10px] tabular-nums opacity-70">
+                    <span
+                      className={cn(
+                        'ml-1 font-mono text-[10px] font-medium tabular-nums',
+                        balanceToneClass
+                      )}
+                    >
                       {formattedBal}
                     </span>
                     {a.includeInNetWorth === false && (
