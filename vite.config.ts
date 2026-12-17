@@ -127,18 +127,29 @@ export default defineConfig({
     },
 
     manifest: {
+      id: '/',
       name: '仓鼠囤囤',
       short_name: '仓鼠囤囤',
       description: '个人账本 - 日常收支、物品收纳、资产管理。',
       lang: 'zh-CN',
+      start_url: '/',
+      scope: '/',
       theme_color: '#F3F4F6',
       background_color: '#F3F4F6',
       display: 'standalone',
     },
 
     injectManifest: {
-      globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
-      globIgnores: ['**/logo.png'],
+      rollupFormat: 'iife',
+      globPatterns: ['**/*.{js,css,html,svg,png,ico,woff,woff2}'],
+      globIgnores: ['**/logo.png', '**/decrypt.html'],
+      manifestTransforms: [
+        (entries) => ({
+          manifest: entries.map((entry) =>
+            entry.url === 'index.html' ? { ...entry, url: '/' } : entry
+          ),
+        }),
+      ],
     },
 
     devOptions: {

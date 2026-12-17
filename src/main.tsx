@@ -46,7 +46,7 @@ try {
 
   if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
     const hadController = Boolean(navigator.serviceWorker.controller);
-    let lastCheckAt = 0;
+    let lastCheckAt = Date.now();
     let isReloading = false;
 
     navigator.serviceWorker.addEventListener('controllerchange', () => {
