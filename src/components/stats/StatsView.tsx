@@ -263,7 +263,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
 
   useEffect(() => {
     setTrendOffset(0);
-  }, [periodInfo.key, mode, trendDimension]);
+  }, [periodInfo.key, mode]);
 
   const trendTargetKey = useMemo(() => {
     if (mode === 'custom') return periodInfo.key;

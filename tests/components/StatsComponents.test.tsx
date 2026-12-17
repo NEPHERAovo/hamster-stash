@@ -118,6 +118,46 @@ describe('Modular Stats & UI Components', () => {
     expect(within(readout).getByText('较上月 +¥350.00')).toHaveClass('text-(--color-expense)');
   });
 
+  it('ignores cancelled, vertical-scroll, and multi-touch gestures on MonthlyTrendBar', () => {
+    const handleStepPrev = vi.fn();
+    const handleSwipePrev = vi.fn();
+    const handleResetLatest = vi.fn();
+    const richTrends: TrendItem[] = [
+      { key: '2026-09', label: '09月', periodLabel: '2026年9月', amount: 35000, percentage: 50 },
+      { key: '2026-10', label: '10月', periodLabel: '2026年10月', amount: 70000, percentage: 100 },
+    ];
+
+    const { container } = render(
+      <MonthlyTrendBar
+        title="月度支出趋势"
+        trends={richTrends}
+        onStepPrev={handleStepPrev}
+        onSwipePrev={handleSwipePrev}
+        onResetLatest={handleResetLatest}
+        canStepNext={true}
+      />
+    );
+
+    const chartArea = container.querySelector('.touch-pan-y')!;
+    fireEvent.touchStart(chartArea, { touches: [{ identifier: 1, clientX: 60, clientY: 50 }] });
+    fireEvent.touchCancel(chartArea);
+    fireEvent.touchEnd(chartArea, { changedTouches: [{ identifier: 1, clientX: 200, clientY: 50 }] });
+    expect(handleSwipePrev).not.toHaveBeenCalled();
+
+    fireEvent.touchStart(chartArea, { touches: [{ identifier: 2, clientX: 60, clientY: 50 }] });
+    fireEvent.touchMove(chartArea, { touches: [{ identifier: 2, clientX: 70, clientY: 120 }] });
+    fireEvent.touchEnd(chartArea, { changedTouches: [{ identifier: 2, clientX: 180, clientY: 120 }] });
+    expect(handleSwipePrev).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTitle('上个月'));
+    expect(handleStepPrev).toHaveBeenCalledTimes(1);
+    expect(handleSwipePrev).not.toHaveBeenCalled();
+
+    const readout = screen.getByTestId('trend-readout');
+    fireEvent.click(within(readout).getByRole('button', { name: '最新' }));
+    expect(handleResetLatest).toHaveBeenCalledTimes(1);
+  });
+
   it('renders SpendingRankList with category breakdown rows and triggers click', () => {
     const handleSelect = vi.fn();
     render(<SpendingRankList items={mockItems} totalExpense={70000} onSelectCategory={handleSelect} />);

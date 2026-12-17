@@ -86,8 +86,10 @@ export function MonthlyTrendBar<T extends TrendItem = TrendItem>({
   renderExtra,
 }: MonthlyTrendBarProps<T>): React.ReactElement | null {
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const touchIdRef = useRef<number | null>(null);
   const touchStartXRef = useRef<number | null>(null);
   const touchStartYRef = useRef<number | null>(null);
+  const isVerticalScrollRef = useRef(false);
 
   if (trends.length === 0) {
     return null;
@@ -163,31 +165,73 @@ export function MonthlyTrendBar<T extends TrendItem = TrendItem>({
 
   const polylinePoints = pointsData.map((p) => `${p.cx},${p.cy}`).join(' ');
 
+  const resetTouchState = () => {
+    touchIdRef.current = null;
+    touchStartXRef.current = null;
+    touchStartYRef.current = null;
+    isVerticalScrollRef.current = false;
+  };
+
   const triggerStepPrev = () => {
+    resetTouchState();
     setSelectedKey(null);
     onStepPrev?.();
   };
 
   const triggerStepNext = () => {
+    resetTouchState();
     setSelectedKey(null);
     onStepNext?.();
   };
 
   const handleTouchStart = (e: React.TouchEvent) => {
-    if (e.touches.length === 1) {
-      touchStartXRef.current = e.touches[0].clientX;
-      touchStartYRef.current = e.touches[0].clientY;
+    if (e.touches.length !== 1) {
+      resetTouchState();
+      return;
+    }
+    const touch = e.touches[0];
+    touchIdRef.current = typeof touch.identifier === 'number' ? touch.identifier : null;
+    touchStartXRef.current = touch.clientX;
+    touchStartYRef.current = touch.clientY;
+    isVerticalScrollRef.current = false;
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    if (touchStartXRef.current === null || touchStartYRef.current === null) return;
+    if (e.touches.length !== 1) {
+      resetTouchState();
+      return;
+    }
+    const touch = e.touches[0];
+    if (touchIdRef.current !== null && touch.identifier !== touchIdRef.current) return;
+    const deltaX = touch.clientX - touchStartXRef.current;
+    const deltaY = touch.clientY - touchStartYRef.current;
+    if (Math.abs(deltaY) > Math.abs(deltaX) && Math.abs(deltaY) > 10) {
+      isVerticalScrollRef.current = true;
     }
   };
 
   const handleTouchEnd = (e: React.TouchEvent) => {
-    if (touchStartXRef.current === null || touchStartYRef.current === null) return;
-    const deltaX = e.changedTouches[0].clientX - touchStartXRef.current;
-    const deltaY = e.changedTouches[0].clientY - touchStartYRef.current;
-    touchStartXRef.current = null;
-    touchStartYRef.current = null;
+    if (
+      touchStartXRef.current === null ||
+      touchStartYRef.current === null ||
+      isVerticalScrollRef.current
+    ) {
+      resetTouchState();
+      return;
+    }
+    const trackedId = touchIdRef.current;
+    const touch =
+      trackedId !== null
+        ? Array.from(e.changedTouches).find((t) => t.identifier === trackedId)
+        : e.changedTouches[0];
+    if (!touch) return;
 
-    if (Math.abs(deltaX) > Math.abs(deltaY) && Math.abs(deltaX) > 35) {
+    const deltaX = touch.clientX - touchStartXRef.current;
+    const deltaY = touch.clientY - touchStartYRef.current;
+    resetTouchState();
+
+    if (Math.abs(deltaX) > Math.abs(deltaY) * 1.5 && Math.abs(deltaX) > 40) {
       if (deltaX > 0) {
         setSelectedKey(null);
         (onSwipePrev ?? onStepPrev)?.();
@@ -233,7 +277,7 @@ export function MonthlyTrendBar<T extends TrendItem = TrendItem>({
             {title}
           </span>
           {(onStepPrev || onStepNext) && (
-            <div className="flex shrink-0 items-center gap-0.5">
+            <div className="flex shrink-0 items-center gap-2">
               <PaperIconButton
                 size="sm"
                 icon={ChevronLeft}
@@ -249,19 +293,6 @@ export function MonthlyTrendBar<T extends TrendItem = TrendItem>({
                 title={nextBtnLabel}
                 aria-label={nextBtnLabel}
               />
-              {canStepNext && onResetLatest && (
-                <PaperButton
-                  type="button"
-                  variant="secondary"
-                  size="xs"
-                  onClick={() => {
-                    setSelectedKey(null);
-                    onResetLatest();
-                  }}
-                >
-                  最新
-                </PaperButton>
-              )}
             </div>
           )}
         </div>
@@ -271,7 +302,7 @@ export function MonthlyTrendBar<T extends TrendItem = TrendItem>({
 
       <div
         data-testid="trend-readout"
-        className="mb-2 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 font-mono tabular-nums"
+        className="mb-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 font-mono tabular-nums"
       >
         <div className="flex items-baseline gap-2">
           <span className="text-[11px] text-(--ink-tertiary)">{activePeriodText}</span>
@@ -284,11 +315,27 @@ export function MonthlyTrendBar<T extends TrendItem = TrendItem>({
             {formatAmountYuan(activeItem.amount)}
           </span>
         </div>
-        {hasDiff && activeItem.diffFromPrev !== null && activeItem.diffFromPrev !== undefined && (
-          <span className={cn('text-[11px] font-medium', getDiffColorClass(activeItem.diffFromPrev, invertDiffColor))}>
-            {diffLabel} {formatSignedYuan(activeItem.diffFromPrev)}
-          </span>
-        )}
+        <div className="flex items-center gap-2">
+          {hasDiff && activeItem.diffFromPrev !== null && activeItem.diffFromPrev !== undefined && (
+            <span className={cn('text-[11px] font-medium', getDiffColorClass(activeItem.diffFromPrev, invertDiffColor))}>
+              {diffLabel} {formatSignedYuan(activeItem.diffFromPrev)}
+            </span>
+          )}
+          {canStepNext && onResetLatest && (
+            <PaperButton
+              type="button"
+              variant="secondary"
+              size="xs"
+              onClick={() => {
+                resetTouchState();
+                setSelectedKey(null);
+                onResetLatest();
+              }}
+            >
+              最新
+            </PaperButton>
+          )}
+        </div>
       </div>
 
       {renderExtra?.(activeItem, activeIdx)}
@@ -296,7 +343,9 @@ export function MonthlyTrendBar<T extends TrendItem = TrendItem>({
       <div
         className="relative w-full touch-pan-y"
         onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
+        onTouchCancel={resetTouchState}
       >
         {isAllZero && (
           <div className="pointer-events-none absolute inset-x-0 top-1/3 z-10 text-center font-mono text-[11px] text-(--ink-faint)">
