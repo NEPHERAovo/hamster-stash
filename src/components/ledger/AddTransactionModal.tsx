@@ -147,16 +147,12 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
 
   const {
     isKeyboardOpen,
-    upperBottomPadding,
     collapseKeypad,
   } = useVirtualKeyboardOffset({
     enabled: shouldRender && isOpen,
     overlayRef,
     sheetRef,
   });
-
-  const upperStyle: React.CSSProperties | undefined =
-    upperBottomPadding > 0 ? { paddingBottom: `${upperBottomPadding}px` } : undefined;
 
   const offsetSummaryMap = useMemo(() => {
     const map = new Map<string, number>();
@@ -618,7 +614,6 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
       >
         <div
           data-sheet-upper="true"
-          style={upperStyle}
           className={cn(
             'transaction-sheet-upper relative z-10 flex w-full flex-col',
             'paper-sawtooth-top border-t border-(--rule-hairline) bg-(--paper-sheet) shadow-[0_-20px_28px_-10px_rgba(0,0,0,0.22)]'

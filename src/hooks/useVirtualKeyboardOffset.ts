@@ -3,7 +3,6 @@ import type React from 'react';
 import { shouldUseIosSwitchOverlay } from '../utils/haptics';
 
 const KEYBOARD_HEIGHT_THRESHOLD_PX = 100;
-const IOS_ACCESSORY_CLEARANCE_PX = 80;
 
 const NON_TEXT_INPUT_TYPES = new Set([
   'button',
@@ -35,13 +34,11 @@ export interface UseVirtualKeyboardOffsetOptions {
 
 export interface VirtualKeyboardLayout {
   isKeyboardOpen: boolean;
-  upperBottomPadding: number;
   collapseKeypad: boolean;
 }
 
 const RESTING_LAYOUT: VirtualKeyboardLayout = {
   isKeyboardOpen: false,
-  upperBottomPadding: 0,
   collapseKeypad: false,
 };
 
@@ -66,7 +63,6 @@ export function useVirtualKeyboardOffset({
 
     const sheetEl = sheetRef.current;
     if (!sheetEl) return;
-    const isIos = shouldUseIosSwitchOverlay();
 
     const readOverlayHeight = () => {
       const h = overlayRef.current?.clientHeight ?? 0;
@@ -86,7 +82,6 @@ export function useVirtualKeyboardOffset({
       setLayout((prev) => {
         if (
           prev.isKeyboardOpen === next.isKeyboardOpen &&
-          prev.upperBottomPadding === next.upperBottomPadding &&
           prev.collapseKeypad === next.collapseKeypad
         ) {
           return prev;
@@ -123,11 +118,8 @@ export function useVirtualKeyboardOffset({
         overlayShrink > KEYBOARD_HEIGHT_THRESHOLD_PX ||
         totalKeyboardHeight > KEYBOARD_HEIGHT_THRESHOLD_PX
       ) {
-        // Collapsing the keypad lets both iOS and Android anchor the upper sheet flush above the OS keyboard;
-        // only iOS needs fixed clearance for its floating form accessory capsule.
         commitLayout({
           isKeyboardOpen: true,
-          upperBottomPadding: isIos ? IOS_ACCESSORY_CLEARANCE_PX : 0,
           collapseKeypad: true,
         });
         return;
