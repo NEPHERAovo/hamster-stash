@@ -67,5 +67,5 @@ pnpm check
 
 ## License
 
-- **Source Code**: Licensed under the [GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later)](LICENSE). Copyright (c) 2026 [NEPHERAovo](https://github.com/NEPHERAovo/hamster-stash).
-- **Brand & Visual Assets**: The project name, logos, app icons, and Paper stationery visual design assets are **not** covered by the AGPL-3.0 source license and remain Copyright (c) 2026 NEPHERAovo, All Rights Reserved. See [NOTICE](NOTICE) for details.
+- **Source Code**: Licensed under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE). Copyright (c) 2026 [NEPHERAovo](https://github.com/NEPHERAovo/hamster-stash).
+- **Brand & Visual Assets**: The project name, logos, app icons, and Paper stationery visual design assets are **not** covered by the MITNC-1.0 source license and remain Copyright (c) 2026 NEPHERAovo, All Rights Reserved. See [NOTICE](NOTICE) for details.
