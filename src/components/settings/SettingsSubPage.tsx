@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { Suspense, lazy, useState } from 'react';
 import { SettingsCard } from './SettingsCard';
-import { CategoryManageSubPage } from './CategoryManageSubPage';
-import { DataManageSubPage } from './DataManageSubPage';
-import { ImportSubPage } from './ImportSubPage';
 import { PageHeader, SubPageBackButton, SubPageShell } from '../layout';
 import { reloadAllDomainStores } from '../../stores/appCoordinator';
+
+const CategoryManageSubPage = lazy(() => import('./CategoryManageSubPage'));
+const DataManageSubPage = lazy(() => import('./DataManageSubPage'));
+const ImportSubPage = lazy(() => import('./ImportSubPage'));
 
 export const SettingsSubPage: React.FC = () => {
   const [isCategoryManageOpen, setIsCategoryManageOpen] = useState(false);
@@ -33,7 +34,9 @@ export const SettingsSubPage: React.FC = () => {
           />
         }
       >
-        <CategoryManageSubPage />
+        <Suspense fallback={null}>
+          <CategoryManageSubPage />
+        </Suspense>
       </SubPageShell>
 
       <SubPageShell
@@ -48,7 +51,9 @@ export const SettingsSubPage: React.FC = () => {
           />
         }
       >
-        <DataManageSubPage onOpenImport={() => setIsImportOpen(true)} />
+        <Suspense fallback={null}>
+          <DataManageSubPage onOpenImport={() => setIsImportOpen(true)} />
+        </Suspense>
       </SubPageShell>
 
       <SubPageShell
@@ -63,12 +68,14 @@ export const SettingsSubPage: React.FC = () => {
           />
         }
       >
-        <ImportSubPage
-          onClose={() => setIsImportOpen(false)}
-          onImportSuccess={() => {
-            void reloadAllDomainStores({ includeSettings: false });
-          }}
-        />
+        <Suspense fallback={null}>
+          <ImportSubPage
+            onClose={() => setIsImportOpen(false)}
+            onImportSuccess={() => {
+              void reloadAllDomainStores({ includeSettings: false });
+            }}
+          />
+        </Suspense>
       </SubPageShell>
     </div>
   );

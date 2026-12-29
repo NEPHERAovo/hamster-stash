@@ -1,10 +1,13 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { Suspense, lazy, useState, useEffect, useMemo, useRef } from 'react';
 import { MagnifyingGlassIcon as Search } from '@phosphor-icons/react';
-import type { Transaction } from '../../types/transaction';
+import type { Transaction, VoucherAttachment } from '../../types/transaction';
 import type { Category } from '../../types/category';
 import type { Account } from '../../types/account';
 import { PaperTransactionGroup } from './PaperTransactionGroup';
 import { ModernTransactionGroup } from './ModernTransactionGroup';
+import { TxRowPluginProvider } from './TxRowContext';
+
+const VoucherPreviewModal = lazy(() => import('./VoucherPreviewModal'));
 import { SegToggle } from '../ui/SegToggle';
 import { PaperButton } from '../ui/PaperButton';
 import { PaperInput } from '../ui/PaperInput';
@@ -80,6 +83,7 @@ export const TransactionGroup: React.FC<TransactionGroupProps> = ({
   });
   const [searchQuery, setSearchQuery] = useState('');
   const [isSearchFocused, setIsSearchFocused] = useState(false);
+  const [previewVoucher, setPreviewVoucher] = useState<VoucherAttachment | null>(null);
   const [dismissedFreshId, setDismissedFreshId] = useState<string | null>(null);
   if (!externalFreshTxId && dismissedFreshId !== null) {
     setDismissedFreshId(null);
@@ -346,33 +350,35 @@ export const TransactionGroup: React.FC<TransactionGroupProps> = ({
 
         return (
           <section key={surfaceKey} className={cn(surfaceAnimClass, 'relative mt-2 pb-4')} id="ledgerSurface">
-            {uiStyle === 'modern' ? (
-              <ModernTransactionGroup
-                visibleDates={visibleDates}
-                groups={groups}
-                offsetMap={offsetMap}
-                expenseNoteMap={expenseNoteMap}
-                catMap={catMap}
-                acctMap={acctMap}
-                activeFreshId={activeFreshId}
-                contained={contained}
-                isSearching={isSearching || showFullDate}
-                onSelectTransaction={onSelectTransaction}
-              />
-            ) : (
-              <PaperTransactionGroup
-                visibleDates={visibleDates}
-                groups={groups}
-                offsetMap={offsetMap}
-                expenseNoteMap={expenseNoteMap}
-                catMap={catMap}
-                acctMap={acctMap}
-                activeFreshId={activeFreshId}
-                contained={contained}
-                isSearching={isSearching || showFullDate}
-                onSelectTransaction={onSelectTransaction}
-              />
-            )}
+            <TxRowPluginProvider onPreviewVoucher={setPreviewVoucher}>
+              {uiStyle === 'modern' ? (
+                <ModernTransactionGroup
+                  visibleDates={visibleDates}
+                  groups={groups}
+                  offsetMap={offsetMap}
+                  expenseNoteMap={expenseNoteMap}
+                  catMap={catMap}
+                  acctMap={acctMap}
+                  activeFreshId={activeFreshId}
+                  contained={contained}
+                  isSearching={isSearching || showFullDate}
+                  onSelectTransaction={onSelectTransaction}
+                />
+              ) : (
+                <PaperTransactionGroup
+                  visibleDates={visibleDates}
+                  groups={groups}
+                  offsetMap={offsetMap}
+                  expenseNoteMap={expenseNoteMap}
+                  catMap={catMap}
+                  acctMap={acctMap}
+                  activeFreshId={activeFreshId}
+                  contained={contained}
+                  isSearching={isSearching || showFullDate}
+                  onSelectTransaction={onSelectTransaction}
+                />
+              )}
+            </TxRowPluginProvider>
 
             <div ref={sentinelRef} className="mt-2 flex h-6 items-center justify-center">
               {hasMore ? (
@@ -390,6 +396,15 @@ export const TransactionGroup: React.FC<TransactionGroupProps> = ({
           </section>
         );
       })()}
+
+      {previewVoucher && (
+        <Suspense fallback={null}>
+          <VoucherPreviewModal
+            voucher={previewVoucher}
+            onClose={() => setPreviewVoucher(null)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };

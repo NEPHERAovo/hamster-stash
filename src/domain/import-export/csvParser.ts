@@ -1,5 +1,3 @@
-import { parseXlsx } from './xlsxParser';
-
 export interface ParsedCsvResult {
   headers: string[];
   rows: string[][];
@@ -156,6 +154,7 @@ export async function parseTabularFile(file: File): Promise<ParsedCsvResult> {
   }
 
   if (isZip || lowerName.endsWith('.xlsx')) {
+    const { parseXlsx } = await import('./xlsxParser');
     return parseXlsx(buffer);
   }
 

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { Suspense, lazy, useState } from 'react';
 import { PaperclipIcon as Paperclip } from '@phosphor-icons/react';
 import type { Transaction } from '../../../types/transaction';
 import type { Category } from '../../../types/category';
@@ -6,9 +6,11 @@ import type { Account } from '../../../types/account';
 import { centsToYuan } from '../../../domain/finance/balanceCalculator';
 import { getAmortizeConfig } from '../../../domain/finance/amortization';
 import { PaperBadge } from '../../ui/PaperBadge';
-import { VoucherPreviewModal } from '../VoucherPreviewModal';
 import { cn } from '../../../utils/cn';
+import { useTxRowContext } from '../txRowContextBase';
 import { TxRowShell } from './TxRowShell';
+
+const VoucherPreviewModal = lazy(() => import('../VoucherPreviewModal'));
 
 export interface StandardTxRowProps {
   transaction: Transaction;
@@ -36,6 +38,16 @@ export const StandardTxRow: React.FC<StandardTxRowProps> = ({
   onClick,
 }) => {
   const [isVoucherPreviewOpen, setIsVoucherPreviewOpen] = useState(false);
+  const rowCtx = useTxRowContext();
+
+  const openVoucherPreview = () => {
+    if (!transaction.voucher) return;
+    if (rowCtx) {
+      rowCtx.onPreviewVoucher(transaction.voucher);
+    } else {
+      setIsVoucherPreviewOpen(true);
+    }
+  };
 
   const isIncome = transaction.type === 'income';
   const isExpense = transaction.type === 'expense';
@@ -95,13 +107,13 @@ export const StandardTxRow: React.FC<StandardTxRowProps> = ({
               icon={<Paperclip className="size-2.5 shrink-0" />}
               onClick={(e) => {
                 e.stopPropagation();
-                setIsVoucherPreviewOpen(true);
+                openVoucherPreview();
               }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
                   e.stopPropagation();
-                  setIsVoucherPreviewOpen(true);
+                  openVoucherPreview();
                 }
               }}
               title="查看凭证"
@@ -167,11 +179,13 @@ export const StandardTxRow: React.FC<StandardTxRowProps> = ({
         )
       }
     >
-      {isVoucherPreviewOpen && transaction.voucher && (
-        <VoucherPreviewModal
-          voucher={transaction.voucher}
-          onClose={() => setIsVoucherPreviewOpen(false)}
-        />
+      {!rowCtx && isVoucherPreviewOpen && transaction.voucher && (
+        <Suspense fallback={null}>
+          <VoucherPreviewModal
+            voucher={transaction.voucher}
+            onClose={() => setIsVoucherPreviewOpen(false)}
+          />
+        </Suspense>
       )}
     </TxRowShell>
   );

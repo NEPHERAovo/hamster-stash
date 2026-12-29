@@ -3,6 +3,7 @@ import type { Transaction } from '../../types/transaction';
 import type { Category } from '../../types/category';
 import type { Account } from '../../types/account';
 import { PluginOverride } from '../../plugin-sdk/components/PluginOverride';
+import { useTxRowContext } from './txRowContextBase';
 import { StandardTxRow } from './rows/StandardTxRow';
 import { TransferTxRow } from './rows/TransferTxRow';
 import { LoanTxRow } from './rows/LoanTxRow';
@@ -54,6 +55,20 @@ export const TransactionItemBase: React.FC<TransactionItemProps> = (props) => {
 };
 
 export const TransactionItem: React.FC<TransactionItemProps> = (props) => {
+  const rowCtx = useTxRowContext();
+  if (rowCtx) {
+    if (rowCtx.itemOverride) {
+      return (
+        <>
+          {rowCtx.itemOverride.overrideRender(
+            props as unknown as Record<string, unknown>,
+            TransactionItemBase as unknown as React.ComponentType<Record<string, unknown>>
+          )}
+        </>
+      );
+    }
+    return <TransactionItemBase {...props} />;
+  }
   return (
     <PluginOverride point="tx.row.item" fallback={TransactionItemBase} props={props} />
   );

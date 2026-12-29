@@ -5,6 +5,7 @@ import type { Account } from '../../../types/account';
 import { CategoryBadge } from '../../ui/CategoryBadge';
 import { DotSeparated } from '../../ui/DotSeparated';
 import { PluginSlot } from '../../../plugin-sdk/components/PluginSlot';
+import { useTxRowContext } from '../txRowContextBase';
 import { formatRowDateTime, getBaseRowClass } from './rowHelpers';
 
 export interface TxRowShellProps {
@@ -43,6 +44,19 @@ export const TxRowShell: React.FC<TxRowShellProps> = ({
   children,
 }) => {
   const dateTimeLabel = formatRowDateTime(transaction.date, transaction.createdAt, showDate);
+  const rowCtx = useTxRowContext();
+
+  const renderBadgeSlots = () => {
+    if (!rowCtx) {
+      return <PluginSlot name="tx.row.badges" context={{ transaction, category, account }} />;
+    }
+    if (rowCtx.badgeSlots.length === 0) return null;
+    return rowCtx.badgeSlots.map((slot, index) => (
+      <React.Fragment key={`${slot.pluginId}_tx.row.badges_${index}`}>
+        {slot.render({ transaction, category, account })}
+      </React.Fragment>
+    ));
+  };
 
   return (
     <div
@@ -67,7 +81,7 @@ export const TxRowShell: React.FC<TxRowShellProps> = ({
             <span className="real-stamp stamp-muted px-1 py-0.5 text-[9px]">待入账</span>
           )}
           {badges}
-          <PluginSlot name="tx.row.badges" context={{ transaction, category, account }} />
+          {renderBadgeSlots()}
         </div>
 
         <DotSeparated className="flex items-center gap-1 font-mono text-[11px] text-(--ink-tertiary)">

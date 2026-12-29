@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { GearIcon as Settings, PencilSimpleIcon as Pencil } from '@phosphor-icons/react';
 import { PageHeader, SubPageBackButton, SubPageShell } from '../layout';
 import { NetWorthHeader } from './NetWorthHeader';
@@ -8,7 +8,8 @@ import { AccountDetailSubPage } from './AccountDetailSubPage';
 import { CreateAccountModal } from './CreateAccountModal';
 import { DeleteAccountModal } from './DeleteAccountModal';
 import { LoanChainModal } from './LoanChainModal';
-import { SettingsSubPage } from '../settings/SettingsSubPage';
+
+const SettingsSubPage = lazy(() => import('../settings/SettingsSubPage'));
 import { PaperButton } from '../ui/PaperButton';
 import { PaperIconButton } from '../ui/PaperIconButton';
 import { useAccountStore } from '../../stores/useAccountStore';
@@ -254,7 +255,9 @@ export const AssetsTabView: React.FC<AssetsTabViewProps> = ({
           />
         }
       >
-        <SettingsSubPage />
+        <Suspense fallback={null}>
+          <SettingsSubPage />
+        </Suspense>
       </SubPageShell>
 
       <LoanChainModal

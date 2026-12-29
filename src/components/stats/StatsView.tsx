@@ -17,6 +17,7 @@ import {
   computePeriodBalanceSummary,
 } from '../../domain/finance/periodStats';
 import {
+  buildOffsetMap,
   filterTransactionsByIncludedAccounts,
   getIncludedNetWorthAccountIds,
 } from '../../domain/finance/balanceCalculator';
@@ -191,16 +192,24 @@ export const StatsView: React.FC<StatsViewProps> = ({
     [allTransactions, includedAccountIds]
   );
 
+  const precomputedPeriodContext = useMemo(() => {
+    const scopedAll = scopedAllTransactions.filter((t) => !isPlannedTransaction(t));
+    return {
+      scopedAll,
+      offsetMap: buildOffsetMap(scopedAll),
+    };
+  }, [scopedAllTransactions]);
+
   const periodTransactions = useMemo(() => {
-    const postedScoped = scopedAllTransactions.filter((t) => !isPlannedTransaction(t));
+    const postedScoped = precomputedPeriodContext.scopedAll;
     if (mode === 'month' && isAmortizationEnabled) {
-      return projectTransactionsForMonth(postedScoped, periodInfo.key);
+      return projectTransactionsForMonth(postedScoped, periodInfo.key, precomputedPeriodContext.offsetMap);
     }
     if (mode === 'year' && isAmortizationEnabled) {
-      return projectTransactionsForYear(postedScoped, periodInfo.key);
+      return projectTransactionsForYear(postedScoped, periodInfo.key, precomputedPeriodContext.offsetMap);
     }
     return filterTransactionsByPeriod(postedScoped, periodInfo.start, periodInfo.end);
-  }, [scopedAllTransactions, periodInfo, mode, isAmortizationEnabled]);
+  }, [precomputedPeriodContext, periodInfo, mode, isAmortizationEnabled]);
 
   const monthPlannedExpenseCents = useMemo(() => {
     if (mode !== 'month') return 0;
@@ -223,9 +232,10 @@ export const StatsView: React.FC<StatsViewProps> = ({
       periodInfo,
       mode,
       isAmortizationEnabled,
-      includedAccountIds
+      includedAccountIds,
+      precomputedPeriodContext
     );
-  }, [periodTransactions, allTransactions, periodInfo, mode, isAmortizationEnabled, includedAccountIds]);
+  }, [periodTransactions, allTransactions, periodInfo, mode, isAmortizationEnabled, includedAccountIds, precomputedPeriodContext]);
 
   const { items: donutItems, totalAmount, circumference } = useMemo(() => {
     if (compositionDimension === 'balance') {
@@ -240,10 +250,11 @@ export const StatsView: React.FC<StatsViewProps> = ({
       periodInfo.key,
       mode,
       compositionDimension,
-      includedAccountIds
+      includedAccountIds,
+      precomputedPeriodContext
     );
     return { items: res.items, totalAmount: res.totalAmount, circumference: res.circumference };
-  }, [compositionDimension, balanceSummary, periodTransactions, categories, allTransactions, isAmortizationEnabled, periodInfo.key, mode, includedAccountIds]);
+  }, [compositionDimension, balanceSummary, periodTransactions, categories, allTransactions, isAmortizationEnabled, periodInfo.key, mode, includedAccountIds, precomputedPeriodContext]);
 
   const isCompositionEmpty = useMemo(() => {
     if (compositionDimension === 'balance') {
@@ -285,9 +296,10 @@ export const StatsView: React.FC<StatsViewProps> = ({
       mode === 'year' ? 5 : 6,
       isAmortizationEnabled,
       trendDimension,
-      includedAccountIds
+      includedAccountIds,
+      precomputedPeriodContext
     );
-  }, [allTransactions, mode, trendTargetKey, isAmortizationEnabled, trendDimension, includedAccountIds]);
+  }, [allTransactions, mode, trendTargetKey, isAmortizationEnabled, trendDimension, includedAccountIds, precomputedPeriodContext]);
 
   const trendPageStep = mode === 'year' ? 5 : 6;
   const stepTrendOffset = (delta: number) => {

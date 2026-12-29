@@ -268,6 +268,11 @@ function computeFlowForDateRange(
   return { income, expense };
 }
 
+export interface PrecomputedPeriodContext {
+  scopedAll: Transaction[];
+  offsetMap: Map<string, number>;
+}
+
 export function computeCategoryDonutStats(
   transactions: Transaction[],
   categories: Category[],
@@ -276,7 +281,8 @@ export function computeCategoryDonutStats(
   periodKey?: string,
   mode?: PeriodMode,
   txType: 'expense' | 'income' = 'expense',
-  includedAccountIds?: Set<string>
+  includedAccountIds?: Set<string>,
+  precomputed?: PrecomputedPeriodContext
 ): {
   items: CategoryStatItem[];
   totalExpense: number;
@@ -285,8 +291,9 @@ export function computeCategoryDonutStats(
 } {
   const catMap = new Map(categories.map((c) => [c.id, c]));
   const scopedCurrent = getScopedPostedTransactions(transactions, includedAccountIds);
-  const scopedAll = getScopedPostedTransactions(allTransactions || transactions, includedAccountIds);
-  const offsetMap = buildOffsetMap(scopedAll);
+  const scopedAll =
+    precomputed?.scopedAll ?? getScopedPostedTransactions(allTransactions || transactions, includedAccountIds);
+  const offsetMap = precomputed?.offsetMap ?? buildOffsetMap(scopedAll);
   const amortizeMode =
     isAmortizationEnabled && (mode === 'month' || mode === 'year') ? mode : null;
 
@@ -422,10 +429,12 @@ export function computePeriodTrends(
   count: number = mode === 'year' ? 5 : 6,
   isAmortizationEnabled: boolean = false,
   dimension: 'expense' | 'income' | 'balance' = 'expense',
-  includedAccountIds?: Set<string>
+  includedAccountIds?: Set<string>,
+  precomputed?: PrecomputedPeriodContext
 ): TrendItem[] {
-  const scopedTransactions = getScopedPostedTransactions(allTransactions, includedAccountIds);
-  const offsetMap = buildOffsetMap(scopedTransactions);
+  const scopedTransactions =
+    precomputed?.scopedAll ?? getScopedPostedTransactions(allTransactions, includedAccountIds);
+  const offsetMap = precomputed?.offsetMap ?? buildOffsetMap(scopedTransactions);
   const rawTrends: TrendItem[] = [];
 
   const pushPoint = (
@@ -552,11 +561,13 @@ export function computePeriodBalanceSummary(
   periodInfo: PeriodInfo,
   mode: PeriodMode,
   isAmortizationEnabled: boolean = false,
-  includedAccountIds?: Set<string>
+  includedAccountIds?: Set<string>,
+  precomputed?: PrecomputedPeriodContext
 ): PeriodBalanceSummary {
   const scopedCurrent = getScopedPostedTransactions(transactions, includedAccountIds);
-  const scopedAll = getScopedPostedTransactions(allTransactions, includedAccountIds);
-  const offsetMap = buildOffsetMap(scopedAll);
+  const scopedAll =
+    precomputed?.scopedAll ?? getScopedPostedTransactions(allTransactions, includedAccountIds);
+  const offsetMap = precomputed?.offsetMap ?? buildOffsetMap(scopedAll);
   const amortizeMode =
     isAmortizationEnabled && (mode === 'month' || mode === 'year') ? mode : null;
 

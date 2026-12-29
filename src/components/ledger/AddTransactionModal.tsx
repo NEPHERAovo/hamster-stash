@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { Suspense, lazy, useState, useEffect, useRef, useMemo } from 'react';
 import { XIcon as X, TrashIcon as Trash2 } from '@phosphor-icons/react';
 import { useLedgerStore } from '../../stores/useLedgerStore';
 import { useCategoryStore } from '../../stores/useCategoryStore';
@@ -13,8 +13,9 @@ import type { VoucherAttachment, Transaction } from '../../types/transaction';
 import { toast } from '../../stores/useToastStore';
 import { confirmAction } from '../../stores/useConfirmStore';
 import { TransactionKeypad } from './TransactionKeypad';
-import { VoucherPreviewModal } from './VoucherPreviewModal';
 import { CategoryStampGrid } from './CategoryStampGrid';
+
+const VoucherPreviewModal = lazy(() => import('./VoucherPreviewModal'));
 import { LOAN_FLOW_OPTIONS } from './loanFlowOptions';
 import { TransactionMetaBar } from './TransactionMetaBar';
 import { useCalculatorInput, triggerHaptic } from './useCalculatorInput';
@@ -805,10 +806,12 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
       </div>
 
       {isVoucherPreviewOpen && voucher && (
-        <VoucherPreviewModal
-          voucher={voucher}
-          onClose={() => setIsVoucherPreviewOpen(false)}
-        />
+        <Suspense fallback={null}>
+          <VoucherPreviewModal
+            voucher={voucher}
+            onClose={() => setIsVoucherPreviewOpen(false)}
+          />
+        </Suspense>
       )}
 
       <PaperDatePickerModal
