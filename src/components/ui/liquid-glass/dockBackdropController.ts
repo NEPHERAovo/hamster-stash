@@ -251,7 +251,7 @@ export function attachDockEnvironmentListeners(
       if (dockShell.contains(el)) return true;
       return Boolean(
         el.closest(
-          '#dock-shell, [data-tab-panel-active="false"], .hidden, [role="dialog"], .liquid-toast-pill'
+          '#dock-shell, [data-tab-panel-active="false"], [data-subpage="true"], .hidden, [role="dialog"], .liquid-toast-pill'
         )
       );
     };

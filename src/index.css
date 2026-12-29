@@ -523,7 +523,7 @@ button, a, svg, img { -webkit-touch-callout: none; -webkit-user-drag: none; }
   will-change: transform;
 }
 
-@keyframes sheetSlideUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
+@keyframes sheetSlideUp { from { transform: translate3d(0, 100%, 0); } to { transform: translate3d(0, 0, 0); } }
 
 .modal-backdrop-fade {
   animation: modalBackdropFade 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;

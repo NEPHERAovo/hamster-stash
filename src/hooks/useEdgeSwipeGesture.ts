@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useCloseWatcher } from './useCloseWatcher';
 import {
-  GestureSmoother,
   SPRING_OUT_EASE,
   VelocityTracker,
   computeSettleDuration,
   rubberBand,
   shouldDismissGesture,
 } from '../utils/gesturePhysics';
+import { acquireRefreshBoost } from '../utils/refreshBoost';
 
 export interface UseEdgeSwipeGestureOptions {
   isOpen: boolean;
@@ -23,15 +23,21 @@ export function useEdgeSwipeGesture({
   dismissThreshold = 80,
 }: UseEdgeSwipeGestureOptions) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const shadowRef = useRef<HTMLDivElement | null>(null);
   const [shouldRender, setShouldRender] = useState(isOpen);
   const isClosingRef = useRef(false);
   const isTrackingRef = useRef(false);
   const isSwipingRef = useRef(false);
   const startXRef = useRef(0);
   const startYRef = useRef(0);
-  const smootherRef = useRef<GestureSmoother | null>(null);
+  const cachedWidthRef = useRef(1);
+  const currentXRef = useRef(0);
+  const pendingXRef = useRef(0);
+  const dragRafRef = useRef<number | null>(null);
   const velocityRef = useRef(new VelocityTracker(100));
   const closeTimerRef = useRef<number | null>(null);
+  const releaseBoostRef = useRef<(() => void) | null>(null);
+  const boostTimerRef = useRef<number | null>(null);
   const onCloseRef = useRef(onClose);
 
   useEffect(() => {
@@ -42,10 +48,58 @@ export function useEdgeSwipeGesture({
     setShouldRender(true);
   }
 
+  const releaseBoost = useCallback(() => {
+    if (boostTimerRef.current !== null) {
+      window.clearTimeout(boostTimerRef.current);
+      boostTimerRef.current = null;
+    }
+    releaseBoostRef.current?.();
+    releaseBoostRef.current = null;
+  }, []);
+
+  const holdBoostFor = useCallback(
+    (durationMs?: number) => {
+      if (!releaseBoostRef.current) {
+        releaseBoostRef.current = acquireRefreshBoost();
+      }
+      if (boostTimerRef.current !== null) {
+        window.clearTimeout(boostTimerRef.current);
+        boostTimerRef.current = null;
+      }
+      if (durationMs !== undefined) {
+        boostTimerRef.current = window.setTimeout(() => {
+          boostTimerRef.current = null;
+          releaseBoost();
+        }, durationMs);
+      }
+    },
+    [releaseBoost]
+  );
+
   const clearPendingCloseTimer = useCallback(() => {
     if (closeTimerRef.current !== null) {
       window.clearTimeout(closeTimerRef.current);
       closeTimerRef.current = null;
+    }
+  }, []);
+
+  const cancelDragRaf = useCallback(() => {
+    if (dragRafRef.current !== null) {
+      cancelAnimationFrame(dragRafRef.current);
+      dragRafRef.current = null;
+    }
+  }, []);
+
+  const applyFrameTransform = useCallback((rawX: number) => {
+    const el = containerRef.current;
+    if (!el || isClosingRef.current) return;
+    const clampedX = Math.max(0, rawX);
+    currentXRef.current = clampedX;
+    const width = Math.max(1, cachedWidthRef.current);
+    const progress = Math.max(0, Math.min(1, clampedX / width));
+    el.style.transform = `translate3d(${clampedX}px, 0, 0)`;
+    if (shadowRef.current) {
+      shadowRef.current.style.opacity = String(Math.max(0, 1 - progress * 0.85));
     }
   }, []);
 
@@ -61,12 +115,16 @@ export function useEdgeSwipeGesture({
         return;
       }
       isClosingRef.current = true;
-      smootherRef.current?.stop();
+      cancelDragRaf();
       clearPendingCloseTimer();
+      holdBoostFor(duration + 40);
       el.classList.remove('subpage-slide-in');
-      el.style.transition = `transform ${duration}ms ${SPRING_OUT_EASE}, box-shadow ${duration}ms ease`;
+      el.style.transition = `transform ${duration}ms ${SPRING_OUT_EASE}`;
       el.style.transform = 'translate3d(100%, 0, 0)';
-      el.style.boxShadow = 'none';
+      if (shadowRef.current) {
+        shadowRef.current.style.transition = `opacity ${duration}ms ease`;
+        shadowRef.current.style.opacity = '0';
+      }
       closeTimerRef.current = window.setTimeout(() => {
         closeTimerRef.current = null;
         if (notifyOnClose) {
@@ -74,9 +132,11 @@ export function useEdgeSwipeGesture({
         }
         setShouldRender(false);
         isClosingRef.current = false;
+        currentXRef.current = 0;
+        releaseBoost();
       }, duration);
     },
-    [clearPendingCloseTimer]
+    [cancelDragRaf, clearPendingCloseTimer, holdBoostFor, releaseBoost]
   );
 
   const requestClose = useCallback(() => {
@@ -92,33 +152,25 @@ export function useEdgeSwipeGesture({
     if (isOpen) {
       clearPendingCloseTimer();
       isClosingRef.current = false;
+      holdBoostFor(320);
       return;
     }
     if (shouldRender && !isClosingRef.current) {
       slideOut(240, false);
     }
-  }, [isOpen, shouldRender, slideOut, clearPendingCloseTimer]);
+  }, [isOpen, shouldRender, slideOut, clearPendingCloseTimer, holdBoostFor]);
 
   useEffect(() => {
     return () => {
+      cancelDragRaf();
       clearPendingCloseTimer();
+      releaseBoost();
     };
-  }, [clearPendingCloseTimer]);
+  }, [cancelDragRaf, clearPendingCloseTimer, releaseBoost]);
 
   useEffect(() => {
     const el = containerRef.current;
     if (!el || !shouldRender) return;
-
-    const smoother = new GestureSmoother((smoothedX) => {
-      if (isClosingRef.current) return;
-      const clampedX = Math.max(0, smoothedX);
-      const width = Math.max(1, el.getBoundingClientRect().width);
-      const progress = Math.max(0, Math.min(1, clampedX / width));
-      const shadowAlpha = (0.12 * (1 - progress * 0.85)).toFixed(3);
-      el.style.transform = `translate3d(${clampedX}px, 0, 0)`;
-      el.style.boxShadow = `-8px 0 28px rgba(0,0,0,${shadowAlpha})`;
-    }, 0, 26);
-    smootherRef.current = smoother;
 
     const getCurrentTranslateX = (): number => {
       const transform = window.getComputedStyle(el).transform;
@@ -132,6 +184,28 @@ export function useEdgeSwipeGesture({
       return 0;
     };
 
+    const scheduleFrame = (nextX: number) => {
+      pendingXRef.current = nextX;
+      if (dragRafRef.current === null) {
+        dragRafRef.current = requestAnimationFrame(() => {
+          dragRafRef.current = null;
+          applyFrameTransform(pendingXRef.current);
+        });
+      }
+    };
+
+    const resetToOpen = (duration: number) => {
+      holdBoostFor(duration + 40);
+      el.style.transition = `transform ${duration}ms ${SPRING_OUT_EASE}`;
+      el.style.transform = 'translate3d(0, 0, 0)';
+      if (shadowRef.current) {
+        shadowRef.current.style.transition = `opacity ${duration}ms ease`;
+        shadowRef.current.style.opacity = '1';
+      }
+      currentXRef.current = 0;
+      pendingXRef.current = 0;
+    };
+
     const handleTouchStart = (e: TouchEvent) => {
       if (isClosingRef.current || e.touches.length !== 1) return;
       const touch = e.touches[0];
@@ -139,19 +213,26 @@ export function useEdgeSwipeGesture({
       const relativeX = touch.clientX - rect.left;
 
       if (relativeX <= edgeThreshold) {
+        cachedWidthRef.current = Math.max(1, rect.width);
         if (el.classList.contains('subpage-slide-in')) {
           el.classList.remove('subpage-slide-in');
         }
         const currentX = getCurrentTranslateX();
         el.style.transition = 'none';
         el.style.transform = `translate3d(${currentX}px, 0, 0)`;
-
+        if (shadowRef.current) {
+          shadowRef.current.style.transition = 'none';
+        }
+        currentXRef.current = currentX;
+        pendingXRef.current = currentX;
         startXRef.current = touch.clientX - currentX;
         startYRef.current = touch.clientY;
-        smoother.reset(currentX);
         velocityRef.current.reset(currentX, performance.now());
         isTrackingRef.current = true;
         isSwipingRef.current = currentX > 0;
+        if (currentX > 0) {
+          holdBoostFor();
+        }
       }
     };
 
@@ -169,6 +250,10 @@ export function useEdgeSwipeGesture({
         if (deltaX > 6) {
           isSwipingRef.current = true;
           el.style.transition = 'none';
+          if (shadowRef.current) {
+            shadowRef.current.style.transition = 'none';
+          }
+          holdBoostFor();
         }
       }
 
@@ -178,15 +263,8 @@ export function useEdgeSwipeGesture({
         }
         const mappedX = deltaX >= 0 ? deltaX : rubberBand(deltaX, 60, 0.22);
         velocityRef.current.push(mappedX, performance.now());
-        smoother.setTarget(mappedX);
+        scheduleFrame(mappedX);
       }
-    };
-
-    const resetToOpen = (duration: number) => {
-      el.style.transition = `transform ${duration}ms ${SPRING_OUT_EASE}, box-shadow ${duration}ms ease`;
-      el.style.transform = 'translate3d(0, 0, 0)';
-      el.style.boxShadow = '-8px 0 28px rgba(0,0,0,0.12)';
-      smoother.reset(0);
     };
 
     const handleTouchEnd = () => {
@@ -195,10 +273,11 @@ export function useEdgeSwipeGesture({
       if (!isSwipingRef.current || isClosingRef.current) return;
       isSwipingRef.current = false;
 
-      smoother.stop();
-      const width = Math.max(1, el.getBoundingClientRect().width);
+      cancelDragRaf();
+      applyFrameTransform(pendingXRef.current);
+      const width = Math.max(1, cachedWidthRef.current);
       const velocity = velocityRef.current.getVelocity(performance.now());
-      const dist = smoother.getCurrent();
+      const dist = currentXRef.current;
 
       if (shouldDismissGesture(dist, velocity, Math.max(dismissThreshold, width * 0.25), 0.38)) {
         const duration = computeSettleDuration(width - dist, velocity, 180, 280);
@@ -214,7 +293,7 @@ export function useEdgeSwipeGesture({
       isTrackingRef.current = false;
       if (isClosingRef.current) return;
       isSwipingRef.current = false;
-      smoother.stop();
+      cancelDragRaf();
       resetToOpen(240);
     };
 
@@ -224,16 +303,17 @@ export function useEdgeSwipeGesture({
     el.addEventListener('touchcancel', handleTouchCancel, { passive: true });
 
     return () => {
-      smoother.stop();
+      cancelDragRaf();
       el.removeEventListener('touchstart', handleTouchStart);
       el.removeEventListener('touchmove', handleTouchMove);
       el.removeEventListener('touchend', handleTouchEnd);
       el.removeEventListener('touchcancel', handleTouchCancel);
     };
-  }, [shouldRender, edgeThreshold, dismissThreshold, slideOut]);
+  }, [shouldRender, edgeThreshold, dismissThreshold, slideOut, cancelDragRaf, applyFrameTransform, holdBoostFor]);
 
   return {
     containerRef,
+    shadowRef,
     shouldRender,
     requestClose,
   };

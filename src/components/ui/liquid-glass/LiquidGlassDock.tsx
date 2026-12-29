@@ -1,5 +1,6 @@
 import React, { startTransition, useEffect, useRef, useState } from 'react';
 import { useThemeStore } from '../../../stores/useThemeStore';
+import { useOverlayStore } from '../../../stores/useOverlayStore';
 import { LiquidGlassRenderer } from './LiquidGlassRenderer';
 import {
   paintLayerCanvas,
@@ -53,6 +54,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
   className,
 }) => {
   const isDark = useThemeStore((s) => s.isDark);
+  const isOverlayOpen = useOverlayStore((s) => s.openSubPageCount > 0 || s.openModalCount > 0);
   const useIosOverlay = shouldUseIosSwitchOverlay();
   const dockShellRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -74,6 +76,8 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
 
   const isDarkRef = useRef(isDark);
   isDarkRef.current = isDark;
+  const isOverlayOpenRef = useRef(isOverlayOpen);
+  isOverlayOpenRef.current = isOverlayOpen;
 
   const isPointerDownRef = useRef(false);
   const pointerDownXRef = useRef(0);
@@ -137,6 +141,14 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
     backdropTimingRef.current.trackUntil = performance.now() + 260;
     scheduleRenderRef.current?.();
   }, [tabs, isDark]);
+
+  useEffect(() => {
+    if (!isOverlayOpen) {
+      backdropTimingRef.current.dirty = true;
+      backdropTimingRef.current.trackUntil = performance.now() + 220;
+      scheduleRenderRef.current?.();
+    }
+  }, [isOverlayOpen]);
 
   useEffect(() => {
     const dockShell = dockShellRef.current;
@@ -326,7 +338,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
 
       const pumpBackdrop = (now: number) => {
         pumpRafId = null;
-        if (isDestroyed || !workerReady) return;
+        if (isDestroyed || !workerReady || isOverlayOpenRef.current) return;
         const rect = cachedDockRectRef.current;
         if (rect.width <= 0 || rect.height <= 0) return;
 
@@ -607,19 +619,29 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
         texturesDirtyRef.current = false;
       }
 
-      const sampledBackdrop = sampleDockBackdropFrame({
-        now,
-        rect,
-        padX: PAD_X,
-        padY: PAD_Y,
-        isDark: currentIsDark,
-        dockShell,
-        backdropCanvas,
-        backdropCtx,
-        band: backdropBandRef.current,
-        timing: backdropTimingRef.current,
-        canCapture: true,
-      });
+      const sampledBackdrop = isOverlayOpenRef.current
+        ? {
+            captured: false,
+            valid: backdropBandRef.current.valid,
+            luma: backdropTimingRef.current.luma,
+            scaleY: 1,
+            offsetY: 0,
+            isScrollingBackdrop: false,
+            trackingBackdrop: false,
+          }
+        : sampleDockBackdropFrame({
+            now,
+            rect,
+            padX: PAD_X,
+            padY: PAD_Y,
+            isDark: currentIsDark,
+            dockShell,
+            backdropCanvas,
+            backdropCtx,
+            band: backdropBandRef.current,
+            timing: backdropTimingRef.current,
+            canCapture: true,
+          });
       if (sampledBackdrop.captured) {
         renderer.uploadBackdropCanvas(backdropCanvas);
       }

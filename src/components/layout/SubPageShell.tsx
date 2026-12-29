@@ -43,7 +43,7 @@ export const SubPageShell: React.FC<SubPageShellProps> = ({
   const contentRef = useRef<HTMLDivElement | null>(null);
   const lastHeaderTapRef = useRef(0);
   const portalContainer = useAppShellPortal();
-  const { containerRef, shouldRender, requestClose } = useEdgeSwipeGesture({
+  const { containerRef, shadowRef, shouldRender, requestClose } = useEdgeSwipeGesture({
     isOpen,
     onClose,
     edgeThreshold,
@@ -91,6 +91,7 @@ export const SubPageShell: React.FC<SubPageShellProps> = ({
     <SubPageContext.Provider value={contextValue}>
       <div
         ref={containerRef}
+        data-subpage="true"
         onAnimationEnd={(e) => {
           if (e.animationName === 'subpageSlideIn' && containerRef.current) {
             containerRef.current.classList.remove('subpage-slide-in');
@@ -98,26 +99,32 @@ export const SubPageShell: React.FC<SubPageShellProps> = ({
           }
         }}
         className={cn(
-          'subpage-slide-in absolute inset-0 z-40 flex touch-pan-y flex-col overflow-hidden bg-(--paper-base) will-change-transform',
-          'shadow-[-8px_0_28px_rgba(0,0,0,0.12)]',
+          'subpage-slide-in absolute inset-0 z-40 flex touch-pan-y flex-col overflow-visible will-change-transform',
           className
         )}
       >
-        <div className="grid-layer grid-layer-contained inset-0 z-0" aria-hidden="true" />
-        {header && (
-          <div
-            className="relative z-1 shrink-0 select-none"
-            onDoubleClick={handleHeaderDoubleClick}
-            onTouchEnd={handleHeaderTouchEnd}
-          >
-            {header}
-          </div>
-        )}
         <div
-          ref={contentRef}
-          className="relative z-1 min-h-0 w-full flex-1 overflow-y-auto overscroll-contain"
-        >
-          {children}
+          ref={shadowRef}
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 -left-7 z-0 w-7 bg-gradient-to-l from-black/14 to-transparent opacity-100 will-change-[opacity]"
+        />
+        <div className="relative flex min-h-0 w-full flex-1 flex-col overflow-hidden bg-(--paper-base) [contain:layout_paint]">
+          <div className="grid-layer grid-layer-contained inset-0 z-0" aria-hidden="true" />
+          {header && (
+            <div
+              className="relative z-1 shrink-0 select-none"
+              onDoubleClick={handleHeaderDoubleClick}
+              onTouchEnd={handleHeaderTouchEnd}
+            >
+              {header}
+            </div>
+          )}
+          <div
+            ref={contentRef}
+            className="relative z-1 min-h-0 w-full flex-1 overflow-y-auto overscroll-contain"
+          >
+            {children}
+          </div>
         </div>
       </div>
     </SubPageContext.Provider>

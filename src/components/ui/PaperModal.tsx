@@ -54,7 +54,7 @@ export const PaperModal: React.FC<PaperModalProps> = ({
     >
       <div
         ref={backdropRef}
-        className="fixed inset-0 bg-black/40 opacity-0 backdrop-blur-[2px] will-change-[opacity]"
+        className="fixed inset-0 bg-black/45 opacity-0 will-change-[opacity]"
         onClick={() => closeWithAnimation(240)}
         aria-hidden="true"
       />

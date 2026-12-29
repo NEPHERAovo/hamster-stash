@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useCloseWatcher } from './useCloseWatcher';
 import {
-  GestureSmoother,
   SHEET_SPRING_EASE,
   VelocityTracker,
   computeSettleDuration,
   rubberBand,
   shouldDismissGesture,
 } from '../utils/gesturePhysics';
+import { acquireRefreshBoost } from '../utils/refreshBoost';
 
 let bodyScrollLockCount = 0;
 
@@ -49,10 +49,16 @@ export function useSheetDismissGesture({
   const sheetRef = useRef<HTMLDivElement>(null);
   const isClosingRef = useRef(false);
   const dragYRef = useRef(0);
-  const smootherRef = useRef<GestureSmoother | null>(null);
+  const pendingYRef = useRef(0);
+  const dragRafRef = useRef<number | null>(null);
+  const cachedHeightRef = useRef(500);
+  const activeSheetAnimRef = useRef<Animation | null>(null);
+  const activeBackdropAnimRef = useRef<Animation | null>(null);
   const velocityRef = useRef(new VelocityTracker(100));
   const closeTimerRef = useRef<number | null>(null);
   const settleTimerRef = useRef<number | null>(null);
+  const releaseBoostRef = useRef<(() => void) | null>(null);
+  const boostTimerRef = useRef<number | null>(null);
   const hasBodyScrollLockRef = useRef(false);
   const onCloseRef = useRef(onClose);
   const onAfterCloseRef = useRef(onAfterClose);
@@ -68,6 +74,48 @@ export function useSheetDismissGesture({
   if (isOpen && !shouldRender) {
     setShouldRender(true);
   }
+
+  const releaseBoost = useCallback(() => {
+    if (boostTimerRef.current !== null) {
+      window.clearTimeout(boostTimerRef.current);
+      boostTimerRef.current = null;
+    }
+    releaseBoostRef.current?.();
+    releaseBoostRef.current = null;
+  }, []);
+
+  const holdBoostFor = useCallback(
+    (durationMs?: number) => {
+      if (!releaseBoostRef.current) {
+        releaseBoostRef.current = acquireRefreshBoost();
+      }
+      if (boostTimerRef.current !== null) {
+        window.clearTimeout(boostTimerRef.current);
+        boostTimerRef.current = null;
+      }
+      if (durationMs !== undefined) {
+        boostTimerRef.current = window.setTimeout(() => {
+          boostTimerRef.current = null;
+          releaseBoost();
+        }, durationMs);
+      }
+    },
+    [releaseBoost]
+  );
+
+  const cancelActiveAnims = useCallback(() => {
+    activeSheetAnimRef.current?.cancel();
+    activeSheetAnimRef.current = null;
+    activeBackdropAnimRef.current?.cancel();
+    activeBackdropAnimRef.current = null;
+  }, []);
+
+  const cancelDragRaf = useCallback(() => {
+    if (dragRafRef.current !== null) {
+      cancelAnimationFrame(dragRafRef.current);
+      dragRafRef.current = null;
+    }
+  }, []);
 
   const clearPendingCloseTimer = useCallback(() => {
     if (closeTimerRef.current !== null) {
@@ -86,11 +134,10 @@ export function useSheetDismissGesture({
   const scheduleRestingTransformClear = useCallback(
     (el: HTMLElement, delayMs: number) => {
       clearPendingSettleTimer();
-      // Clearing resting translate3d/will-change prevents iOS WebKit from detaching native
-      // text input carets onto a stale GPU compositing layer when the keyboard opens.
       settleTimerRef.current = window.setTimeout(() => {
         settleTimerRef.current = null;
         if (isClosingRef.current) return;
+        cancelActiveAnims();
         el.style.transition = '';
         // Explicit 'none' overrides .transaction-sheet's initial translate3d(0, 100%, 0) while
         // still dropping the GPU transform layer that breaks iOS WebKit caret positioning.
@@ -98,7 +145,7 @@ export function useSheetDismissGesture({
         el.style.willChange = '';
       }, delayMs);
     },
-    [clearPendingSettleTimer]
+    [clearPendingSettleTimer, cancelActiveAnims]
   );
 
   const unlockScrollIfHeld = useCallback(() => {
@@ -108,29 +155,67 @@ export function useSheetDismissGesture({
     }
   }, []);
 
+  const applyDragTransform = useCallback((rawY: number) => {
+    const el = sheetRef.current;
+    if (!el || isClosingRef.current) return;
+    const clampedY = Math.max(0, rawY);
+    dragYRef.current = clampedY;
+    el.style.transform = `translate3d(0, ${clampedY}px, 0)`;
+    const bd = backdropRef.current;
+    if (bd) {
+      const height = Math.max(200, cachedHeightRef.current);
+      const progress = Math.max(0, Math.min(1, 1 - clampedY / (height * 1.2)));
+      bd.style.opacity = String(progress);
+    }
+  }, []);
+
   const closeWithAnimation = useCallback(
     (duration = 240, notifyOnClose = true) => {
       if (isClosingRef.current) return;
       isClosingRef.current = true;
-      smootherRef.current?.stop();
+      cancelDragRaf();
+      cancelActiveAnims();
       clearPendingCloseTimer();
       clearPendingSettleTimer();
+      holdBoostFor(duration + 40);
 
       const el = sheetRef.current;
       const bd = backdropRef.current;
+      const startY = Math.max(0, dragYRef.current);
       if (el) {
         el.style.willChange = 'transform';
-        el.style.transition = `transform ${duration}ms ${SHEET_SPRING_EASE}`;
-        el.style.transform = 'translate3d(0, 100%, 0)';
+        if (typeof el.animate === 'function') {
+          el.style.transition = 'none';
+          activeSheetAnimRef.current = el.animate(
+            [
+              { transform: `translate3d(0, ${startY}px, 0)` },
+              { transform: 'translate3d(0, 100%, 0)' },
+            ],
+            { duration, easing: SHEET_SPRING_EASE, fill: 'forwards' }
+          );
+        } else {
+          el.style.transition = `transform ${duration}ms ${SHEET_SPRING_EASE}`;
+          el.style.transform = 'translate3d(0, 100%, 0)';
+        }
       }
       if (bd) {
-        bd.style.transition = `opacity ${duration}ms cubic-bezier(0.16, 1, 0.3, 1)`;
-        bd.style.opacity = '0';
+        const startOpacity = bd.style.opacity === '' ? 1 : Number(bd.style.opacity) || 0;
         bd.style.pointerEvents = 'none';
+        if (typeof bd.animate === 'function') {
+          bd.style.transition = 'none';
+          activeBackdropAnimRef.current = bd.animate(
+            [{ opacity: startOpacity }, { opacity: 0 }],
+            { duration, easing: 'cubic-bezier(0.16, 1, 0.3, 1)', fill: 'forwards' }
+          );
+        } else {
+          bd.style.transition = `opacity ${duration}ms cubic-bezier(0.16, 1, 0.3, 1)`;
+          bd.style.opacity = '0';
+        }
       }
 
       closeTimerRef.current = window.setTimeout(() => {
         closeTimerRef.current = null;
+        cancelActiveAnims();
         if (lockBodyScroll) {
           unlockScrollIfHeld();
         }
@@ -141,10 +226,20 @@ export function useSheetDismissGesture({
         setShouldRender(false);
         isClosingRef.current = false;
         dragYRef.current = 0;
-        smootherRef.current?.reset(0);
+        pendingYRef.current = 0;
+        releaseBoost();
       }, duration);
     },
-    [clearPendingCloseTimer, clearPendingSettleTimer, lockBodyScroll, unlockScrollIfHeld]
+    [
+      cancelDragRaf,
+      cancelActiveAnims,
+      clearPendingCloseTimer,
+      clearPendingSettleTimer,
+      holdBoostFor,
+      releaseBoost,
+      lockBodyScroll,
+      unlockScrollIfHeld,
+    ]
   );
 
   useEffect(() => {
@@ -162,6 +257,7 @@ export function useSheetDismissGesture({
     if (!shouldRender || !isOpen) return;
     clearPendingCloseTimer();
     clearPendingSettleTimer();
+    cancelActiveAnims();
 
     const el = sheetRef.current;
     const bd = backdropRef.current;
@@ -170,37 +266,68 @@ export function useSheetDismissGesture({
     isClosingRef.current = false;
     el.style.willChange = 'transform';
     el.style.transition = 'none';
-    el.style.transform = 'translate3d(0, 100%, 0)';
+    holdBoostFor(320);
+
+    if (typeof el.animate === 'function') {
+      activeSheetAnimRef.current = el.animate(
+        [
+          { transform: 'translate3d(0, 100%, 0)' },
+          { transform: 'translate3d(0, 0, 0)' },
+        ],
+        { duration: 280, easing: SHEET_SPRING_EASE, fill: 'forwards' }
+      );
+      if (bd) {
+        bd.style.transition = 'none';
+        bd.style.pointerEvents = 'auto';
+        bd.style.opacity = '1';
+        activeBackdropAnimRef.current = bd.animate(
+          [{ opacity: 0 }, { opacity: 1 }],
+          { duration: 200, easing: 'cubic-bezier(0.16, 1, 0.3, 1)', fill: 'forwards' }
+        );
+      }
+      scheduleRestingTransformClear(el, 300);
+      return () => {
+        clearPendingSettleTimer();
+      };
+    }
+
+    el.style.transform = 'translate3d(0, 0, 0)';
     if (bd) {
       bd.style.transition = 'none';
-      bd.style.opacity = '0';
+      bd.style.opacity = '1';
       bd.style.pointerEvents = 'auto';
     }
-    void el.offsetHeight;
-
-    const animFrame = requestAnimationFrame(() => {
-      el.style.transition = `transform 280ms ${SHEET_SPRING_EASE}`;
-      el.style.transform = 'translate3d(0, 0, 0)';
-      scheduleRestingTransformClear(el, 320);
-      if (bd) {
-        bd.style.transition = 'opacity 200ms cubic-bezier(0.16, 1, 0.3, 1)';
-        bd.style.opacity = '1';
-      }
-    });
-
+    scheduleRestingTransformClear(el, 300);
     return () => {
-      cancelAnimationFrame(animFrame);
       clearPendingSettleTimer();
     };
-  }, [shouldRender, isOpen, clearPendingCloseTimer, clearPendingSettleTimer, scheduleRestingTransformClear]);
+  }, [
+    shouldRender,
+    isOpen,
+    clearPendingCloseTimer,
+    clearPendingSettleTimer,
+    cancelActiveAnims,
+    scheduleRestingTransformClear,
+    holdBoostFor,
+  ]);
 
   useEffect(() => {
     return () => {
+      cancelDragRaf();
+      cancelActiveAnims();
       clearPendingCloseTimer();
       clearPendingSettleTimer();
+      releaseBoost();
       unlockScrollIfHeld();
     };
-  }, [clearPendingCloseTimer, clearPendingSettleTimer, unlockScrollIfHeld]);
+  }, [
+    cancelDragRaf,
+    cancelActiveAnims,
+    clearPendingCloseTimer,
+    clearPendingSettleTimer,
+    releaseBoost,
+    unlockScrollIfHeld,
+  ]);
 
   useCloseWatcher({
     isOpen: shouldRender && isOpen && !isClosingRef.current,
@@ -211,37 +338,34 @@ export function useSheetDismissGesture({
     const el = sheetRef.current;
     if (!el || !shouldRender || !isOpen) return;
 
-    const smoother = new GestureSmoother(
-      (smoothedY) => {
-        if (isClosingRef.current) return;
-        const clampedY = Math.max(0, smoothedY);
-        el.style.transform = `translate3d(0, ${clampedY}px, 0)`;
-        const bd = backdropRef.current;
-        if (bd) {
-          const height = el.getBoundingClientRect().height || 500;
-          const progress = Math.max(0, Math.min(1, 1 - clampedY / (height * 1.2)));
-          bd.style.opacity = String(progress);
-        }
-      },
-      0,
-      26
-    );
-    smootherRef.current = smoother;
-
     let tracking = false;
     let dragging = false;
     let startX = 0;
     let startY = 0;
 
+    const scheduleFrame = (nextY: number) => {
+      pendingYRef.current = nextY;
+      if (dragRafRef.current === null) {
+        dragRafRef.current = requestAnimationFrame(() => {
+          dragRafRef.current = null;
+          applyDragTransform(pendingYRef.current);
+        });
+      }
+    };
+
     const isInsideScrollable = (target: EventTarget | null): boolean => {
       let node = target as HTMLElement | null;
       while (node && node !== el) {
         if (respectNoDragAttribute && node.dataset?.sheetNoDrag === 'true') return true;
-        const style = window.getComputedStyle(node);
-        const canScrollY =
-          (style.overflowY === 'auto' || style.overflowY === 'scroll') &&
-          node.scrollHeight > node.clientHeight + 1;
-        if (canScrollY && node.scrollTop > 0) return true;
+        if (node.scrollHeight > node.clientHeight + 1) {
+          const style = window.getComputedStyle(node);
+          if (
+            (style.overflowY === 'auto' || style.overflowY === 'scroll') &&
+            node.scrollTop > 0
+          ) {
+            return true;
+          }
+        }
         node = node.parentElement;
       }
       return false;
@@ -251,12 +375,13 @@ export function useSheetDismissGesture({
       if (isClosingRef.current || e.touches.length !== 1) return;
       if (isInsideScrollable(e.target)) return;
       const touch = e.touches[0];
+      cachedHeightRef.current = Math.max(200, el.getBoundingClientRect().height);
       startX = touch.clientX;
       startY = touch.clientY;
       tracking = true;
       dragging = false;
       dragYRef.current = 0;
-      smoother.reset(0);
+      pendingYRef.current = 0;
       velocityRef.current.reset(0, performance.now());
     };
 
@@ -274,9 +399,11 @@ export function useSheetDismissGesture({
         if (deltaY > 8) {
           dragging = true;
           clearPendingSettleTimer();
+          cancelActiveAnims();
           el.style.willChange = 'transform';
           el.style.transition = 'none';
           if (backdropRef.current) backdropRef.current.style.transition = 'none';
+          holdBoostFor();
         }
       }
 
@@ -285,23 +412,44 @@ export function useSheetDismissGesture({
           e.preventDefault();
         }
         const mappedY = deltaY >= 0 ? deltaY : rubberBand(deltaY, 72, 0.25);
-        dragYRef.current = mappedY;
         velocityRef.current.push(mappedY, performance.now());
-        smoother.setTarget(mappedY);
+        scheduleFrame(mappedY);
       }
     };
 
     const resetPosition = (duration: number) => {
-      el.style.transition = `transform ${duration}ms ${SHEET_SPRING_EASE}`;
-      el.style.transform = 'translate3d(0, 0, 0)';
+      holdBoostFor(duration + 40);
+      const startDragY = Math.max(0, dragYRef.current);
+      if (typeof el.animate === 'function') {
+        el.style.transition = 'none';
+        activeSheetAnimRef.current = el.animate(
+          [
+            { transform: `translate3d(0, ${startDragY}px, 0)` },
+            { transform: 'translate3d(0, 0, 0)' },
+          ],
+          { duration, easing: SHEET_SPRING_EASE, fill: 'forwards' }
+        );
+      } else {
+        el.style.transition = `transform ${duration}ms ${SHEET_SPRING_EASE}`;
+        el.style.transform = 'translate3d(0, 0, 0)';
+      }
       scheduleRestingTransformClear(el, duration + 40);
       const bd = backdropRef.current;
       if (bd) {
-        bd.style.transition = `opacity ${duration}ms cubic-bezier(0.16, 1, 0.3, 1)`;
-        bd.style.opacity = '1';
+        const startOpacity = bd.style.opacity === '' ? 1 : Number(bd.style.opacity) || 0;
+        if (typeof bd.animate === 'function') {
+          bd.style.transition = 'none';
+          activeBackdropAnimRef.current = bd.animate(
+            [{ opacity: startOpacity }, { opacity: 1 }],
+            { duration, easing: 'cubic-bezier(0.16, 1, 0.3, 1)', fill: 'forwards' }
+          );
+        } else {
+          bd.style.transition = `opacity ${duration}ms cubic-bezier(0.16, 1, 0.3, 1)`;
+          bd.style.opacity = '1';
+        }
       }
       dragYRef.current = 0;
-      smoother.reset(0);
+      pendingYRef.current = 0;
     };
 
     const handleTouchEnd = () => {
@@ -310,10 +458,11 @@ export function useSheetDismissGesture({
       if (!dragging || isClosingRef.current) return;
       dragging = false;
 
-      smoother.stop();
-      const height = Math.max(200, el.getBoundingClientRect().height);
+      cancelDragRaf();
+      applyDragTransform(pendingYRef.current);
+      const height = Math.max(200, cachedHeightRef.current);
       const vy = velocityRef.current.getVelocity(performance.now());
-      const dist = smoother.getCurrent();
+      const dist = dragYRef.current;
 
       if (shouldDismissGesture(dist, vy, Math.min(maxThreshold, height * 0.22), 0.45)) {
         const duration = computeSettleDuration(height - dist, vy, 180, 280);
@@ -330,7 +479,7 @@ export function useSheetDismissGesture({
       if (!dragging || isClosingRef.current) return;
       dragging = false;
 
-      smoother.stop();
+      cancelDragRaf();
       resetPosition(240);
     };
 
@@ -340,13 +489,25 @@ export function useSheetDismissGesture({
     el.addEventListener('touchcancel', handleTouchCancel, { passive: true });
 
     return () => {
-      smoother.stop();
+      cancelDragRaf();
       el.removeEventListener('touchstart', handleTouchStart);
       el.removeEventListener('touchmove', handleTouchMove);
       el.removeEventListener('touchend', handleTouchEnd);
       el.removeEventListener('touchcancel', handleTouchCancel);
     };
-  }, [shouldRender, isOpen, closeWithAnimation, maxThreshold, respectNoDragAttribute, clearPendingSettleTimer, scheduleRestingTransformClear]);
+  }, [
+    shouldRender,
+    isOpen,
+    closeWithAnimation,
+    maxThreshold,
+    respectNoDragAttribute,
+    clearPendingSettleTimer,
+    scheduleRestingTransformClear,
+    cancelActiveAnims,
+    cancelDragRaf,
+    applyDragTransform,
+    holdBoostFor,
+  ]);
 
   return {
     shouldRender,
