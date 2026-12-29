@@ -127,10 +127,11 @@ export const FRAGMENT_SHADER_SOURCE = `
     return vec2(c.x, clamp(c.y * uBlurUvTransform.x + uBlurUvTransform.y, 0.002, 0.998));
   }
 
-  float dockGlassProfile(float depth, float amount, float height) {
-    // Small positive bias removes the infinite slope at depth = 0 so outer rim pixels never fold.
-    float s = clamp((depth + 0.65) / max(height + 0.65, 0.001), 0.0, 1.0);
-    return amount * (1.0 - sqrt(max(0.0, (2.0 - s) * s)));
+  float smoothGlassBevel(float depth, float amount, float height) {
+    // Quadratic falloff keeps the derivative finite (and monotonic when amount < 0.5 * height)
+    // so refracted icons/text never fold upside-down or streak into barcodes near the rim.
+    float t = 1.0 - clamp(depth / max(height, 0.001), 0.0, 1.0);
+    return amount * t * t;
   }
 
   vec3 sampleLodBackdrop(vec2 uv, float lod) {
@@ -212,17 +213,17 @@ export const FRAGMENT_SHADER_SOURCE = `
       return clamp(mix(combined, mix(restTint, activeTint, glowEase), tintMix), 0.0, 1.0);
     }
 
-    float darkenOp = mix(0.22, 0.05, glowEase);
-    float lightenOp = mix(0.10, 0.34, glowEase);
+    float darkenOp = mix(0.22, 0.08, glowEase);
+    float lightenOp = mix(0.10, 0.24, glowEase);
     vec3 combined = lightenOp * max(boosted, fillBoosted)
       + darkenOp * min(boosted, fillBoosted)
       + (1.0 - darkenOp - lightenOp) * boosted;
 
     vec3 restVeil = vec3(0.905, 0.912, 0.928);
-    vec3 activeGlow = vec3(0.996, 0.998, 1.0);
-    float tintMix = mix(mix(0.46, 0.38, gpuLuma), mix(0.60, 0.52, gpuLuma), glowEase) * clarityScale;
+    vec3 activeGlow = vec3(0.955, 0.962, 0.975);
+    float tintMix = mix(mix(0.48, 0.40, gpuLuma), mix(0.56, 0.48, gpuLuma), glowEase) * clarityScale;
     vec3 col = mix(combined, mix(restVeil, activeGlow, glowEase), tintMix);
-    return clamp(col + vec3(0.010) * glowEase, 0.0, 1.0);
+    return clamp(col + vec3(0.008) * glowEase, 0.0, 1.0);
   }
 
   vec3 sampleBackdropUnderLens(vec2 uv, vec2 dockHalfSize, float dockR, float gpuLuma) {
@@ -233,7 +234,7 @@ export const FRAGMENT_SHADER_SOURCE = `
     float insideDock = 1.0 - smoothstep(-0.5, 0.5, dDockSample);
 
     vec3 pageCol = texture2D(uBackdropTex, mapBackdropUV(clampedUV)).rgb;
-    float lod = mix(0.45, 1.75, smoothstep(0.0, 11.0, max(0.0, -dDockSample)));
+    float lod = mix(0.80, 1.95, smoothstep(0.0, 10.0, max(0.0, -dDockSample)));
     vec3 dockBackCol = sampleLodBackdrop(clampedUV, lod);
     vec3 wideFill = texture2D(uWideBlurTex, mapBlurUV(clampedUV)).rgb;
     vec3 dockSurface = shadeDockGlass(dockBackCol, wideFill, gpuLuma, 1.0);
@@ -382,13 +383,13 @@ export const FRAGMENT_SHADER_SOURCE = `
       vec2 dockGrad = sdRoundBoxGrad(dockRel, dockHalfSize, dockR);
       float dockSideWeight = pow(abs(dockGrad.x), 1.6);
 
-      float dockShift = dockGlassProfile(dockInward, 10.5 * refScale, 15.0);
-      float dockDispEnv = pow(1.0 - clamp(dockInward / 11.5, 0.0, 1.0), 1.85);
-      float dockAberr = dockDispEnv * 4.4 * dispScale;
-      vec2 dockConvexUV = -(dockRel * invSize) * 0.012;
+      float dockShift = smoothGlassBevel(dockInward, 5.5 * refScale, 14.0);
+      float dockDispEnv = pow(1.0 - clamp(dockInward / 10.5, 0.0, 1.0), 2.2);
+      float dockAberr = dockDispEnv * 2.2 * dispScale;
+      vec2 dockConvexUV = -(dockRel * invSize) * 0.008;
       vec2 dockCenterUV = clamp(baseUV + dockGrad * dockShift * invSize + dockConvexUV, 0.002, 0.998);
 
-      float dockLod = mix(0.50, 1.95, smoothstep(0.0, 12.0, dockInward));
+      float dockLod = mix(0.85, 2.0, smoothstep(0.0, 10.0, dockInward));
       vec3 dockBackCol = sampleDockSpectral(dockCenterUV, dockGrad * dockAberr * invSize, dockLod);
       vec3 dockWideFill = texture2D(uWideBlurTex, mapBlurUV(dockCenterUV)).rgb;
       dockGlassCol = shadeDockGlass(dockBackCol, dockWideFill, gpuLuma, 0.0);
@@ -400,7 +401,7 @@ export const FRAGMENT_SHADER_SOURCE = `
         dockGrad,
         dockSideWeight,
         dockKeyDir,
-        (uDark > 0.5 ? 0.16 : 0.11) * dispScale
+        (uDark > 0.5 ? 0.11 : 0.065) * dispScale
       );
 
       float dockBevelDepth = (1.0 - smoothstep(0.0, 2.8, dockInward)) * (0.25 + 0.75 * dockSideWeight);
@@ -456,33 +457,26 @@ export const FRAGMENT_SHADER_SOURCE = `
         vec2 dropPerp = vec2(-dropGrad.y, dropGrad.x);
         float dropSideWeight = pow(abs(dropGrad.x), 1.4);
 
-        // Layer 1 (Background/Dock under droplet): outward glassProfile preserves the protruding outer
-        // backdrop cap and refracts the dock edge smoothly inward.
-        float bgBevelH = min(dropHalfWarp.y * 0.58, 22.0);
+        // Layer 1 (Background/Dock under droplet): monotonic quadratic outward bevel prevents
+        // infinite-slope edge crushing and barcode streaking while revealing curved rim refraction.
+        float bgBevelH = min(dropHalfWarp.y * 0.62, 18.0);
         vec2 bgShiftPx = vec2(
-          glassProfile(dropInward, 16.5 * refScale * uTrigger, bgBevelH),
-          glassProfile(dropInward, 13.5 * refScale * uTrigger, bgBevelH)
+          smoothGlassBevel(dropInward, 7.5 * refScale * uTrigger, bgBevelH),
+          smoothGlassBevel(dropInward, 6.0 * refScale * uTrigger, bgBevelH)
         );
         vec2 bgCentreUV = baseUV + dropGrad * bgShiftPx * invSize;
-        float bgAberr = glassProfile(dropInward, 4.4 * dispScale * uTrigger, 13.0);
+        float bgDispEnv = pow(1.0 - clamp(dropInward / 12.0, 0.0, 1.0), 2.0);
+        float bgAberr = bgDispEnv * 2.2 * dispScale * uTrigger;
         vec3 bgCol = sampleSpectralBackdrop(bgCentreUV, dropGrad * bgAberr * invSize, dockHalfSize, dockR, gpuLuma);
 
-        // Subtle grazing crystal lip on outermost 1.6px only (never creates a wide flat white band).
-        float outerBlend = smoothstep(-1.7, -0.1, dDrop) * 0.14 * uTrigger;
-        if (outerBlend > 0.002) {
-          float outerShiftPx = glassProfile(dropInward, 7.5 * refScale * uTrigger, 3.5);
-          vec2 outerUV = baseUV - dropGrad * outerShiftPx * invSize;
-          vec3 outerCol = sampleBackdropUnderLens(outerUV, dockHalfSize, dockR, gpuLuma);
-          bgCol = mix(bgCol, outerCol, outerBlend);
-        }
-
-        // Layer 2 (Foreground glyphs): inward-anchored convex glass dome (zero artificial outward center push)
-        // with radial inward bevel bending and tight box-filtered spectral dispersion on the steep curved rim.
-        float fgBevelH = min(dropHalfWarp.y * 0.52, 17.5);
-        float fgShiftPx = glassProfile(dropInward, 14.5 * refScale * uTrigger, fgBevelH);
+        // Layer 2 (Foreground glyphs): keep max slope well below 1.0 (4.2 / 18) so icons and
+        // labels curve gently along the meniscus without folding upside-down or double-ghosting.
+        float fgBevelH = min(dropHalfWarp.y * 0.65, 18.0);
+        float fgShiftPx = smoothGlassBevel(dropInward, 4.2 * refScale * uTrigger, fgBevelH);
         vec2 fgCentreUV = baseUV - dropGrad * fgShiftPx * invSize;
-        float fgAberrAmp = glassProfile(dropInward, 4.2 * dispScale * uTrigger, 10.5);
-        float fgBlurPx = glassProfile(dropInward, 1.8 * uTrigger, 11.5);
+        float fgDispEnv = pow(1.0 - clamp(dropInward / 10.0, 0.0, 1.0), 2.0);
+        float fgAberrAmp = fgDispEnv * 1.8 * dispScale * uTrigger;
+        float fgBlurPx = smoothGlassBevel(dropInward, 0.65 * uTrigger, 10.5);
         vec3 lensCol = compositeSpectralGlyph(
           bgCol,
           fgCentreUV,
@@ -505,7 +499,7 @@ export const FRAGMENT_SHADER_SOURCE = `
           dropGrad,
           dropSideWeight,
           dropKeyDir,
-          (uDark > 0.5 ? 0.18 : 0.12) * dispScale * uTrigger
+          (uDark > 0.5 ? 0.12 : 0.07) * dispScale * uTrigger
         );
         float dropSpecH = max(0.95, 3.0 * px);
         float dropKeyFill = keyFillHighlight(dropInward, dropGrad, dropSpecH, dropKeyDir, 0.42, 1.9) * uTrigger;
