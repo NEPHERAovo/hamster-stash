@@ -11,12 +11,17 @@ export interface BackdropSampleResult {
   luma: number;
 }
 
+export interface BackdropPaintOptions {
+  dirtyViewportTop?: number;
+  dirtyViewportBottom?: number;
+}
+
 const MAX_TRAVERSE_NODES = 360;
 const MAX_RAW_WALK = 900;
 
-function getProxyScale(): number {
-  if (typeof window === 'undefined') return 2;
-  return Math.max(1.5, Math.min(2, window.devicePixelRatio || 1));
+export function getBackdropProxyScale(): number {
+  if (typeof window === 'undefined') return 1.25;
+  return Math.max(1, Math.min(1.25, window.devicePixelRatio || 1));
 }
 let sharedTextRange: Range | null = null;
 
@@ -249,20 +254,52 @@ export function paintBackdropStrip(
   ctx: CanvasRenderingContext2D,
   strip: StripRect,
   isDark: boolean,
-  excludeEl: HTMLElement | null
+  excludeEl: HTMLElement | null,
+  opts?: BackdropPaintOptions
 ): BackdropSampleResult {
-  const proxyScale = getProxyScale();
+  const proxyScale = getBackdropProxyScale();
   const pixelW = Math.max(2, Math.round(strip.width * proxyScale));
   const pixelH = Math.max(2, Math.round(strip.height * proxyScale));
 
-  if (canvas.width !== pixelW || canvas.height !== pixelH) {
+  const isIncremental =
+    opts?.dirtyViewportTop !== undefined &&
+    opts?.dirtyViewportBottom !== undefined &&
+    canvas.width === pixelW &&
+    canvas.height === pixelH;
+
+  if (!isIncremental && (canvas.width !== pixelW || canvas.height !== pixelH)) {
     canvas.width = pixelW;
     canvas.height = pixelH;
   }
 
+  const activeTop = isIncremental
+    ? Math.max(strip.top, opts.dirtyViewportTop!)
+    : strip.top;
+  const activeBottom = isIncremental
+    ? Math.min(strip.top + strip.height, opts.dirtyViewportBottom!)
+    : strip.top + strip.height;
+
+  if (isIncremental && activeBottom <= activeTop) {
+    return { luma: isDark ? 0.1 : 0.92 };
+  }
+
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.clearRect(0, 0, pixelW, pixelH);
+  if (isIncremental) {
+    const clipY = Math.max(0, Math.floor((activeTop - strip.top) * proxyScale));
+    const clipBottom = Math.min(pixelH, Math.ceil((activeBottom - strip.top) * proxyScale));
+    const clipH = Math.max(0, clipBottom - clipY);
+    if (clipH <= 0) {
+      ctx.restore();
+      return { luma: isDark ? 0.1 : 0.92 };
+    }
+    ctx.beginPath();
+    ctx.rect(0, clipY, pixelW, clipH);
+    ctx.clip();
+    ctx.clearRect(0, clipY, pixelW, clipH);
+  } else {
+    ctx.clearRect(0, 0, pixelW, pixelH);
+  }
   ctx.scale(proxyScale, proxyScale);
 
   paintModernViewportBackground(ctx, strip, isDark);
@@ -275,7 +312,6 @@ export function paintBackdropStrip(
 
   if (root && typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
     const stripRight = strip.left + strip.width;
-    const stripBottom = strip.top + strip.height;
     let visited = 0;
     let walked = 0;
 
@@ -294,8 +330,8 @@ export function paintBackdropStrip(
       if (
         rect.width <= 0 ||
         rect.height <= 0 ||
-        rect.bottom < strip.top ||
-        rect.top > stripBottom ||
+        rect.bottom < activeTop ||
+        rect.top > activeBottom ||
         rect.right < strip.left ||
         rect.left > stripRight
       ) {
@@ -325,9 +361,13 @@ export function paintBackdropStrip(
         const borderBottomW = hasChildren ? parseFloat(style.borderBottomWidth) || 0 : 0;
         const hasVisibleBorder =
           borderBottomW > 0 && parseCssAlpha(style.borderBottomColor) > 0.02;
-        const hasDirectText = Array.from(el.childNodes).some(
-          (n) => n.nodeType === Node.TEXT_NODE && Boolean(n.nodeValue?.trim())
-        );
+        let hasDirectText = false;
+        for (let n = el.firstChild; n; n = n.nextSibling) {
+          if (n.nodeType === Node.TEXT_NODE && n.nodeValue?.trim()) {
+            hasDirectText = true;
+            break;
+          }
+        }
         if (bgAlpha > 0.02 || isImg || hasVisibleBorder || hasDirectText) {
           visited++;
         }

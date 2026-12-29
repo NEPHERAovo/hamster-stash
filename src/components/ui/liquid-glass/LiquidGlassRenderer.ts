@@ -54,6 +54,7 @@ const UNIFORM_NAMES = [
   'uBackdropLuma',
   'uDockShiftX',
   'uBackdropUvTransform',
+  'uBlurUvTransform',
   'uRefraction',
   'uDispersion',
   'uRimStrength',
@@ -72,6 +73,7 @@ interface BlurPipeline {
   uSourceTex: WebGLUniformLocation | null;
   uResolution: WebGLUniformLocation | null;
   uDirection: WebGLUniformLocation | null;
+  uSourceUvTransform: WebGLUniformLocation | null;
   fboA: WebGLFramebuffer;
   fboB: WebGLFramebuffer;
   fboC: WebGLFramebuffer;
@@ -97,6 +99,9 @@ export class LiquidGlassRenderer {
   private readonly uniforms: Record<UniformName, WebGLUniformLocation | null>;
   private blur: BlurPipeline | null = null;
   private hasBlurredBackdrop = false;
+  private backdropBlurDirty = false;
+  private lastBlurWinScaleY = -1;
+  private lastBlurWinOffsetY = -1;
   private backdropTexW = 0;
   private backdropTexH = 0;
 
@@ -174,6 +179,7 @@ export class LiquidGlassRenderer {
         uSourceTex: gl.getUniformLocation(program, 'uSourceTex'),
         uResolution: gl.getUniformLocation(program, 'uResolution'),
         uDirection: gl.getUniformLocation(program, 'uDirection'),
+        uSourceUvTransform: gl.getUniformLocation(program, 'uSourceUvTransform'),
         fboA,
         fboB,
         fboC,
@@ -211,11 +217,17 @@ export class LiquidGlassRenderer {
     return true;
   }
 
-  private runSeparableBlur(blur: BlurPipeline, srcW: number, srcH: number): void {
+  private runSeparableBlur(
+    blur: BlurPipeline,
+    srcW: number,
+    srcH: number,
+    winScaleY: number,
+    winOffsetY: number
+  ): void {
     const gl = this.gl;
-    // Half-resolution blur FBOs cut GPU fill cost by 4x while yielding an even silkier frosted pyramid.
+    // Blur only the active dock window (+ bleed) at half-res to avoid wasting ~80% of GPU fill on offscreen overscan.
     const w = Math.max(2, Math.round(srcW * 0.5));
-    const h = Math.max(2, Math.round(srcH * 0.5));
+    const h = Math.max(2, Math.round(srcH * winScaleY * 0.5));
     if (!this.ensureBlurSize(blur, w, h)) {
       this.hasBlurredBackdrop = false;
       return;
@@ -231,37 +243,40 @@ export class LiquidGlassRenderer {
     gl.viewport(0, 0, w, h);
     gl.uniform2f(blur.uResolution, w, h);
 
-    // Pass 1 -> texB: medium frosted blur for rim-to-body LOD transition.
     gl.bindFramebuffer(gl.FRAMEBUFFER, blur.fboA);
     gl.activeTexture(gl.TEXTURE2);
     gl.bindTexture(gl.TEXTURE_2D, this.backdropTex);
     gl.uniform1i(blur.uSourceTex, 2);
-    gl.uniform2f(blur.uDirection, 0.95, 0.0);
+    gl.uniform2f(blur.uSourceUvTransform, winScaleY, winOffsetY);
+    gl.uniform2f(blur.uDirection, 1.15, 0.0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
+    gl.uniform2f(blur.uSourceUvTransform, 1.0, 0.0);
     gl.bindFramebuffer(gl.FRAMEBUFFER, blur.fboB);
     gl.activeTexture(gl.TEXTURE3);
     gl.bindTexture(gl.TEXTURE_2D, blur.texA);
     gl.uniform1i(blur.uSourceTex, 3);
-    gl.uniform2f(blur.uDirection, 0.0, 0.95);
+    gl.uniform2f(blur.uDirection, 0.0, 1.15);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
-    // Pass 2 -> texC: wide silky frosted blur for blur_fill & platter core.
     gl.bindFramebuffer(gl.FRAMEBUFFER, blur.fboA);
     gl.bindTexture(gl.TEXTURE_2D, blur.texB);
     gl.uniform1i(blur.uSourceTex, 3);
-    gl.uniform2f(blur.uDirection, 1.95, 0.0);
+    gl.uniform2f(blur.uDirection, 2.45, 0.0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, blur.fboC);
     gl.bindTexture(gl.TEXTURE_2D, blur.texA);
     gl.uniform1i(blur.uSourceTex, 3);
-    gl.uniform2f(blur.uDirection, 0.0, 1.95);
+    gl.uniform2f(blur.uDirection, 0.0, 2.45);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     this.hasBlurredBackdrop = true;
+    this.backdropBlurDirty = false;
+    this.lastBlurWinScaleY = winScaleY;
+    this.lastBlurWinOffsetY = winOffsetY;
   }
 
   public static create(canvas: LiquidCanvasLike): LiquidGlassRenderer | null {
@@ -336,13 +351,33 @@ export class LiquidGlassRenderer {
     }
 
     if (this.blur && backdropSource.width > 1 && backdropSource.height > 1) {
-      this.runSeparableBlur(this.blur, backdropSource.width, backdropSource.height);
+      this.backdropBlurDirty = true;
     }
   }
 
   public draw(u: LiquidGlassFrameUniforms): void {
     const gl = this.gl;
     if (gl.isContextLost()) return;
+
+    const uvScaleY = u.backdropUvScaleY ?? 1.0;
+    const uvOffsetY = u.backdropUvOffsetY ?? 0.0;
+    const winScaleY = Math.min(1.0, uvScaleY * 1.55);
+    const desiredPad = (winScaleY - uvScaleY) * 0.5;
+    const winOffsetY = Math.max(0, Math.min(1 - winScaleY, uvOffsetY - desiredPad));
+
+    if (this.blur && this.backdropTexW > 1 && this.backdropTexH > 1) {
+      const offsetEps = 0.5 / this.backdropTexH;
+      const scaleChanged = Math.abs(winScaleY - this.lastBlurWinScaleY) > 0.0005;
+      const offsetChanged = Math.abs(winOffsetY - this.lastBlurWinOffsetY) > offsetEps;
+      if (this.backdropBlurDirty || !this.hasBlurredBackdrop || scaleChanged || offsetChanged) {
+        this.runSeparableBlur(this.blur, this.backdropTexW, this.backdropTexH, winScaleY, winOffsetY);
+      }
+    }
+
+    const blurScaleY = this.hasBlurredBackdrop ? uvScaleY / Math.max(0.001, winScaleY) : uvScaleY;
+    const blurOffsetY = this.hasBlurredBackdrop
+      ? (uvOffsetY - winOffsetY) / Math.max(0.001, winScaleY)
+      : uvOffsetY;
 
     gl.useProgram(this.program);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
@@ -368,11 +403,8 @@ export class LiquidGlassRenderer {
     gl.uniform1f(this.uniforms.uVelocity, u.velocityX);
     gl.uniform1f(this.uniforms.uBackdropLuma, u.backdropLuma);
     gl.uniform1f(this.uniforms.uDockShiftX, u.dockShiftX);
-    gl.uniform2f(
-      this.uniforms.uBackdropUvTransform,
-      u.backdropUvScaleY ?? 1.0,
-      u.backdropUvOffsetY ?? 0.0
-    );
+    gl.uniform2f(this.uniforms.uBackdropUvTransform, uvScaleY, uvOffsetY);
+    gl.uniform2f(this.uniforms.uBlurUvTransform, blurScaleY, blurOffsetY);
 
     gl.uniform1f(this.uniforms.uRefraction, u.refraction);
     gl.uniform1f(this.uniforms.uDispersion, u.dispersion);

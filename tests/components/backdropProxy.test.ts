@@ -1,5 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { paintBackdropStrip } from '../../src/components/ui/liquid-glass/backdropProxy';
+import {
+  getBackdropProxyScale,
+  paintBackdropStrip,
+} from '../../src/components/ui/liquid-glass/backdropProxy';
+import {
+  createDockBackdropBandState,
+  sampleDockBackdropFrame,
+} from '../../src/components/ui/liquid-glass/dockBackdropController';
 
 function createMockCanvasContext() {
   const gradient = { addColorStop: vi.fn() };
@@ -8,6 +15,7 @@ function createMockCanvasContext() {
     restore: vi.fn(),
     setTransform: vi.fn(),
     clearRect: vi.fn(),
+    rect: vi.fn(),
     scale: vi.fn(),
     createRadialGradient: vi.fn(() => gradient),
     fillRect: vi.fn(),
@@ -109,5 +117,104 @@ describe('paintBackdropStrip', () => {
     expect(ctx.fillText).toHaveBeenCalledWith('餐饮', expect.any(Number), expect.any(Number), expect.any(Number));
     expect(ctx.fillText).toHaveBeenCalledWith('-¥42.50', expect.any(Number), expect.any(Number), expect.any(Number));
     expect(ctx.fillText).not.toHaveBeenCalledWith('账本', expect.any(Number), expect.any(Number), expect.any(Number));
+  });
+
+  it('keeps constant bandHeight, skips trailing-edge recaptures, and shifts incrementally on reband', () => {
+    const scrollRoot = document.createElement('div');
+    scrollRoot.className = 'main-scroll-content';
+    scrollRoot.scrollTop = 100;
+    const dockShell = document.createElement('div');
+    dockShell.id = 'dock-shell';
+    document.body.appendChild(scrollRoot);
+    document.body.appendChild(dockShell);
+
+    const rootRect = {
+      left: 0,
+      top: 0,
+      right: 390,
+      bottom: 844,
+      width: 390,
+      height: 844,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    };
+    vi.spyOn(scrollRoot, 'getBoundingClientRect').mockReturnValue(rootRect);
+
+    const backdropCanvas = document.createElement('canvas');
+    const backdropCtx = createMockCanvasContext();
+    const scratchCanvas = document.createElement('canvas');
+    const scratchCtx = createMockCanvasContext();
+    const band = createDockBackdropBandState();
+    const timing = {
+      dirty: true,
+      trackUntil: 0,
+      scrollTrackUntil: 1000,
+      pauseUntil: 0,
+      lastPassiveCapture: 0,
+      luma: 0.92,
+    };
+    const rect = { left: 40, top: 720, width: 276, height: 58 };
+
+    const first = sampleDockBackdropFrame({
+      now: 100,
+      rect,
+      padX: 24,
+      padY: 20,
+      isDark: false,
+      dockShell,
+      backdropCanvas,
+      backdropCtx,
+      scratchCanvas,
+      scratchCtx,
+      band,
+      timing,
+      canCapture: true,
+    });
+    expect(first.captured).toBe(true);
+    expect(first.bandHeight).toBe(98 + 540);
+    const scale = getBackdropProxyScale();
+    expect(backdropCanvas.height).toBe(Math.round(first.bandHeight * scale));
+
+    scrollRoot.scrollTop = 155;
+    const fastSecond = sampleDockBackdropFrame({
+      now: 116,
+      rect,
+      padX: 24,
+      padY: 20,
+      isDark: false,
+      dockShell,
+      backdropCanvas,
+      backdropCtx,
+      scratchCanvas,
+      scratchCtx,
+      band,
+      timing,
+      canCapture: true,
+    });
+    expect(fastSecond.captured).toBe(false);
+    expect(fastSecond.bandHeight).toBe(first.bandHeight);
+
+    scrollRoot.scrollTop = 430;
+    const reband = sampleDockBackdropFrame({
+      now: 164,
+      rect,
+      padX: 24,
+      padY: 20,
+      isDark: false,
+      dockShell,
+      backdropCanvas,
+      backdropCtx,
+      scratchCanvas,
+      scratchCtx,
+      band,
+      timing,
+      canCapture: true,
+    });
+    expect(reband.captured).toBe(true);
+    expect(reband.bandHeight).toBe(first.bandHeight);
+    expect(scratchCtx.drawImage).toHaveBeenCalledTimes(1);
+    expect(backdropCtx.drawImage).toHaveBeenCalledTimes(1);
+    expect(backdropCtx.clip).toHaveBeenCalledTimes(1);
   });
 });

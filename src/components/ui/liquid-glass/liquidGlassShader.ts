@@ -60,16 +60,18 @@ export const SEPARABLE_BLUR_FRAGMENT_SHADER_SOURCE = `
   uniform sampler2D uSourceTex;
   uniform vec2 uResolution;
   uniform vec2 uDirection;
+  uniform vec2 uSourceUvTransform;
 
   void main() {
     vec2 uv = gl_FragCoord.xy / max(vec2(1.0), uResolution);
-    vec2 stepUV = uDirection / max(vec2(1.0), uResolution);
+    vec2 baseUV = vec2(uv.x, uv.y * uSourceUvTransform.x + uSourceUvTransform.y);
+    vec2 stepUV = (uDirection / max(vec2(1.0), uResolution)) * vec2(1.0, uSourceUvTransform.x);
 
-    vec4 sum = texture2D(uSourceTex, clamp(uv, 0.002, 0.998)) * 0.227027;
-    sum += texture2D(uSourceTex, clamp(uv + stepUV * 1.384615, 0.002, 0.998)) * 0.316216;
-    sum += texture2D(uSourceTex, clamp(uv - stepUV * 1.384615, 0.002, 0.998)) * 0.316216;
-    sum += texture2D(uSourceTex, clamp(uv + stepUV * 3.230769, 0.002, 0.998)) * 0.070270;
-    sum += texture2D(uSourceTex, clamp(uv - stepUV * 3.230769, 0.002, 0.998)) * 0.070270;
+    vec4 sum = texture2D(uSourceTex, clamp(baseUV, 0.002, 0.998)) * 0.227027;
+    sum += texture2D(uSourceTex, clamp(baseUV + stepUV * 1.384615, 0.002, 0.998)) * 0.316216;
+    sum += texture2D(uSourceTex, clamp(baseUV - stepUV * 1.384615, 0.002, 0.998)) * 0.316216;
+    sum += texture2D(uSourceTex, clamp(baseUV + stepUV * 3.230769, 0.002, 0.998)) * 0.070270;
+    sum += texture2D(uSourceTex, clamp(baseUV - stepUV * 3.230769, 0.002, 0.998)) * 0.070270;
     gl_FragColor = sum;
   }
 `;
@@ -101,6 +103,7 @@ export const FRAGMENT_SHADER_SOURCE = `
   uniform float uBackdropLuma;
   uniform float uDockShiftX;
   uniform vec2 uBackdropUvTransform;
+  uniform vec2 uBlurUvTransform;
 
   uniform float uRefraction;
   uniform float uDispersion;
@@ -119,16 +122,61 @@ export const FRAGMENT_SHADER_SOURCE = `
     return vec2(c.x, clamp(c.y * uBackdropUvTransform.x + uBackdropUvTransform.y, 0.002, 0.998));
   }
 
+  vec2 mapBlurUV(vec2 uv) {
+    vec2 c = clamp(uv, 0.002, 0.998);
+    return vec2(c.x, clamp(c.y * uBlurUvTransform.x + uBlurUvTransform.y, 0.002, 0.998));
+  }
+
+  float dockGlassProfile(float depth, float amount, float height) {
+    // Small positive bias removes the infinite slope at depth = 0 so outer rim pixels never fold.
+    float s = clamp((depth + 0.65) / max(height + 0.65, 0.001), 0.0, 1.0);
+    return amount * (1.0 - sqrt(max(0.0, (2.0 - s) * s)));
+  }
+
   vec3 sampleLodBackdrop(vec2 uv, float lod) {
-    vec2 c = mapBackdropUV(uv);
+    vec2 sharpUV = mapBackdropUV(uv);
+    vec2 blurUV = mapBlurUV(uv);
     if (lod <= 1.0) {
-      return mix(texture2D(uBackdropTex, c).rgb, texture2D(uMidBlurTex, c).rgb, clamp(lod, 0.0, 1.0));
+      return mix(texture2D(uBackdropTex, sharpUV).rgb, texture2D(uMidBlurTex, blurUV).rgb, clamp(lod, 0.0, 1.0));
     }
-    return mix(texture2D(uMidBlurTex, c).rgb, texture2D(uWideBlurTex, c).rgb, clamp(lod - 1.0, 0.0, 1.0));
+    return mix(texture2D(uMidBlurTex, blurUV).rgb, texture2D(uWideBlurTex, blurUV).rgb, clamp(lod - 1.0, 0.0, 1.0));
+  }
+
+  vec3 sampleDockSpectral(vec2 centreUV, vec2 aberrOffsetUV, float lod) {
+    if (dot(aberrOffsetUV, aberrOffsetUV) < 1e-7) {
+      return sampleLodBackdrop(centreUV, lod);
+    }
+    vec3 s0 = sampleLodBackdrop(centreUV + aberrOffsetUV, lod);
+    vec3 s1 = sampleLodBackdrop(centreUV + aberrOffsetUV * 0.5, lod);
+    vec3 s2 = sampleLodBackdrop(centreUV, lod);
+    vec3 s3 = sampleLodBackdrop(centreUV - aberrOffsetUV * 0.5, lod);
+    vec3 s4 = sampleLodBackdrop(centreUV - aberrOffsetUV, lod);
+
+    float r = s0.r * 0.60 + s1.r * 0.40;
+    float g = s1.g * 0.25 + s2.g * 0.50 + s3.g * 0.25;
+    float b = s3.b * 0.40 + s4.b * 0.60;
+    return vec3(r, g, b);
+  }
+
+  vec3 applyPrismaticRim(
+    vec3 col,
+    float inward,
+    vec2 grad,
+    float sideWeight,
+    vec2 keyDir,
+    float strength
+  ) {
+    float prismBand = smoothstep(0.0, 1.8, inward) * (1.0 - smoothstep(2.2, 8.8, inward));
+    float prismAlign = dot(grad, keyDir);
+    float prismMask = prismBand * (0.30 + 0.70 * sideWeight) * (0.45 + 0.55 * abs(prismAlign));
+    vec3 warmPrism = vec3(1.00, 0.78, 0.56);
+    vec3 coolPrism = vec3(0.56, 0.84, 1.00);
+    vec3 prismTint = mix(coolPrism, warmPrism, smoothstep(-0.65, 0.65, prismAlign));
+    return mix(col, prismTint, prismMask * strength);
   }
 
   float sampleGpuLuma() {
-    vec3 avg = texture2D(uWideBlurTex, mapBackdropUV(vec2(0.5, 0.5))).rgb;
+    vec3 avg = texture2D(uWideBlurTex, mapBlurUV(vec2(0.5, 0.5))).rgb;
     float l = dot(avg, vec3(0.2126, 0.7152, 0.0722));
     return mix(uBackdropLuma, l, 0.85);
   }
@@ -140,31 +188,31 @@ export const FRAGMENT_SHADER_SOURCE = `
 
   vec3 shadeDockGlass(vec3 faceCol, vec3 wideFill, float gpuLuma, float lensClear) {
     float glowEase = uDockGlow * uDockGlow * (3.0 - 2.0 * uDockGlow);
-    vec3 boosted = boostSaturation(faceCol, uDark > 0.5 ? 1.40 : 1.28);
-    vec3 fillBoosted = boostSaturation(wideFill, uDark > 0.5 ? 1.30 : 1.18);
-    float clarityScale = mix(1.0, 0.52, lensClear);
+    vec3 boosted = boostSaturation(faceCol, uDark > 0.5 ? 1.38 : 1.24);
+    vec3 fillBoosted = boostSaturation(wideFill, uDark > 0.5 ? 1.28 : 1.16);
+    float clarityScale = mix(1.0, 0.62, lensClear);
 
     if (uDark > 0.5) {
-      float darkenOp = mix(0.20, 0.06, glowEase);
-      float lightenOp = mix(0.08, 0.22, glowEase);
+      float darkenOp = mix(0.24, 0.08, glowEase);
+      float lightenOp = mix(0.06, 0.22, glowEase);
       vec3 combined = lightenOp * max(boosted, fillBoosted)
         + darkenOp * min(boosted, fillBoosted)
         + (1.0 - darkenOp - lightenOp) * boosted;
       vec3 restTint = vec3(0.085, 0.090, 0.118);
       vec3 activeTint = vec3(0.195, 0.210, 0.255);
-      float tintMix = mix(mix(0.20, 0.28, gpuLuma), mix(0.16, 0.24, gpuLuma), glowEase) * clarityScale;
+      float tintMix = mix(mix(0.40, 0.48, gpuLuma), mix(0.32, 0.40, gpuLuma), glowEase) * clarityScale;
       return clamp(mix(combined, mix(restTint, activeTint, glowEase), tintMix), 0.0, 1.0);
     }
 
-    float darkenOp = mix(0.18, 0.04, glowEase);
-    float lightenOp = mix(0.10, 0.28, glowEase);
+    float darkenOp = mix(0.22, 0.05, glowEase);
+    float lightenOp = mix(0.10, 0.34, glowEase);
     vec3 combined = lightenOp * max(boosted, fillBoosted)
       + darkenOp * min(boosted, fillBoosted)
       + (1.0 - darkenOp - lightenOp) * boosted;
 
     vec3 restVeil = vec3(0.905, 0.912, 0.928);
     vec3 activeGlow = vec3(0.996, 0.998, 1.0);
-    float tintMix = mix(mix(0.24, 0.16, gpuLuma), mix(0.36, 0.28, gpuLuma), glowEase) * clarityScale;
+    float tintMix = mix(mix(0.46, 0.38, gpuLuma), mix(0.60, 0.52, gpuLuma), glowEase) * clarityScale;
     vec3 col = mix(combined, mix(restVeil, activeGlow, glowEase), tintMix);
     return clamp(col + vec3(0.010) * glowEase, 0.0, 1.0);
   }
@@ -177,9 +225,9 @@ export const FRAGMENT_SHADER_SOURCE = `
     float insideDock = 1.0 - smoothstep(-0.5, 0.5, dDockSample);
 
     vec3 pageCol = texture2D(uBackdropTex, mapBackdropUV(clampedUV)).rgb;
-    float lod = mix(0.0, 1.05, smoothstep(4.0, 18.0, max(0.0, -dDockSample)));
+    float lod = mix(0.45, 1.75, smoothstep(0.0, 11.0, max(0.0, -dDockSample)));
     vec3 dockBackCol = sampleLodBackdrop(clampedUV, lod);
-    vec3 wideFill = texture2D(uWideBlurTex, mapBackdropUV(clampedUV)).rgb;
+    vec3 wideFill = texture2D(uWideBlurTex, mapBlurUV(clampedUV)).rgb;
     vec3 dockSurface = shadeDockGlass(dockBackCol, wideFill, gpuLuma, 1.0);
 
     float dockEdgeLine = 1.0 - smoothstep(0.12, 0.95, abs(dDockSample));
@@ -326,33 +374,30 @@ export const FRAGMENT_SHADER_SOURCE = `
       vec2 dockGrad = sdRoundBoxGrad(dockRel, dockHalfSize, dockR);
       float dockSideWeight = pow(abs(dockGrad.x), 1.6);
 
-      float dockShift = glassProfile(dockInward, 16.0 * refScale, 22.0);
-      float dockAberr = glassProfile(dockInward, 2.6 * dispScale, 12.0);
-      vec2 dockConvexUV = -(dockRel * invSize) * 0.018;
-      vec2 dockCenterUV = baseUV + dockGrad * dockShift * invSize + dockConvexUV;
-      vec2 dockUvG = clamp(dockCenterUV, 0.002, 0.998);
+      float dockShift = dockGlassProfile(dockInward, 10.5 * refScale, 15.0);
+      float dockDispEnv = pow(1.0 - clamp(dockInward / 11.5, 0.0, 1.0), 1.85);
+      float dockAberr = dockDispEnv * 4.4 * dispScale;
+      vec2 dockConvexUV = -(dockRel * invSize) * 0.012;
+      vec2 dockCenterUV = clamp(baseUV + dockGrad * dockShift * invSize + dockConvexUV, 0.002, 0.998);
 
-      float dockLod = mix(0.0, 1.15, smoothstep(5.0, 22.0, dockInward));
-      vec3 dockBackCol;
-      if (dockAberr < 0.05) {
-        dockBackCol = sampleLodBackdrop(dockUvG, dockLod);
-      } else {
-        vec2 dockUvR = clamp(dockCenterUV + dockGrad * dockAberr * invSize, 0.002, 0.998);
-        vec2 dockUvB = clamp(dockCenterUV - dockGrad * dockAberr * invSize, 0.002, 0.998);
-        dockBackCol = vec3(
-          sampleLodBackdrop(dockUvR, dockLod).r,
-          sampleLodBackdrop(dockUvG, dockLod).g,
-          sampleLodBackdrop(dockUvB, dockLod).b
-        );
-      }
-      vec3 dockWideFill = texture2D(uWideBlurTex, mapBackdropUV(dockUvG)).rgb;
+      float dockLod = mix(0.50, 1.95, smoothstep(0.0, 12.0, dockInward));
+      vec3 dockBackCol = sampleDockSpectral(dockCenterUV, dockGrad * dockAberr * invSize, dockLod);
+      vec3 dockWideFill = texture2D(uWideBlurTex, mapBlurUV(dockCenterUV)).rgb;
       dockGlassCol = shadeDockGlass(dockBackCol, dockWideFill, gpuLuma, 0.0);
 
-      // Subtle rim depth contrast + razor-thin Retina diagonal Key/Fill specular gleam.
-      float dockBevelDepth = (1.0 - smoothstep(0.0, 3.2, dockInward)) * (0.25 + 0.75 * dockSideWeight);
-      dockGlassCol *= 1.0 - dockBevelDepth * (uDark > 0.5 ? 0.08 : 0.028);
-
       vec2 dockKeyDir = normalize(vec2(-0.74, -0.67));
+      dockGlassCol = applyPrismaticRim(
+        dockGlassCol,
+        dockInward,
+        dockGrad,
+        dockSideWeight,
+        dockKeyDir,
+        (uDark > 0.5 ? 0.16 : 0.11) * dispScale
+      );
+
+      float dockBevelDepth = (1.0 - smoothstep(0.0, 2.8, dockInward)) * (0.25 + 0.75 * dockSideWeight);
+      dockGlassCol *= 1.0 - dockBevelDepth * (uDark > 0.5 ? 0.06 : 0.020);
+
       float dockSpecH = max(0.85, 2.8 * px);
       float dockKeyFill = keyFillHighlight(dockInward, dockGrad, dockSpecH, dockKeyDir, 0.50, 2.2);
       dockGlassCol = applySpecularBias(
@@ -363,12 +408,11 @@ export const FRAGMENT_SHADER_SOURCE = `
       float dockSpecLift = dockKeyFill * uRimStrength * (uDark > 0.5 ? 0.16 : 0.14);
       dockGlassCol = clamp(dockGlassCol + vec3(dockSpecLift), 0.0, 1.0);
 
-      // True Retina 1-physical-pixel glass hairline (whisper-thin top/bottom, crisp curved ends).
-      float dockEdge = 1.0 - smoothstep(0.0, 1.35 * px, abs(dDock));
+      float dockEdge = 1.0 - smoothstep(0.0, 1.15 * px, abs(dDock));
       vec3 dockEdgeCol = uDark > 0.5 ? vec3(0.76, 0.80, 0.90) : vec3(0.30, 0.32, 0.38);
       float dockEdgeAlpha = uDark > 0.5
-        ? mix(0.08, 0.20, dockSideWeight)
-        : mix(0.022, 0.095, dockSideWeight);
+        ? mix(0.08, 0.18, dockSideWeight)
+        : mix(0.025, 0.085, dockSideWeight);
       dockGlassCol = mix(dockGlassCol, dockEdgeCol, dockEdge * dockEdgeAlpha);
 
       if (dockFinalAlpha > 0.001) {
@@ -447,6 +491,14 @@ export const FRAGMENT_SHADER_SOURCE = `
         // Razor-sharp directional Key/Fill specular arcs on diagonal curved shoulders (no flat wide white stripe).
         float velTilt = clamp(uVelocity * 0.00022, -0.18, 0.18);
         vec2 dropKeyDir = normalize(vec2(-0.74 + velTilt, -0.67));
+        lensCol = applyPrismaticRim(
+          lensCol,
+          dropInward,
+          dropGrad,
+          dropSideWeight,
+          dropKeyDir,
+          (uDark > 0.5 ? 0.18 : 0.12) * dispScale * uTrigger
+        );
         float dropSpecH = max(0.95, 3.0 * px);
         float dropKeyFill = keyFillHighlight(dropInward, dropGrad, dropSpecH, dropKeyDir, 0.42, 1.9) * uTrigger;
         lensCol = applySpecularBias(lensCol, dropKeyFill * uRimStrength, uDark > 0.5 ? 0.95 : 0.65);
