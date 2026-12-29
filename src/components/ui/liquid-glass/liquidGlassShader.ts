@@ -176,9 +176,17 @@ export const FRAGMENT_SHADER_SOURCE = `
   }
 
   float sampleGpuLuma() {
-    vec3 avg = texture2D(uWideBlurTex, mapBlurUV(vec2(0.5, 0.5))).rgb;
+    // 6-tap spatial average prevents a single contrasting card crossing the center from flashing the whole dock.
+    vec3 avg = (
+      texture2D(uWideBlurTex, mapBlurUV(vec2(0.20, 0.35))).rgb +
+      texture2D(uWideBlurTex, mapBlurUV(vec2(0.50, 0.35))).rgb +
+      texture2D(uWideBlurTex, mapBlurUV(vec2(0.80, 0.35))).rgb +
+      texture2D(uWideBlurTex, mapBlurUV(vec2(0.20, 0.65))).rgb +
+      texture2D(uWideBlurTex, mapBlurUV(vec2(0.50, 0.65))).rgb +
+      texture2D(uWideBlurTex, mapBlurUV(vec2(0.80, 0.65))).rgb
+    ) * (1.0 / 6.0);
     float l = dot(avg, vec3(0.2126, 0.7152, 0.0722));
-    return mix(uBackdropLuma, l, 0.85);
+    return mix(uBackdropLuma, l, 0.50);
   }
 
   vec3 boostSaturation(vec3 col, float sat) {
@@ -313,8 +321,8 @@ export const FRAGMENT_SHADER_SOURCE = `
     float px = 1.0 / max(1.0, uDpr);
     float aa = 0.65 * px;
 
-    vec2 dockHalfSize = uDockRect.zw + vec2(3.0, 1.4) * uDockExpand;
-    float dockR = min(dockHalfSize.y, uDockRadius + 1.0 * max(0.0, uDockExpand));
+    vec2 dockHalfSize = uDockRect.zw + vec2(4.5, 2.0) * uDockExpand;
+    float dockR = min(dockHalfSize.y, uDockRadius + 1.2 * max(0.0, uDockExpand));
     vec2 dockRel = p - uDockRect.xy;
     float dDock = sdRoundBox(dockRel, dockHalfSize, dockR);
     float dockMask = 1.0 - smoothstep(-aa, aa, dDock);
@@ -337,9 +345,9 @@ export const FRAGMENT_SHADER_SOURCE = `
     vec2 pDropWarp = p;
     pDropWarp.y -= sign(dropRel.y) * camber;
 
-    float trailTaper = -xSigned * uFlowSkew * 1.5;
-    float waistPinch = (1.0 - xNorm * xNorm) * max(0.0, uDeform) * 1.1;
-    float squashPuff = (1.0 - xNorm * xNorm) * max(0.0, -uDeform) * 1.0;
+    float trailTaper = -xSigned * uFlowSkew * 2.6;
+    float waistPinch = (1.0 - xNorm * xNorm) * max(0.0, uDeform) * 2.1;
+    float squashPuff = (1.0 - xNorm * xNorm) * max(0.0, -uDeform) * 1.9;
     vec2 dropHalfWarp = vec2(
       uDropletRect.z,
       max(12.0, uDropletRect.w + trailTaper - waistPinch + squashPuff)

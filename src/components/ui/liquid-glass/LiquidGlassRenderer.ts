@@ -243,6 +243,12 @@ export class LiquidGlassRenderer {
     gl.viewport(0, 0, w, h);
     gl.uniform2f(blur.uResolution, w, h);
 
+    // Unbind blur textures before writing FBO attachments to prevent Metal/WebKit feedback-loop flicker.
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.activeTexture(gl.TEXTURE4);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+
     gl.bindFramebuffer(gl.FRAMEBUFFER, blur.fboA);
     gl.activeTexture(gl.TEXTURE2);
     gl.bindTexture(gl.TEXTURE_2D, this.backdropTex);
@@ -251,6 +257,8 @@ export class LiquidGlassRenderer {
     gl.uniform2f(blur.uDirection, 1.15, 0.0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, null);
     gl.uniform2f(blur.uSourceUvTransform, 1.0, 0.0);
     gl.bindFramebuffer(gl.FRAMEBUFFER, blur.fboB);
     gl.activeTexture(gl.TEXTURE3);

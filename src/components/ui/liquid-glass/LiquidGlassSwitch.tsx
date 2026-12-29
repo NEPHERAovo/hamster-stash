@@ -44,7 +44,6 @@ export const LiquidGlassSwitch: React.FC<PaperSwitchProps> = ({
   const pressTargetRef = useRef(0);
   const suppressClickRef = useRef(false);
   const dragSideRef = useRef(checked);
-  const webglReadyRef = useRef(false);
   const [glActive, setGlActive] = useState(false);
 
   const isDarkRef = useRef(isDark);
@@ -195,17 +194,12 @@ export const LiquidGlassSwitch: React.FC<PaperSwitchProps> = ({
   }, [renderFrame]);
 
   useLayoutEffect(() => {
-    const root = rootRef.current;
-    if (root && !webglReadyRef.current && root.closest('[data-subpage="true"], [role="dialog"]')) {
-      return;
-    }
-    webglReadyRef.current = true;
     const ok = renderFrame();
     setGlActive(ok);
   }, [isDark, renderFrame]);
 
   useEffect(() => {
-    if (isDraggingRef.current || !webglReadyRef.current) return;
+    if (isDraggingRef.current) return;
     const nextTarget = checked ? 1 : 0;
     if (!animate) {
       stopLoop();
@@ -228,18 +222,8 @@ export const LiquidGlassSwitch: React.FC<PaperSwitchProps> = ({
   useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
-    let deferTimer: number | null = null;
-    if (!webglReadyRef.current && root.closest('[data-subpage="true"], [role="dialog"]')) {
-      deferTimer = window.setTimeout(() => {
-        deferTimer = null;
-        webglReadyRef.current = true;
-        const ok = renderFrame();
-        setGlActive(ok);
-      }, 290);
-    }
     if (useIosOverlay) {
       return () => {
-        if (deferTimer !== null) window.clearTimeout(deferTimer);
         stopLoop();
       };
     }
@@ -250,11 +234,10 @@ export const LiquidGlassSwitch: React.FC<PaperSwitchProps> = ({
     };
     root.addEventListener('touchstart', handleTouchStart, { passive: false });
     return () => {
-      if (deferTimer !== null) window.clearTimeout(deferTimer);
       root.removeEventListener('touchstart', handleTouchStart);
       stopLoop();
     };
-  }, [renderFrame, stopLoop, useIosOverlay]);
+  }, [stopLoop, useIosOverlay]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLElement>) => {
     if (disabled) return;

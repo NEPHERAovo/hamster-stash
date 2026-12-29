@@ -144,7 +144,6 @@ export function LiquidGlassSegToggle<T extends string | number>({
   const suppressClickRef = useRef(false);
   const contentDirtyRef = useRef(true);
   const contentVersionRef = useRef(0);
-  const webglReadyRef = useRef(false);
   const [glActive, setGlActive] = useState(false);
 
   const isDarkRef = useRef(isDark);
@@ -373,14 +372,6 @@ export function LiquidGlassSegToggle<T extends string | number>({
 
   useLayoutEffect(() => {
     contentDirtyRef.current = true;
-    const track = trackRef.current;
-    if (track && !webglReadyRef.current) {
-      if (track.closest('[data-subpage="true"], [role="dialog"]')) {
-        return;
-      }
-      webglReadyRef.current = true;
-    }
-    if (!webglReadyRef.current) return;
     if (dragPointerIdRef.current === null) {
       measureAndSync(activeIdx, !springRef.current.initialized);
     }
@@ -389,18 +380,6 @@ export function LiquidGlassSegToggle<T extends string | number>({
   useEffect(() => {
     const track = trackRef.current;
     if (!track) return;
-
-    let deferTimer: number | null = null;
-    if (!webglReadyRef.current && track.closest('[data-subpage="true"], [role="dialog"]')) {
-      deferTimer = window.setTimeout(() => {
-        deferTimer = null;
-        webglReadyRef.current = true;
-        contentDirtyRef.current = true;
-        if (dragPointerIdRef.current === null) {
-          measureAndSync(activeIdxRef.current, true);
-        }
-      }, 290);
-    }
 
     const handleTouchStart = (e: TouchEvent) => {
       if (e.cancelable) {
@@ -435,9 +414,6 @@ export function LiquidGlassSegToggle<T extends string | number>({
 
     return () => {
       cancelled = true;
-      if (deferTimer !== null) {
-        window.clearTimeout(deferTimer);
-      }
       if (!useIosOverlay) {
         track.removeEventListener('touchstart', handleTouchStart);
       }

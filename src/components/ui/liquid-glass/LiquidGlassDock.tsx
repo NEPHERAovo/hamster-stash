@@ -16,6 +16,7 @@ import {
   sampleDockBackdropFrame,
   type DockBackdropTimingState,
 } from './dockBackdropController';
+import { getSharedLiquidGlassHost } from './SharedLiquidGlassHost';
 import { useLiquidSpring } from './useLiquidSpring';
 import { safeReleasePointerCapture, safeSetPointerCapture } from './springPhysics';
 import { getCategoryIcon } from '../../../utils/categoryIcons';
@@ -90,6 +91,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
   });
   const cachedDockRectRef = useRef({ left: 0, top: 0, width: 0, height: 0 });
   const backdropBandRef = useRef(createDockBackdropBandState());
+  const lastBackdropOffsetYRef = useRef(0);
   const scheduleRenderRef = useRef<(() => void) | null>(null);
   const isRestoringContextRef = useRef(false);
   const velocityTrackerRef = useRef(new VelocityTracker(85));
@@ -314,9 +316,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
             scaleY: backdropBandRef.current.valid
               ? canvasH / Math.max(1, backdropBandRef.current.bandHeight)
               : 1,
-            offsetY: backdropBandRef.current.valid
-              ? backdropBandRef.current.overscanTop / Math.max(1, backdropBandRef.current.bandHeight)
-              : 0,
+            offsetY: backdropBandRef.current.valid ? lastBackdropOffsetYRef.current : 0,
             isScrollingBackdrop: false,
             trackingBackdrop: false,
           }
@@ -335,6 +335,9 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
             timing: backdropTimingRef.current,
             canCapture: true,
           });
+      if (sampledBackdrop.valid) {
+        lastBackdropOffsetYRef.current = sampledBackdrop.offsetY;
+      }
       if (sampledBackdrop.captured) {
         renderer.uploadBackdropCanvas(backdropCanvas);
       }
@@ -454,8 +457,15 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
     });
     scheduleRender();
 
+    const warmupTimer = window.setTimeout(() => {
+      if (!isDestroyed) {
+        getSharedLiquidGlassHost();
+      }
+    }, 350);
+
     return () => {
       isDestroyed = true;
+      window.clearTimeout(warmupTimer);
       scheduleRenderRef.current = null;
       detachEnvListeners();
       canvas.removeEventListener('webglcontextlost', handleContextLost);

@@ -72,8 +72,8 @@ export function createLiquidSpringEngine(): LiquidSpringEngine {
           s.dropletVelX,
           s.dragTargetX,
           dt,
-          0.095,
-          0.94
+          0.088,
+          0.84
         );
         s.dropletX = nextX;
         s.dropletVelX = nextV;
@@ -90,8 +90,8 @@ export function createLiquidSpringEngine(): LiquidSpringEngine {
         s.dropletVelX,
         targetX,
         dt,
-        0.44,
-        0.78
+        0.46,
+        0.68
       );
       s.dropletX = nextX;
       s.dropletVelX = nextV;
@@ -156,17 +156,17 @@ export function createLiquidSpringEngine(): LiquidSpringEngine {
       s.dockExpandVel,
       expandTarget,
       dt,
-      0.24,
-      0.84
+      0.26,
+      0.64
     );
-    s.dockExpand = Math.max(-0.02, Math.min(1.03, nextExpand));
+    s.dockExpand = Math.max(-0.04, Math.min(1.06, nextExpand));
     s.dockExpandVel = nextExpandVel;
     if (expandTarget < 0.001 && Math.abs(s.dockExpand) < 0.002 && Math.abs(s.dockExpandVel) < 0.02) {
       s.dockExpand = 0;
       s.dockExpandVel = 0;
     }
 
-    const speedNorm = Math.tanh(Math.abs(s.dropletVelX) / (isDragging ? 680 : 340));
+    const speedNorm = Math.tanh(Math.abs(s.dropletVelX) / (isDragging ? 380 : 280));
     const launchStretch = !isDragging ? Math.min(0.85, distEnergy * 0.92) : 0;
     const isBraking =
       !isDragging && Math.abs(s.dropletVelX) > 15 && accelX * Math.sign(s.dropletVelX) < -120;
@@ -180,10 +180,10 @@ export function createLiquidSpringEngine(): LiquidSpringEngine {
       s.deformVel,
       targetDeform,
       dt,
-      isDragging ? 0.24 : 0.21,
-      isDragging ? 0.88 : 0.72
+      isDragging ? 0.21 : 0.22,
+      isDragging ? 0.56 : 0.48
     );
-    s.deform = Math.max(-0.35, Math.min(0.75, nextDeform));
+    s.deform = Math.max(-0.50, Math.min(0.92, nextDeform));
     s.deformVel = nextDeformVel;
 
     if (
@@ -196,17 +196,17 @@ export function createLiquidSpringEngine(): LiquidSpringEngine {
     }
 
     const targetSkew =
-      Math.tanh(s.dropletVelX / (isDragging ? 720 : 420)) *
+      Math.tanh(s.dropletVelX / (isDragging ? 360 : 300)) *
       Math.min(1.0, Math.max(s.smoothTrigger, velEnergy));
     const [nextSkew, nextSkewVel] = stepDampedSpring(
       s.flowSkew,
       s.flowSkewVel,
       targetSkew,
       dt,
-      0.24,
-      0.86
+      0.22,
+      0.62
     );
-    s.flowSkew = Math.max(-0.85, Math.min(0.85, nextSkew));
+    s.flowSkew = Math.max(-0.95, Math.min(0.95, nextSkew));
     s.flowSkewVel = nextSkewVel;
     if (Math.abs(targetSkew) < 0.001 && Math.abs(s.flowSkew) < 0.002 && Math.abs(s.flowSkewVel) < 0.02) {
       s.flowSkew = 0;
@@ -235,15 +235,15 @@ export function createLiquidSpringEngine(): LiquidSpringEngine {
     const baseDropR = baseHalfH;
 
     const clampedTrigger = Math.min(1.0, s.smoothTrigger);
-    const stretchX = s.deform >= 0 ? s.deform * 10.0 : s.deform * 7.0;
-    const narrowY = s.deform >= 0 ? s.deform * 5.5 : s.deform * 4.0;
+    const stretchX = s.deform >= 0 ? s.deform * 14.5 : s.deform * 9.5;
+    const narrowY = s.deform >= 0 ? s.deform * 7.8 : s.deform * 5.2;
 
     const minLiftedHalfH = 21.5;
     const dropHalfH = Math.min(
-      36.5,
-      Math.max(minLiftedHalfH, baseHalfH + s.smoothTrigger * 8.0 - narrowY)
+      37.5,
+      Math.max(minLiftedHalfH, baseHalfH + s.smoothTrigger * 8.5 - narrowY)
     );
-    const dropHalfW = Math.max(baseHalfW * 0.86, baseHalfW + s.smoothTrigger * 9.0 + stretchX);
+    const dropHalfW = Math.max(baseHalfW * 0.86, baseHalfW + s.smoothTrigger * 9.5 + stretchX);
     const dropR =
       clampedTrigger > 0.02
         ? baseDropR + (dropHalfH * 0.9 - baseDropR) * clampedTrigger
@@ -275,7 +275,7 @@ export function createLiquidSpringEngine(): LiquidSpringEngine {
       return;
     }
     s.dragTargetX = x;
-    s.edgePushTarget = Math.max(-2.0, Math.min(2.0, edgePushX));
+    s.edgePushTarget = Math.max(-3.5, Math.min(3.5, edgePushX));
   };
 
   const resetTarget = (targetX: number) => {
