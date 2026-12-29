@@ -52,7 +52,7 @@ export const PaperCard = React.forwardRef<HTMLDivElement, PaperCardProps>(
     };
 
     const interactiveStyles = interactive
-      ? 'cursor-pointer transition-all duration-200 active:scale-[0.99] active:bg-(--bg-hover)'
+      ? 'cursor-pointer transition-[transform,background-color] duration-200 active:scale-[0.99] active:bg-(--bg-hover)'
       : '';
 
     return (

@@ -13,6 +13,7 @@ import {
 } from './springPhysics';
 import { getCachedPath2D } from './drawDockTexture';
 import { getSharedLiquidGlassHost } from './SharedLiquidGlassHost';
+import { acquireRefreshBoost } from '../../../utils/refreshBoost';
 import type { SegToggleOption, SegToggleProps } from '../SegToggle';
 
 const PAD_X = 10;
@@ -144,6 +145,13 @@ export function LiquidGlassSegToggle<T extends string | number>({
   const suppressClickRef = useRef(false);
   const contentDirtyRef = useRef(true);
   const contentVersionRef = useRef(0);
+  const releaseBoostRef = useRef<(() => void) | null>(null);
+  const cachedMetricsRef = useRef<{
+    trackW: number;
+    trackH: number;
+    buttons: Array<{ left: number; width: number }>;
+  }>({ trackW: 0, trackH: 0, buttons: [] });
+  const dragTrackRectRef = useRef<{ left: number; width: number } | null>(null);
   const [glActive, setGlActive] = useState(false);
 
   const isDarkRef = useRef(isDark);
@@ -152,6 +160,10 @@ export function LiquidGlassSegToggle<T extends string | number>({
   optionsRef.current = options;
   const sizeRef = useRef(size);
   sizeRef.current = size;
+
+  const optionsSignature = options
+    .map((o) => `${String(o.value)}\u001f${o.label}\u001f${o.count ?? ''}\u001f${o.icon ? '1' : '0'}`)
+    .join('\u001e');
 
   const activeIdx = Math.max(
     0,
@@ -177,6 +189,25 @@ export function LiquidGlassSegToggle<T extends string | number>({
     flowSkewV: 0,
   });
 
+  const refreshMetrics = useCallback(() => {
+    const track = trackRef.current;
+    if (!track) return false;
+    const trackW = track.offsetWidth;
+    const trackH = track.offsetHeight;
+    if (trackW <= 0 || trackH <= 0) return false;
+    const buttons: Array<{ left: number; width: number }> = [];
+    const curOpts = optionsRef.current;
+    for (let i = 0; i < curOpts.length; i++) {
+      const btn = btnRefs.current[i];
+      buttons.push({
+        left: btn ? btn.offsetLeft : 0,
+        width: btn ? btn.offsetWidth : 0,
+      });
+    }
+    cachedMetricsRef.current = { trackW, trackH, buttons };
+    return true;
+  }, []);
+
   const renderFrame = useCallback(() => {
     const track = trackRef.current;
     const targetCanvas = canvasRef.current;
@@ -184,8 +215,10 @@ export function LiquidGlassSegToggle<T extends string | number>({
     const host = getSharedLiquidGlassHost();
     if (!host) return false;
 
-    const trackW = track.offsetWidth;
-    const trackH = track.offsetHeight;
+    if (cachedMetricsRef.current.trackW <= 0 || cachedMetricsRef.current.trackH <= 0) {
+      if (!refreshMetrics()) return false;
+    }
+    const { trackW, trackH } = cachedMetricsRef.current;
     if (trackW <= 0 || trackH <= 0) return false;
 
     const dpr = Math.max(1.5, Math.min(window.devicePixelRatio || 1, 3));
@@ -259,17 +292,22 @@ export function LiquidGlassSegToggle<T extends string | number>({
       contentCanvas,
       contentVersion: contentVersionRef.current,
     });
-  }, []);
+  }, [refreshMetrics]);
 
   const stopLoop = useCallback(() => {
     if (rafRef.current !== null) {
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
     }
+    releaseBoostRef.current?.();
+    releaseBoostRef.current = null;
   }, []);
 
   const runLoop = useCallback(() => {
     if (rafRef.current !== null) return;
+    if (!releaseBoostRef.current) {
+      releaseBoostRef.current = acquireRefreshBoost();
+    }
     lastTimeRef.current = performance.now();
 
     const tick = (now: number) => {
@@ -332,6 +370,8 @@ export function LiquidGlassSegToggle<T extends string | number>({
         s.vw = 0;
         resetViscoelasticControl(s);
         renderFrame();
+        releaseBoostRef.current?.();
+        releaseBoostRef.current = null;
         return;
       }
 
@@ -343,14 +383,12 @@ export function LiquidGlassSegToggle<T extends string | number>({
 
   const measureAndSync = useCallback(
     (idx: number, immediate: boolean) => {
-      const track = trackRef.current;
-      const btn = btnRefs.current[idx];
-      if (!track || !btn) return;
-      const trackW = track.offsetWidth;
-      const nextW = btn.offsetWidth;
-      if (trackW <= 0 || nextW <= 0) return;
+      if (!refreshMetrics()) return;
+      const btnMetric = cachedMetricsRef.current.buttons[idx];
+      if (!btnMetric || btnMetric.width <= 0) return;
 
-      const nextX = btn.offsetLeft;
+      const nextX = btnMetric.left;
+      const nextW = btnMetric.width;
       const s = springRef.current;
       s.targetX = nextX;
       s.targetW = nextW;
@@ -367,15 +405,21 @@ export function LiquidGlassSegToggle<T extends string | number>({
         runLoop();
       }
     },
-    [renderFrame, runLoop]
+    [refreshMetrics, renderFrame, runLoop]
   );
 
   useLayoutEffect(() => {
     contentDirtyRef.current = true;
     if (dragPointerIdRef.current === null) {
+      measureAndSync(activeIdxRef.current, !springRef.current.initialized);
+    }
+  }, [optionsSignature, isDark, size, measureAndSync]);
+
+  useLayoutEffect(() => {
+    if (dragPointerIdRef.current === null) {
       measureAndSync(activeIdx, !springRef.current.initialized);
     }
-  }, [activeIdx, options, isDark, size, measureAndSync]);
+  }, [activeIdx, measureAndSync]);
 
   useEffect(() => {
     const track = trackRef.current;
@@ -423,30 +467,32 @@ export function LiquidGlassSegToggle<T extends string | number>({
   }, [measureAndSync, stopLoop, useIosOverlay]);
 
   const resolveLocalX = (clientX: number): number => {
-    const track = trackRef.current;
-    if (!track) return 0;
-    const rect = track.getBoundingClientRect();
-    const trackW = track.offsetWidth;
+    const { trackW } = cachedMetricsRef.current;
+    let rect = dragTrackRectRef.current;
+    if (!rect) {
+      const track = trackRef.current;
+      if (!track) return 0;
+      const measured = track.getBoundingClientRect();
+      rect = { left: measured.left, width: measured.width };
+    }
     if (rect.width <= 0 || trackW <= 0) return 0;
     return ((clientX - rect.left) / rect.width) * trackW;
   };
 
-  const resolveIndexFromClientX = (clientX: number): number => {
-    const track = trackRef.current;
-    if (!track || options.length === 0) return activeIdx;
-    const trackW = track.offsetWidth;
-    if (trackW <= 0) return activeIdx;
-    const localX = Math.max(0, Math.min(trackW, resolveLocalX(clientX)));
+  const resolveIndexFromLocalX = (localX: number): number => {
+    const { trackW, buttons } = cachedMetricsRef.current;
+    if (options.length === 0 || trackW <= 0) return activeIdx;
+    const clampedX = Math.max(0, Math.min(trackW, localX));
     let bestIdx = 0;
     let bestDist = Infinity;
-    for (let i = 0; i < options.length; i++) {
-      const btn = btnRefs.current[i];
-      if (!btn || btn.offsetWidth <= 0) continue;
-      if (localX >= btn.offsetLeft && localX <= btn.offsetLeft + btn.offsetWidth) {
+    for (let i = 0; i < buttons.length; i++) {
+      const btn = buttons[i];
+      if (!btn || btn.width <= 0) continue;
+      if (clampedX >= btn.left && clampedX <= btn.left + btn.width) {
         return i;
       }
-      const center = btn.offsetLeft + btn.offsetWidth * 0.5;
-      const dist = Math.abs(localX - center);
+      const center = btn.left + btn.width * 0.5;
+      const dist = Math.abs(clampedX - center);
       if (dist < bestDist) {
         bestDist = dist;
         bestIdx = i;
@@ -458,18 +504,21 @@ export function LiquidGlassSegToggle<T extends string | number>({
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     const track = trackRef.current;
     if (!track || options.length === 0) return;
+    refreshMetrics();
+    const measuredRect = track.getBoundingClientRect();
+    dragTrackRectRef.current = { left: measuredRect.left, width: measuredRect.width };
     dragPointerIdRef.current = e.pointerId;
     pointerDownXRef.current = e.clientX;
     isDraggingRef.current = false;
     suppressClickRef.current = false;
     pressTargetRef.current = 1.0;
 
-    const pressedIdx = resolveIndexFromClientX(e.clientX);
+    const pressedIdx = resolveIndexFromLocalX(resolveLocalX(e.clientX));
     dragHoveredIdxRef.current = pressedIdx;
-    const pressedBtn = btnRefs.current[pressedIdx];
-    if (pressedBtn && pressedBtn.offsetWidth > 0) {
-      springRef.current.targetX = pressedBtn.offsetLeft;
-      springRef.current.targetW = pressedBtn.offsetWidth;
+    const pressedBtn = cachedMetricsRef.current.buttons[pressedIdx];
+    if (pressedBtn && pressedBtn.width > 0) {
+      springRef.current.targetX = pressedBtn.left;
+      springRef.current.targetW = pressedBtn.width;
     }
 
     if (!useIosOverlay) {
@@ -492,19 +541,19 @@ export function LiquidGlassSegToggle<T extends string | number>({
     }
     if (!isDraggingRef.current) return;
 
-    const trackW = track.offsetWidth;
+    const { trackW, buttons } = cachedMetricsRef.current;
     if (trackW <= 0) return;
 
     const localX = resolveLocalX(e.clientX);
-    const hoveredIdx = resolveIndexFromClientX(e.clientX);
+    const hoveredIdx = resolveIndexFromLocalX(localX);
     if (hoveredIdx !== dragHoveredIdxRef.current) {
       dragHoveredIdxRef.current = hoveredIdx;
       triggerHaptic('tick');
     }
-    const hoveredBtn = btnRefs.current[hoveredIdx];
+    const hoveredBtn = buttons[hoveredIdx];
     const s = springRef.current;
-    if (hoveredBtn && hoveredBtn.offsetWidth > 0) {
-      s.targetW = hoveredBtn.offsetWidth;
+    if (hoveredBtn && hoveredBtn.width > 0) {
+      s.targetW = hoveredBtn.width;
     }
 
     const pad = size === 'xs' ? 2 : 4;
@@ -525,12 +574,14 @@ export function LiquidGlassSegToggle<T extends string | number>({
     if (dragPointerIdRef.current !== e.pointerId) return;
     safeReleasePointerCapture(trackRef.current, e.pointerId);
     const wasDrag = isDraggingRef.current;
+    const finalLocalX = resolveLocalX(e.clientX);
     dragPointerIdRef.current = null;
+    dragTrackRectRef.current = null;
     isDraggingRef.current = false;
     pressTargetRef.current = 0;
 
     if (commit) {
-      const targetIdx = resolveIndexFromClientX(e.clientX);
+      const targetIdx = resolveIndexFromLocalX(finalLocalX);
       const chosen = options[targetIdx];
       if (chosen && (chosen.value !== value || !wasDrag)) {
         suppressClickRef.current = true;

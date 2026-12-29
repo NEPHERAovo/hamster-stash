@@ -95,11 +95,12 @@ export const SubPageShell: React.FC<SubPageShellProps> = ({
         onAnimationEnd={(e) => {
           if (e.animationName === 'subpageSlideIn' && containerRef.current) {
             containerRef.current.classList.remove('subpage-slide-in');
-            containerRef.current.style.transform = 'translate3d(0, 0, 0)';
+            containerRef.current.style.transform = 'none';
+            containerRef.current.style.willChange = '';
           }
         }}
         className={cn(
-          'subpage-slide-in absolute inset-0 z-40 flex touch-pan-y flex-col overflow-visible will-change-transform',
+          'subpage-slide-in absolute inset-0 z-40 flex touch-pan-y flex-col overflow-visible',
           className
         )}
       >

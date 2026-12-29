@@ -41,7 +41,7 @@ export const PaperInput = React.forwardRef<HTMLInputElement, PaperInputProps>(
     };
     const variantStyles = {
       sunken: 'bg-(--paper-sunken) border-(--rule-hairline) focus-within:border-(--ink-primary)',
-      surface: 'paper-glass-blur bg-(--paper-sheet) border-(--rule-hairline) focus-within:border-(--ink-primary) shadow-(--shadow-xs)',
+      surface: 'bg-(--paper-sheet) border-(--rule-hairline) focus-within:border-(--ink-primary) shadow-(--shadow-xs)',
       ghost: 'bg-transparent border-transparent focus-within:border-(--ink-primary) focus-within:bg-(--paper-sheet)',
     };
 
@@ -58,7 +58,7 @@ export const PaperInput = React.forwardRef<HTMLInputElement, PaperInputProps>(
         data-search={isSearchField ? 'true' : undefined}
         data-has-value={hasValue ? 'true' : undefined}
         className={cn(
-          'relative flex items-center rounded-(--input-radius) border transition-all duration-200',
+          'relative flex items-center rounded-(--input-radius) border transition-colors duration-200',
           isSearchField && 'liquid-search-field',
           variantStyles[variant],
           sizeStyles[size],
@@ -96,7 +96,7 @@ export const PaperInput = React.forwardRef<HTMLInputElement, PaperInputProps>(
             type="button"
             aria-label={isSearchField ? '清除搜索' : '清除输入'}
             onClick={onClear}
-            className="liquid-search-clear relative ml-1 shrink-0 cursor-pointer rounded-full p-0.5 text-(--ink-tertiary) transition-all duration-150 after:absolute after:-inset-1.5 after:content-[''] hover:bg-(--paper-sunken) hover:text-(--ink-primary) active:scale-90"
+            className="liquid-search-clear relative ml-1 shrink-0 cursor-pointer rounded-full p-0.5 text-(--ink-tertiary) transition-[transform,color,background-color] duration-150 after:absolute after:-inset-1.5 after:content-[''] hover:bg-(--paper-sunken) hover:text-(--ink-primary) active:scale-90"
           >
             <X className="size-3.5 stroke-2" />
           </button>

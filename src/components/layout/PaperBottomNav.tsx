@@ -57,7 +57,7 @@ export const PaperBottomNav: React.FC<PaperBottomNavProps> = ({
   return (
     <>
       <div
-        className="pointer-events-none fixed bottom-0 left-1/2 z-30 h-[calc(62px+var(--dock-bottom))] w-full max-w-[430px] -translate-x-1/2 border-t border-(--rule-hairline)/60 bg-gradient-to-t from-(--paper-base)/85 via-(--paper-base)/40 to-transparent backdrop-blur-[2px]"
+        className="pointer-events-none fixed bottom-0 left-1/2 z-30 h-[calc(62px+var(--dock-bottom))] w-full max-w-[430px] -translate-x-1/2 border-t border-(--rule-hairline)/60 bg-gradient-to-t from-(--paper-base)/90 via-(--paper-base)/50 to-transparent"
         aria-hidden="true"
       />
 

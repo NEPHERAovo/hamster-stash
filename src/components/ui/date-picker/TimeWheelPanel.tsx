@@ -4,6 +4,7 @@ import { cn } from '../../../utils/cn';
 import { triggerHaptic } from '../../../utils/haptics';
 import { VelocityTracker, rubberBand } from '../../../utils/gesturePhysics';
 import { stepDampedSpring } from '../liquid-glass/springPhysics';
+import { acquireRefreshBoost } from '../../../utils/refreshBoost';
 import { ALL_MINUTES, COMMON_HOURS, TIME_ITEM_HEIGHT } from './datePickerUtils';
 
 interface TimeWheelColumnProps {
@@ -47,10 +48,12 @@ const TimeWheelColumn: React.FC<TimeWheelColumnProps> = ({
 
   const [activeIdx, setActiveIdx] = useState<number>(selectedIndex);
   const activeIdxRef = useRef(selectedIndex);
+  const styledCenterIdxRef = useRef(selectedIndex);
   const lastHapticIdxRef = useRef(selectedIndex);
   const frozenScrollTopRef = useRef(selectedIndex * TIME_ITEM_HEIGHT);
   const visibleRangeRef = useRef<[number, number]>([0, items.length - 1]);
   const dragRafRef = useRef<number | null>(null);
+  const releaseBoostRef = useRef<(() => void) | null>(null);
   const selectedValueRef = useRef(selectedValue);
   selectedValueRef.current = selectedValue;
   const onChangeRef = useRef(onChange);
@@ -59,7 +62,7 @@ const TimeWheelColumn: React.FC<TimeWheelColumnProps> = ({
   const maxScroll = Math.max(0, (items.length - 1) * TIME_ITEM_HEIGHT);
 
   const applyCylinderProjection = useCallback(
-    (scrollPos: number, fullSweep = false) => {
+    (scrollPos: number, fullSweep = false, promoteLayers = false) => {
       const centerFloat = scrollPos / TIME_ITEM_HEIGHT;
       const frozenTop = frozenScrollTopRef.current;
       const nodes = itemRefs.current;
@@ -76,14 +79,19 @@ const TimeWheelColumn: React.FC<TimeWheelColumnProps> = ({
         lastHapticIdxRef.current = centerIdx;
         triggerHaptic('tick');
       }
-      if (
-        (isUserScrollingRef.current || isDraggingRef.current) &&
-        centerIdx !== activeIdxRef.current
-      ) {
-        activeIdxRef.current = centerIdx;
-        const liveVal = items[centerIdx];
-        if (liveVal && liveVal !== selectedValueRef.current) {
-          onChangeRef.current(liveVal);
+
+      const prevCenterIdx = styledCenterIdxRef.current;
+      if (fullSweep || centerIdx !== prevCenterIdx) {
+        styledCenterIdxRef.current = centerIdx;
+        const prevEl = nodes[prevCenterIdx];
+        if (prevEl && prevCenterIdx !== centerIdx) {
+          prevEl.style.fontWeight = '500';
+          prevEl.style.color = 'var(--ink-secondary)';
+        }
+        const nextEl = nodes[centerIdx];
+        if (nextEl) {
+          nextEl.style.fontWeight = '700';
+          nextEl.style.color = 'var(--ink-solid)';
         }
       }
 
@@ -96,6 +104,7 @@ const TimeWheelColumn: React.FC<TimeWheelColumnProps> = ({
           el.style.opacity = '0';
           el.style.pointerEvents = 'none';
           el.style.transform = '';
+          el.style.willChange = '';
           continue;
         }
         const angleDeg = Math.max(-74, Math.min(74, delta * 29));
@@ -107,18 +116,21 @@ const TimeWheelColumn: React.FC<TimeWheelColumnProps> = ({
         const yTranslate = frozenTop - i * TIME_ITEM_HEIGHT + Math.sin(rad) * 58;
         const opacity = Math.max(0.16, Math.pow(cosA, 2.4));
         el.style.pointerEvents = '';
+        el.style.willChange = promoteLayers ? 'transform, opacity' : '';
         // Apply translate3d BEFORE perspective so large frozen-scrollTop offsets never push
         // items off the perspective camera axis or invert them during fast flicks.
         el.style.transform = `translate3d(0, ${yTranslate.toFixed(2)}px, 0) perspective(360px) rotateX(${(-angleDeg).toFixed(2)}deg) scale(${scale.toFixed(3)})`;
         el.style.opacity = opacity.toFixed(3);
-        const isCenter = i === centerIdx;
-        el.style.fontWeight = isCenter ? '700' : '500';
-        el.style.color = isCenter ? 'var(--ink-solid)' : 'var(--ink-secondary)';
+        if (fullSweep) {
+          const isCenter = i === centerIdx;
+          el.style.fontWeight = isCenter ? '700' : '500';
+          el.style.color = isCenter ? 'var(--ink-solid)' : 'var(--ink-secondary)';
+        }
       }
 
       visibleRangeRef.current = [nextMin, nextMax];
     },
-    [items]
+    []
   );
 
   const commitSettledPosition = useCallback(
@@ -129,7 +141,9 @@ const TimeWheelColumn: React.FC<TimeWheelColumnProps> = ({
       if (container && Math.abs(container.scrollTop - clamped) > 0.25) {
         container.scrollTop = clamped;
       }
-      applyCylinderProjection(clamped, true);
+      applyCylinderProjection(clamped, true, false);
+      releaseBoostRef.current?.();
+      releaseBoostRef.current = null;
 
       const centerIdx = Math.max(
         0,
@@ -158,10 +172,15 @@ const TimeWheelColumn: React.FC<TimeWheelColumnProps> = ({
       cancelAnimationFrame(dragRafRef.current);
       dragRafRef.current = null;
     }
+    releaseBoostRef.current?.();
+    releaseBoostRef.current = null;
   }, []);
 
   const startAnimation = useCallback(() => {
     if (rafIdRef.current !== null) return;
+    if (!releaseBoostRef.current) {
+      releaseBoostRef.current = acquireRefreshBoost();
+    }
     lastTimeRef.current = performance.now();
 
     const tick = (now: number) => {
@@ -199,12 +218,12 @@ const TimeWheelColumn: React.FC<TimeWheelColumnProps> = ({
             onChangeRef.current(snappedVal);
           }
         }
-        applyCylinderProjection(ph.pos);
+        applyCylinderProjection(ph.pos, false, true);
       } else if (ph.mode === 'snap') {
         const [nextPos, nextVel] = stepDampedSpring(ph.pos, ph.vel, ph.targetPos, dt, 0.20, 0.88);
         ph.pos = nextPos;
         ph.vel = nextVel;
-        applyCylinderProjection(ph.pos);
+        applyCylinderProjection(ph.pos, false, true);
 
         if (Math.abs(ph.pos - ph.targetPos) < 0.2 && Math.abs(ph.vel) < 1.2) {
           ph.pos = ph.targetPos;
@@ -335,6 +354,9 @@ const TimeWheelColumn: React.FC<TimeWheelColumnProps> = ({
       isDraggingRef.current = true;
       suppressClickRef.current = true;
       physicsRef.current.mode = 'drag';
+      if (!releaseBoostRef.current) {
+        releaseBoostRef.current = acquireRefreshBoost();
+      }
     }
     if (!isDraggingRef.current) return;
 
@@ -350,7 +372,7 @@ const TimeWheelColumn: React.FC<TimeWheelColumnProps> = ({
     if (dragRafRef.current === null) {
       dragRafRef.current = requestAnimationFrame(() => {
         dragRafRef.current = null;
-        applyCylinderProjection(physicsRef.current.pos);
+        applyCylinderProjection(physicsRef.current.pos, false, true);
       });
     }
   };
@@ -455,7 +477,7 @@ const TimeWheelColumn: React.FC<TimeWheelColumnProps> = ({
             data-selected={isSelected}
             onClick={() => handleItemClick(idx)}
             className={cn(
-              'flex h-8 w-full cursor-pointer items-center justify-center font-mono text-[16px] will-change-transform',
+              'flex h-8 w-full cursor-pointer items-center justify-center font-mono text-[16px]',
               isSelected
                 ? 'font-bold text-(--ink-solid)'
                 : 'font-medium text-(--ink-secondary)'

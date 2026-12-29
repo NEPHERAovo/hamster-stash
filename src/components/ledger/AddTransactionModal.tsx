@@ -634,7 +634,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
     >
       <div
         ref={backdropRef}
-        className="fixed inset-0 bg-stone-900/32 will-change-[opacity]"
+        className="fixed inset-0 bg-stone-900/32 opacity-0 will-change-[opacity]"
         onClick={() => closeWithAnimation(240)}
         aria-hidden="true"
       />

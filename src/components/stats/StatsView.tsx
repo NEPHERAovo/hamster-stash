@@ -495,6 +495,12 @@ export const StatsView: React.FC<StatsViewProps> = ({
     periodBodyAnim = 'filter-fade-enter';
   }
 
+  const [cachedDrilldown, setCachedDrilldown] = useState<CategoryDrilldownData | null>(null);
+  if (liveInternalDrilldown && liveInternalDrilldown !== cachedDrilldown) {
+    setCachedDrilldown(liveInternalDrilldown);
+  }
+  const displayDrilldown = liveInternalDrilldown ?? cachedDrilldown;
+
   return (
     <div className="flex size-full min-h-0 flex-col">
       {showPageHeader && (
@@ -672,15 +678,15 @@ export const StatsView: React.FC<StatsViewProps> = ({
         onClose={() => setInternalDrilldown(null)}
         header={
           <PageHeader
-            title={liveInternalDrilldown?.category.name || '分类明细'}
+            title={displayDrilldown?.category.name || '分类明细'}
             centerTitle={true}
             leftAction={<SubPageBackButton label="统计" />}
           />
         }
       >
-        {liveInternalDrilldown && (
+        {displayDrilldown && (
           <CategoryDetailSubPage
-            data={liveInternalDrilldown}
+            data={displayDrilldown}
             allTransactions={allTransactions}
             categories={categories}
             accounts={accounts}

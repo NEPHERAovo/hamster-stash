@@ -99,6 +99,11 @@ const AssetsTabContent = React.memo<AssetsTabContentProps>(
     () => (activeDetailAccountId ? accounts.find((a) => a.id === activeDetailAccountId) ?? null : null),
     [activeDetailAccountId, accounts]
   );
+  const [cachedDetailAccount, setCachedDetailAccount] = useState<Account | null>(null);
+  if (currentDetailAccount && currentDetailAccount !== cachedDetailAccount) {
+    setCachedDetailAccount(currentDetailAccount);
+  }
+  const displayDetailAccount = currentDetailAccount ?? cachedDetailAccount;
 
   const editingAccount = useMemo(
     () => (editingAccountId ? accounts.find((a) => a.id === editingAccountId) ?? null : null),
@@ -222,16 +227,16 @@ const AssetsTabContent = React.memo<AssetsTabContentProps>(
         onClose={() => setActiveDetailAccountId(null)}
         header={
           <PageHeader
-            title={currentDetailAccount?.name || ''}
+            title={displayDetailAccount?.name || ''}
             centerTitle={true}
             leftAction={<SubPageBackButton label="资产" />}
             rightAction={
-              currentDetailAccount ? (
+              displayDetailAccount ? (
                 <PaperButton
                   variant="secondary"
                   size="compact"
                   leftIcon={<Pencil className="size-3.5" />}
-                  onClick={() => setEditingAccountId(currentDetailAccount.id)}
+                  onClick={() => setEditingAccountId(displayDetailAccount.id)}
                   title="编辑账户"
                 >
                   编辑
@@ -241,14 +246,14 @@ const AssetsTabContent = React.memo<AssetsTabContentProps>(
           />
         }
       >
-        {currentDetailAccount && (
+        {displayDetailAccount && (
           <AccountDetailSubPage
-            account={currentDetailAccount}
+            account={displayDetailAccount}
             transactions={transactions}
             categories={categories}
             accounts={accounts}
-            onEditAccount={() => setEditingAccountId(currentDetailAccount.id)}
-            onOpenReconcile={() => openReconcileModal(currentDetailAccount.id)}
+            onEditAccount={() => setEditingAccountId(displayDetailAccount.id)}
+            onOpenReconcile={() => openReconcileModal(displayDetailAccount.id)}
             onOpenTransfer={(acct) => openTransferForAccount(acct, accounts)}
             onToggleIncludeInNetWorth={(acct, nextValue) =>
               toggleAccountIncludeInNetWorthAndRefresh(acct.id, nextValue)

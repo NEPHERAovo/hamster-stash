@@ -30,6 +30,7 @@ export const PaperTransactionGroup: React.FC<SkinTransactionGroupProps> = (props
           <div
             key={date}
             className={cn(
+              'ledger-day-card',
               contained ? 'mx-0' : 'mx-4',
               'mb-3.5 overflow-hidden rounded-[2px] border border-(--rule-hairline) bg-(--paper-sheet) shadow-[0_1px_2px_rgba(0,0,0,0.02)] select-none dark:shadow-[0_1px_4px_rgba(0,0,0,0.12)]'
             )}

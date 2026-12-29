@@ -118,6 +118,7 @@ export function useEdgeSwipeGesture({
       cancelDragRaf();
       clearPendingCloseTimer();
       holdBoostFor(duration + 40);
+      el.style.willChange = 'transform';
       el.classList.remove('subpage-slide-in');
       el.style.transition = `transform ${duration}ms ${SPRING_OUT_EASE}`;
       el.style.transform = 'translate3d(100%, 0, 0)';
@@ -196,6 +197,7 @@ export function useEdgeSwipeGesture({
 
     const resetToOpen = (duration: number) => {
       holdBoostFor(duration + 40);
+      el.style.willChange = 'transform';
       el.style.transition = `transform ${duration}ms ${SPRING_OUT_EASE}`;
       el.style.transform = 'translate3d(0, 0, 0)';
       if (shadowRef.current) {
@@ -204,6 +206,13 @@ export function useEdgeSwipeGesture({
       }
       currentXRef.current = 0;
       pendingXRef.current = 0;
+      window.setTimeout(() => {
+        if (!isClosingRef.current && !isSwipingRef.current && containerRef.current === el) {
+          el.style.transition = '';
+          el.style.transform = 'none';
+          el.style.willChange = '';
+        }
+      }, duration + 40);
     };
 
     const handleTouchStart = (e: TouchEvent) => {
@@ -214,10 +223,11 @@ export function useEdgeSwipeGesture({
 
       if (relativeX <= edgeThreshold) {
         cachedWidthRef.current = Math.max(1, rect.width);
+        const currentX = getCurrentTranslateX();
         if (el.classList.contains('subpage-slide-in')) {
           el.classList.remove('subpage-slide-in');
         }
-        const currentX = getCurrentTranslateX();
+        el.style.willChange = 'transform';
         el.style.transition = 'none';
         el.style.transform = `translate3d(${currentX}px, 0, 0)`;
         if (shadowRef.current) {

@@ -5,6 +5,7 @@ import type { VoucherAttachment } from '../../types/transaction';
 import { PaperButton } from '../ui/PaperButton';
 import { PaperIconButton } from '../ui/PaperIconButton';
 import { useSyncStore } from '../../stores/useSyncStore';
+import { useOverlayStore } from '../../stores/useOverlayStore';
 import { useCloseWatcher } from '../../hooks/useCloseWatcher';
 import { cn } from '../../utils/cn';
 
@@ -109,6 +110,14 @@ export const VoucherPreviewModal: React.FC<VoucherPreviewModalProps> = ({
     onClose,
   });
 
+  useEffect(() => {
+    if (!voucher) return;
+    useOverlayStore.getState().incrementModal();
+    return () => {
+      useOverlayStore.getState().decrementModal();
+    };
+  }, [voucher]);
+
   const renderContent = () => {
     if (isLoading) {
       return (
@@ -193,7 +202,7 @@ export const VoucherPreviewModal: React.FC<VoucherPreviewModalProps> = ({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-70 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs select-none"
+      className="fixed inset-0 z-70 flex items-center justify-center bg-black/75 p-4 select-none"
       onClick={(e) => {
         e.stopPropagation();
         onClose();

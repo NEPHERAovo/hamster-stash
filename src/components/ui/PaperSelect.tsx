@@ -280,8 +280,24 @@ export const PaperSelect = React.forwardRef<HTMLSelectElement, PaperSelectProps>
         setIsOpen(false);
       };
 
-      const handleScrollOrResize = () => {
-        updatePlacement();
+      let rafId: number | null = null;
+      const schedulePlacement = () => {
+        if (rafId !== null) return;
+        rafId = requestAnimationFrame(() => {
+          rafId = null;
+          updatePlacement();
+        });
+      };
+
+      const handleScrollOrResize = (e: Event) => {
+        if (
+          e.type === 'scroll' &&
+          e.target instanceof Node &&
+          popupRef.current?.contains(e.target)
+        ) {
+          return;
+        }
+        schedulePlacement();
       };
 
       document.addEventListener('mousedown', handleClickOutside);
@@ -290,6 +306,9 @@ export const PaperSelect = React.forwardRef<HTMLSelectElement, PaperSelectProps>
       window.addEventListener('scroll', handleScrollOrResize, true);
 
       return () => {
+        if (rafId !== null) {
+          cancelAnimationFrame(rafId);
+        }
         document.removeEventListener('mousedown', handleClickOutside);
         document.removeEventListener('touchstart', handleClickOutside);
         window.removeEventListener('resize', handleScrollOrResize);

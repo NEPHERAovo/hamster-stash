@@ -10,19 +10,28 @@ import {
 import { acquireRefreshBoost } from '../utils/refreshBoost';
 
 let bodyScrollLockCount = 0;
+let lockedBodyInlineOverflow = false;
 
 function acquireBodyScrollLock(): void {
   bodyScrollLockCount++;
-  if (bodyScrollLockCount === 1) {
-    document.body.style.overflow = 'hidden';
+  if (bodyScrollLockCount === 1 && typeof document !== 'undefined' && document.body) {
+    const computedOverflow =
+      typeof window !== 'undefined' && typeof window.getComputedStyle === 'function'
+        ? window.getComputedStyle(document.body).overflow
+        : '';
+    if (computedOverflow !== 'hidden') {
+      document.body.style.overflow = 'hidden';
+      lockedBodyInlineOverflow = true;
+    }
   }
 }
 
 function releaseBodyScrollLock(): void {
   if (bodyScrollLockCount <= 0) return;
   bodyScrollLockCount--;
-  if (bodyScrollLockCount === 0) {
+  if (bodyScrollLockCount === 0 && lockedBodyInlineOverflow && typeof document !== 'undefined' && document.body) {
     document.body.style.overflow = '';
+    lockedBodyInlineOverflow = false;
   }
 }
 
@@ -132,10 +141,13 @@ export function useSheetDismissGesture({
   }, []);
 
   const scheduleRestingTransformClear = useCallback(
-    (el: HTMLElement, delayMs: number) => {
+    (el: HTMLElement, delayMs: number, anim?: Animation | null) => {
       clearPendingSettleTimer();
-      settleTimerRef.current = window.setTimeout(() => {
-        settleTimerRef.current = null;
+      let settled = false;
+      const finalize = () => {
+        if (settled) return;
+        settled = true;
+        clearPendingSettleTimer();
         if (isClosingRef.current) return;
         cancelActiveAnims();
         el.style.transition = '';
@@ -143,7 +155,12 @@ export function useSheetDismissGesture({
         // still dropping the GPU transform layer that breaks iOS WebKit caret positioning.
         el.style.transform = 'none';
         el.style.willChange = '';
-      }, delayMs);
+      };
+
+      if (anim?.finished) {
+        void anim.finished.then(finalize, () => void 0);
+      }
+      settleTimerRef.current = window.setTimeout(finalize, delayMs);
     },
     [clearPendingSettleTimer, cancelActiveAnims]
   );
@@ -285,7 +302,7 @@ export function useSheetDismissGesture({
           { duration: 200, easing: 'cubic-bezier(0.16, 1, 0.3, 1)', fill: 'forwards' }
         );
       }
-      scheduleRestingTransformClear(el, 300);
+      scheduleRestingTransformClear(el, 320, activeSheetAnimRef.current);
       return () => {
         clearPendingSettleTimer();
       };
@@ -433,7 +450,7 @@ export function useSheetDismissGesture({
         el.style.transition = `transform ${duration}ms ${SHEET_SPRING_EASE}`;
         el.style.transform = 'translate3d(0, 0, 0)';
       }
-      scheduleRestingTransformClear(el, duration + 40);
+      scheduleRestingTransformClear(el, duration + 60, activeSheetAnimRef.current);
       const bd = backdropRef.current;
       if (bd) {
         const startOpacity = bd.style.opacity === '' ? 1 : Number(bd.style.opacity) || 0;

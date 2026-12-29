@@ -237,20 +237,28 @@ export const BudgetConfigModal: React.FC<BudgetConfigModalProps> = ({
   allowScopeToggle = true,
   onSave,
 }) => {
+  const [openSeq, setOpenSeq] = useState(0);
+  const [prevOpen, setPrevOpen] = useState(isOpen);
+  if (isOpen !== prevOpen) {
+    setPrevOpen(isOpen);
+    if (isOpen) {
+      setOpenSeq((n) => n + 1);
+    }
+  }
+
   return (
     <PaperModal isOpen={isOpen} onClose={onClose} title="月度预算">
-      {isOpen && (
-        <BudgetConfigForm
-          onClose={onClose}
-          targetMonth={targetMonth}
-          monthlyBudgetCents={monthlyBudgetCents}
-          monthlyBudgetOverrides={monthlyBudgetOverrides}
-          currentExpenseCents={currentExpenseCents}
-          plannedExpenseCents={plannedExpenseCents}
-          allowScopeToggle={allowScopeToggle}
-          onSave={onSave}
-        />
-      )}
+      <BudgetConfigForm
+        key={`${targetMonth}-${openSeq}`}
+        onClose={onClose}
+        targetMonth={targetMonth}
+        monthlyBudgetCents={monthlyBudgetCents}
+        monthlyBudgetOverrides={monthlyBudgetOverrides}
+        currentExpenseCents={currentExpenseCents}
+        plannedExpenseCents={plannedExpenseCents}
+        allowScopeToggle={allowScopeToggle}
+        onSave={onSave}
+      />
     </PaperModal>
   );
 };

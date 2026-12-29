@@ -159,8 +159,11 @@ export const CategoryManageSubPage: React.FC = () => {
   const [isSaving, setIsSaving] = useState(false);
 
   const containerRef = useRef<HTMLDivElement>(null);
+  const ghostRef = useRef<HTMLDivElement>(null);
+  const ghostPosRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const ghostRafRef = useRef<number | null>(null);
   const [draggingIndex, setDraggingIndex] = useState<number | null>(null);
-  const [ghostPos, setGhostPos] = useState<{ x: number; y: number } | null>(null);
+  const [ghostInitialPos, setGhostInitialPos] = useState<{ x: number; y: number } | null>(null);
   const longPressTimerRef = useRef<number | null>(null);
   const touchStartPosRef = useRef<{ x: number; y: number } | null>(null);
   const isDraggingRef = useRef(false);
@@ -213,7 +216,8 @@ export const CategoryManageSubPage: React.FC = () => {
       isDraggingRef.current = true;
       activeDragIndexRef.current = startIndex;
       setDraggingIndex(startIndex);
-      setGhostPos({ x: clientX, y: clientY });
+      ghostPosRef.current = { x: clientX, y: clientY };
+      setGhostInitialPos({ x: clientX, y: clientY });
       const initialList = [...typeCategories];
       dragListRef.current = initialList;
       setDragList(initialList);
@@ -231,6 +235,8 @@ export const CategoryManageSubPage: React.FC = () => {
       const firstRect = rowElements[0].getBoundingClientRect();
       const rowHeight = firstRect.height || 44;
       const scrollParent = container.closest<HTMLElement>('.overflow-y-auto');
+      const scrollRect = scrollParent?.getBoundingClientRect() ?? null;
+      const initialScrollTop = scrollParent?.scrollTop ?? 0;
       const totalActiveRows = initialList.length;
       let curIdx = startIndex;
 
@@ -239,10 +245,18 @@ export const CategoryManageSubPage: React.FC = () => {
           moveEvt.preventDefault();
         }
         const touch = moveEvt.touches[0];
-        setGhostPos({ x: touch.clientX, y: touch.clientY });
+        ghostPosRef.current = { x: touch.clientX, y: touch.clientY };
+        if (ghostRafRef.current === null) {
+          ghostRafRef.current = requestAnimationFrame(() => {
+            ghostRafRef.current = null;
+            if (ghostRef.current) {
+              const { x, y } = ghostPosRef.current;
+              ghostRef.current.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%) scale(1.04) rotate(-1.2deg)`;
+            }
+          });
+        }
 
-        if (scrollParent) {
-          const scrollRect = scrollParent.getBoundingClientRect();
+        if (scrollParent && scrollRect) {
           if (touch.clientY < scrollRect.top + 56) {
             scrollParent.scrollTop -= 12;
           } else if (touch.clientY > scrollRect.bottom - 56) {
@@ -250,9 +264,8 @@ export const CategoryManageSubPage: React.FC = () => {
           }
         }
 
-        const liveTop =
-          container.querySelector<HTMLElement>('[data-category-row]')?.getBoundingClientRect()
-            .top ?? firstRect.top;
+        const scrollDelta = scrollParent ? scrollParent.scrollTop - initialScrollTop : 0;
+        const liveTop = firstRect.top - scrollDelta;
         const targetIdx = Math.max(
           0,
           Math.min(totalActiveRows - 1, Math.floor((touch.clientY - liveTop) / rowHeight))
@@ -274,6 +287,10 @@ export const CategoryManageSubPage: React.FC = () => {
       };
 
       const detachWindowListeners = () => {
+        if (ghostRafRef.current !== null) {
+          cancelAnimationFrame(ghostRafRef.current);
+          ghostRafRef.current = null;
+        }
         window.removeEventListener('touchmove', onWindowTouchMove);
         window.removeEventListener('touchend', onWindowTouchEnd);
         window.removeEventListener('touchcancel', onWindowTouchEnd);
@@ -287,7 +304,7 @@ export const CategoryManageSubPage: React.FC = () => {
 
         isDraggingRef.current = false;
         setDraggingIndex(null);
-        setGhostPos(null);
+        setGhostInitialPos(null);
         activeDragIndexRef.current = null;
 
         const finalList = dragListRef.current;
@@ -562,19 +579,20 @@ export const CategoryManageSubPage: React.FC = () => {
         </PaperCard>
       </div>
 
-      {ghostPos && draggingCat && typeof document !== 'undefined' &&
+      {ghostInitialPos && draggingCat && typeof document !== 'undefined' &&
         createPortal(
           <div
+            ref={ghostRef}
             style={{
               position: 'fixed',
-              left: `${ghostPos.x}px`,
-              top: `${ghostPos.y}px`,
-              transform: 'translate(-50%, -50%) scale(1.04) rotate(-1.2deg)',
+              left: 0,
+              top: 0,
+              transform: `translate3d(${ghostInitialPos.x}px, ${ghostInitialPos.y}px, 0) translate(-50%, -50%) scale(1.04) rotate(-1.2deg)`,
               width: containerRef.current ? `${containerRef.current.clientWidth}px` : '90vw',
               maxWidth: '92vw',
               zIndex: 9999,
             }}
-            className="pointer-events-none flex items-center justify-between rounded-(--radius-lg) border border-(--rule-strong) bg-(--paper-sheet) px-3.5 py-2.5 opacity-95 shadow-2xl transition-transform duration-75 select-none"
+            className="pointer-events-none flex items-center justify-between rounded-(--radius-lg) border border-(--rule-strong) bg-(--paper-sheet) px-3.5 py-2.5 opacity-95 shadow-2xl will-change-transform select-none"
           >
             <div className="flex min-w-0 flex-1 items-center gap-2.5">
               <IconBadge icon={draggingCat.icon} size="md" tone="solid" />

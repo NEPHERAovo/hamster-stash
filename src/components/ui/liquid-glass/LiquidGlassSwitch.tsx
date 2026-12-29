@@ -12,6 +12,7 @@ import {
   stepViscoelasticControl,
 } from './springPhysics';
 import { getSharedLiquidGlassHost } from './SharedLiquidGlassHost';
+import { acquireRefreshBoost } from '../../../utils/refreshBoost';
 import type { PaperSwitchProps } from '../PaperSwitch';
 
 const TRACK_W = 62;
@@ -44,6 +45,8 @@ export const LiquidGlassSwitch: React.FC<PaperSwitchProps> = ({
   const pressTargetRef = useRef(0);
   const suppressClickRef = useRef(false);
   const dragSideRef = useRef(checked);
+  const dragRectRef = useRef<{ left: number; width: number } | null>(null);
+  const releaseBoostRef = useRef<(() => void) | null>(null);
   const [glActive, setGlActive] = useState(false);
 
   const isDarkRef = useRef(isDark);
@@ -132,10 +135,15 @@ export const LiquidGlassSwitch: React.FC<PaperSwitchProps> = ({
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
     }
+    releaseBoostRef.current?.();
+    releaseBoostRef.current = null;
   }, []);
 
   const runLoop = useCallback(() => {
     if (rafRef.current !== null) return;
+    if (!releaseBoostRef.current) {
+      releaseBoostRef.current = acquireRefreshBoost();
+    }
     lastTimeRef.current = performance.now();
 
     const tick = (now: number) => {
@@ -184,6 +192,8 @@ export const LiquidGlassSwitch: React.FC<PaperSwitchProps> = ({
         s.progressV = 0;
         resetViscoelasticControl(s);
         renderFrame();
+        releaseBoostRef.current?.();
+        releaseBoostRef.current = null;
         return;
       }
 
@@ -241,6 +251,8 @@ export const LiquidGlassSwitch: React.FC<PaperSwitchProps> = ({
 
   const handlePointerDown = (e: React.PointerEvent<HTMLElement>) => {
     if (disabled) return;
+    const rect = rootRef.current?.getBoundingClientRect();
+    dragRectRef.current = rect && rect.width > 0 ? { left: rect.left, width: rect.width } : null;
     pointerIdRef.current = e.pointerId;
     startXRef.current = e.clientX;
     isDraggingRef.current = false;
@@ -264,7 +276,7 @@ export const LiquidGlassSwitch: React.FC<PaperSwitchProps> = ({
       }
     }
     if (!isDraggingRef.current) return;
-    const rect = rootRef.current?.getBoundingClientRect();
+    const rect = dragRectRef.current ?? rootRef.current?.getBoundingClientRect();
     if (!rect || rect.width <= 0) return;
     const rawRatio = (e.clientX - rect.left - THUMB_INSET - REST_THUMB_HALF_W) / (TRACK_W - (THUMB_INSET + REST_THUMB_HALF_W) * 2);
     let bounded = rawRatio;
@@ -287,6 +299,7 @@ export const LiquidGlassSwitch: React.FC<PaperSwitchProps> = ({
     safeReleasePointerCapture(rootRef.current, e.pointerId);
     const wasDrag = isDraggingRef.current;
     pointerIdRef.current = null;
+    dragRectRef.current = null;
     isDraggingRef.current = false;
     pressTargetRef.current = 0;
 

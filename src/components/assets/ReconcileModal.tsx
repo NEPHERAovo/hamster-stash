@@ -199,15 +199,30 @@ export const ReconcileModal: React.FC<ReconcileModalProps> = ({
   isOpen,
   onClose,
 }) => {
-  if (!account) return null;
+  const [cachedAccount, setCachedAccount] = useState<Account | null>(account);
+  const [openSeq, setOpenSeq] = useState(0);
+  const [prevOpen, setPrevOpen] = useState(isOpen);
+
+  if (account && account !== cachedAccount) {
+    setCachedAccount(account);
+  }
+  if (isOpen !== prevOpen) {
+    setPrevOpen(isOpen);
+    if (isOpen) {
+      setOpenSeq((n) => n + 1);
+    }
+  }
+
+  const displayAccount = account ?? cachedAccount;
+  if (!displayAccount) return null;
 
   return (
     <PaperModal
       isOpen={isOpen}
       onClose={onClose}
-      title={`平账校准 · ${account.name}`}
+      title={`平账校准 · ${displayAccount.name}`}
     >
-      {isOpen && <ReconcileForm key={account.id} account={account} onClose={onClose} />}
+      <ReconcileForm key={`${displayAccount.id}-${openSeq}`} account={displayAccount} onClose={onClose} />
     </PaperModal>
   );
 };

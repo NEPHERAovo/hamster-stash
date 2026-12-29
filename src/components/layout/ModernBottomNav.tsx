@@ -82,7 +82,7 @@ export const ModernBottomNav: React.FC<ModernBottomNavProps> = ({
       >
         <div
           className={cn(
-            'pointer-events-auto mx-auto w-full transition-[max-width] duration-200 ease-out',
+            'pointer-events-auto mx-auto w-full',
             resolveDockMaxWidthClass(allTabs.length)
           )}
         >

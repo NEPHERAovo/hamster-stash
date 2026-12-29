@@ -64,7 +64,7 @@ export const BudgetProgressStrip: React.FC<BudgetProgressStripProps> = ({
       <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-(--paper-sunken)">
         <div
           className={cn(
-            'h-full transition-all duration-300',
+            'h-full transition-[width] duration-300',
             plannedPercent > 0 ? 'rounded-l-full' : 'rounded-full',
             isPostedOver || (isOver && plannedPercent === 0)
               ? 'bg-(--color-expense)'
@@ -75,7 +75,7 @@ export const BudgetProgressStrip: React.FC<BudgetProgressStripProps> = ({
         {plannedPercent > 0 && (
           <div
             className={cn(
-              'h-full rounded-r-full transition-all duration-300',
+              'h-full rounded-r-full transition-[width] duration-300',
               isOver ? 'bg-(--color-expense)/45' : 'bg-(--ink-faint)/50'
             )}
             style={{ width: `${plannedPercent}%` }}

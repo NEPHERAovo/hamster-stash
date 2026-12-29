@@ -33,7 +33,7 @@ const OP_BTN_CLASS =
   'keypad-op-btn flex h-13 w-full cursor-pointer touch-none items-center justify-center bg-(--paper-sunken) text-(--ink-secondary) transition-colors hover:bg-(--paper-hover) active:bg-(--paper-sunken) data-[pressed=true]:brightness-95';
 
 const SUBMIT_BTN_CLASS =
-  'active:scale-[0.98] data-[pressed=true]:scale-[0.98] flex h-13 w-full cursor-pointer touch-none items-center justify-center bg-(--btn-primary-bg) font-mono text-xs font-bold tracking-wider text-(--btn-primary-fg) uppercase shadow-xs transition-all hover:opacity-95';
+  'active:scale-[0.98] data-[pressed=true]:scale-[0.98] flex h-13 w-full cursor-pointer touch-none items-center justify-center bg-(--btn-primary-bg) font-mono text-xs font-bold tracking-wider text-(--btn-primary-fg) uppercase shadow-xs transition-[transform,opacity] duration-100 hover:opacity-95';
 
 function isPointInsideElement(el: HTMLElement, clientX: number, clientY: number): boolean {
   const rect = el.getBoundingClientRect();

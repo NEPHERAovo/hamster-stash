@@ -84,8 +84,11 @@ export const SpendingRankList: React.FC<SpendingRankListProps> = ({
                     </div>
                     <div className="h-[3px] w-full max-w-30 overflow-hidden rounded-full bg-(--paper-sunken)">
                       <div
-                        className="h-full rounded-full transition-all duration-300"
-                        style={{ width: `${barWidth}%`, backgroundColor: item.color }}
+                        className="size-full origin-left rounded-full transition-transform duration-300"
+                        style={{
+                          transform: `scaleX(${barWidth / 100})`,
+                          backgroundColor: item.color,
+                        }}
                       />
                     </div>
                   </div>

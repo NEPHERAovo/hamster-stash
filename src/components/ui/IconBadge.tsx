@@ -68,7 +68,7 @@ export const IconBadge: React.FC<IconBadgeProps> = ({
   return (
     <div
       className={cn(
-        'category-badge flex shrink-0 items-center justify-center rounded-(--badge-radius) transition-all duration-150',
+        'category-badge flex shrink-0 items-center justify-center rounded-(--badge-radius) transition-colors duration-150',
         bordered && 'border',
         elevated && 'shadow-2xs',
         SIZE_CONTAINER[size],

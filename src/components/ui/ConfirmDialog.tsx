@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useConfirmStore } from '../../stores/useConfirmStore';
+import { useOverlayStore } from '../../stores/useOverlayStore';
 import { PaperButton } from './PaperButton';
 import { IosHapticSwitchOverlay } from './IosHapticSwitchOverlay';
 import { cn } from '../../utils/cn';
@@ -24,6 +25,14 @@ export const ConfirmDialog: React.FC = () => {
   });
 
   useEffect(() => {
+    if (!mounted || !isOpen) return;
+    useOverlayStore.getState().incrementModal();
+    return () => {
+      useOverlayStore.getState().decrementModal();
+    };
+  }, [mounted, isOpen]);
+
+  useEffect(() => {
     if (!mounted || !isOpen || !options) return;
     const target = options.isDestructive ? cancelBtnRef.current : confirmBtnRef.current;
     target?.focus();
@@ -42,14 +51,14 @@ export const ConfirmDialog: React.FC = () => {
       aria-describedby="confirm-dialog-message"
     >
       <div
-        className="fixed inset-0 bg-black/45 backdrop-blur-[2px] transition-opacity duration-200"
+        className="fixed inset-0 bg-black/45 transition-opacity duration-200"
         onClick={() => handleResolve(false)}
         aria-hidden="true"
       />
 
       <div
         className={cn(
-          'liquid-alert-card relative z-10 w-full max-w-85 scale-100 p-5 shadow-2xl transition-all duration-200',
+          'liquid-alert-card relative z-10 w-full max-w-85 scale-100 p-5 shadow-2xl transition-[transform,opacity] duration-200',
           'paper-card rounded-(--radius-lg) border border-(--rule-hairline) bg-(--paper-sheet)'
         )}
       >

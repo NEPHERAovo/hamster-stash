@@ -9,6 +9,7 @@ import {
 import { PaperButton } from './PaperButton';
 import { PaperIconButton } from './PaperIconButton';
 import { useCloseWatcher } from '../../hooks/useCloseWatcher';
+import { useOverlayStore } from '../../stores/useOverlayStore';
 import {
   dayjs,
   todayDate,
@@ -160,6 +161,14 @@ export const PaperDatePickerModal: React.FC<PaperDatePickerModalProps> = ({
   }, [isOpen, mode, value, rangeValue]);
 
   useCloseWatcher({ isOpen: mounted && isOpen, onClose });
+
+  useEffect(() => {
+    if (!mounted || !isOpen) return;
+    useOverlayStore.getState().incrementModal();
+    return () => {
+      useOverlayStore.getState().decrementModal();
+    };
+  }, [mounted, isOpen]);
 
   const calendarDays = useMemo<CalendarDayCell[]>(() => {
     const startOfMonth = viewMonth.startOf('month');
@@ -481,7 +490,7 @@ export const PaperDatePickerModal: React.FC<PaperDatePickerModalProps> = ({
     >
       <div
         data-testid="date-picker-backdrop"
-        className="fixed inset-0 bg-black/45 backdrop-blur-xs transition-opacity duration-200"
+        className="fixed inset-0 bg-black/45 transition-opacity duration-200"
         onClick={onClose}
         aria-hidden="true"
       />
