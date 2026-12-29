@@ -81,6 +81,21 @@ export function resolveTabLabel(tab: DockTabItem): string {
   return tab.id || tab.path || '';
 }
 
+const PATH2D_CACHE_LIMIT = 128;
+const path2DCache = new Map<string, Path2D>();
+
+export function getCachedPath2D(d: string): Path2D {
+  let cached = path2DCache.get(d);
+  if (!cached) {
+    if (path2DCache.size >= PATH2D_CACHE_LIMIT) {
+      path2DCache.clear();
+    }
+    cached = new Path2D(d);
+    path2DCache.set(d, cached);
+  }
+  return cached;
+}
+
 export function extractSvgPathData(container: HTMLElement | null): string[][] {
   if (!container) return [];
   const svgs = container.querySelectorAll('svg');
@@ -111,7 +126,7 @@ function drawPhosphorPaths(
   ctx.scale(scale, scale);
   ctx.fillStyle = color;
   for (const d of paths) {
-    ctx.fill(new Path2D(d));
+    ctx.fill(getCachedPath2D(d));
   }
   ctx.restore();
   return true;

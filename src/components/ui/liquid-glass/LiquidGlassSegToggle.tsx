@@ -11,6 +11,7 @@ import {
   stepDampedSpring,
   stepViscoelasticControl,
 } from './springPhysics';
+import { getCachedPath2D } from './drawDockTexture';
 import { getSharedLiquidGlassHost } from './SharedLiquidGlassHost';
 import type { SegToggleOption, SegToggleProps } from '../SegToggle';
 
@@ -97,7 +98,7 @@ function paintSegmentedContent<T extends string | number>(
       for (const p of paths) {
         const d = p.getAttribute('d');
         if (d) {
-          ctx.fill(new Path2D(d));
+          ctx.fill(getCachedPath2D(d));
         }
       }
       ctx.restore();
@@ -142,6 +143,7 @@ export function LiquidGlassSegToggle<T extends string | number>({
   const pressTargetRef = useRef(0);
   const suppressClickRef = useRef(false);
   const contentDirtyRef = useRef(true);
+  const contentVersionRef = useRef(0);
   const [glActive, setGlActive] = useState(false);
 
   const isDarkRef = useRef(isDark);
@@ -206,6 +208,7 @@ export function LiquidGlassSegToggle<T extends string | number>({
           dpr,
           dark
         );
+        contentVersionRef.current += 1;
       }
       contentDirtyRef.current = false;
     }
@@ -254,6 +257,7 @@ export function LiquidGlassSegToggle<T extends string | number>({
       trackColor,
       pageColor,
       contentCanvas,
+      contentVersion: contentVersionRef.current,
     });
   }, []);
 

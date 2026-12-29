@@ -1,3 +1,5 @@
+import { getCachedPath2D } from './drawDockTexture';
+
 export interface StripRect {
   left: number;
   top: number;
@@ -13,21 +15,7 @@ const MAX_TRAVERSE_NODES = 140;
 // High-resolution backdrop sampling (1.25x CSS pixels) made fast by tall-band GPU UV scroll caching,
 // so scrolling shifts UVs on the GPU with zero per-frame DOM/CoreGraphics repaints.
 const PROXY_SCALE = 1.25;
-const PATH2D_CACHE_LIMIT = 128;
-const path2DCache = new Map<string, Path2D>();
 let sharedTextRange: Range | null = null;
-
-function getCachedPath2D(d: string): Path2D {
-  let cached = path2DCache.get(d);
-  if (!cached) {
-    if (path2DCache.size >= PATH2D_CACHE_LIMIT) {
-      path2DCache.clear();
-    }
-    cached = new Path2D(d);
-    path2DCache.set(d, cached);
-  }
-  return cached;
-}
 
 function parseCssAlpha(color: string): number {
   if (!color || color === 'transparent' || color === 'rgba(0, 0, 0, 0)') {

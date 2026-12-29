@@ -280,6 +280,7 @@ export interface LiquidControlFrame {
   trackColor: [number, number, number, number];
   pageColor: [number, number, number];
   contentCanvas?: HTMLCanvasElement | null;
+  contentVersion?: number;
 }
 
 const UNIFORM_KEYS = [
@@ -310,6 +311,9 @@ class SharedLiquidGlassHost {
   private readonly contentTex: WebGLTexture;
   private readonly uniforms: Record<ControlUniform, WebGLUniformLocation | null>;
   private readonly blankPixel = new Uint8Array([0, 0, 0, 0]);
+  private lastContentCanvas: HTMLCanvasElement | null = null;
+  private lastContentVersion: number | undefined;
+  private hasBlankTex = true;
 
   private constructor(canvas: HTMLCanvasElement, gl: WebGLRenderingContext, program: WebGLProgram) {
     this.canvas = canvas;
@@ -344,7 +348,7 @@ class SharedLiquidGlassHost {
       depth: false,
       stencil: false,
       premultipliedAlpha: true,
-      preserveDrawingBuffer: true,
+      preserveDrawingBuffer: false,
       powerPreference: 'high-performance',
     };
     let gl: WebGLRenderingContext | null;
@@ -375,25 +379,40 @@ class SharedLiquidGlassHost {
     const pixelW = Math.max(1, Math.round(frame.canvasW * frame.dpr));
     const pixelH = Math.max(1, Math.round(frame.canvasH * frame.dpr));
 
-    if (this.canvas.width !== pixelW || this.canvas.height !== pixelH) {
-      this.canvas.width = pixelW;
-      this.canvas.height = pixelH;
+    if (this.canvas.width < pixelW || this.canvas.height < pixelH) {
+      this.canvas.width = Math.max(this.canvas.width, pixelW);
+      this.canvas.height = Math.max(this.canvas.height, pixelH);
     }
     if (target.width !== pixelW || target.height !== pixelH) {
       target.width = pixelW;
       target.height = pixelH;
     }
 
+    gl.enable(gl.SCISSOR_TEST);
+    gl.scissor(0, 0, pixelW, pixelH);
     gl.viewport(0, 0, pixelW, pixelH);
     gl.useProgram(this.program);
 
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.contentTex);
-    if (frame.contentCanvas && frame.contentCanvas.width > 0 && frame.contentCanvas.height > 0) {
-      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, frame.contentCanvas);
-    } else {
+    if (frame.mode === 'segmented' && frame.contentCanvas && frame.contentCanvas.width > 0 && frame.contentCanvas.height > 0) {
+      const contentChanged =
+        this.hasBlankTex ||
+        frame.contentCanvas !== this.lastContentCanvas ||
+        frame.contentVersion === undefined ||
+        frame.contentVersion !== this.lastContentVersion;
+      if (contentChanged) {
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, frame.contentCanvas);
+        this.lastContentCanvas = frame.contentCanvas;
+        this.lastContentVersion = frame.contentVersion;
+        this.hasBlankTex = false;
+      }
+    } else if (frame.mode === 'segmented' && !this.hasBlankTex) {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, this.blankPixel);
+      this.lastContentCanvas = null;
+      this.lastContentVersion = undefined;
+      this.hasBlankTex = true;
     }
 
     gl.uniform2f(this.uniforms.uResolution, pixelW, pixelH);
@@ -444,7 +463,18 @@ class SharedLiquidGlassHost {
     const ctx2d = target.getContext('2d');
     if (!ctx2d) return false;
     ctx2d.clearRect(0, 0, pixelW, pixelH);
-    ctx2d.drawImage(this.canvas, 0, 0, pixelW, pixelH);
+    // WebGL viewport (0, 0) sits at bottom-left, so top-down drawImage reads from height - pixelH.
+    ctx2d.drawImage(
+      this.canvas,
+      0,
+      this.canvas.height - pixelH,
+      pixelW,
+      pixelH,
+      0,
+      0,
+      pixelW,
+      pixelH
+    );
     return true;
   }
 }

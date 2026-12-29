@@ -214,7 +214,19 @@ export function attachDockEnvironmentListeners(
   let mutationTimer: number | null = null;
   if (typeof MutationObserver !== 'undefined') {
     const observeTarget = document.getElementById('root') || document.body;
-    mutationObserver = new MutationObserver(() => {
+    const isIrrelevantMutationTarget = (node: Node): boolean => {
+      const el = node instanceof Element ? node : node.parentElement;
+      if (!el || !el.isConnected) return true;
+      if (dockShell.contains(el)) return true;
+      return Boolean(
+        el.closest(
+          '#dock-shell, [data-tab-panel-active="false"], .hidden, [role="dialog"], .liquid-toast-pill'
+        )
+      );
+    };
+    mutationObserver = new MutationObserver((mutations) => {
+      const hasRelevantMutation = mutations.some((m) => !isIrrelevantMutationTarget(m.target));
+      if (!hasRelevantMutation) return;
       if (mutationTimer !== null) {
         window.clearTimeout(mutationTimer);
       }
