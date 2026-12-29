@@ -91,7 +91,6 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
   });
   const cachedDockRectRef = useRef({ left: 0, top: 0, width: 0, height: 0 });
   const backdropBandRef = useRef(createDockBackdropBandState());
-  const lastBackdropOffsetYRef = useRef(0);
   const scheduleRenderRef = useRef<(() => void) | null>(null);
   const isRestoringContextRef = useRef(false);
   const velocityTrackerRef = useRef(new VelocityTracker(85));
@@ -154,7 +153,6 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
           const r = dockShell.getBoundingClientRect();
           cachedDockRectRef.current = { left: r.left, top: r.top, width: r.width, height: r.height };
           texturesDirtyRef.current = true;
-          backdropBandRef.current.valid = false;
           backdropTimingRef.current.dirty = true;
           scheduleRenderRef.current?.();
         }
@@ -314,9 +312,9 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
             valid: backdropBandRef.current.valid,
             luma: backdropTimingRef.current.luma,
             scaleY: backdropBandRef.current.valid
-              ? canvasH / Math.max(1, backdropBandRef.current.bandHeight)
+              ? backdropBandRef.current.stripH / Math.max(1, backdropBandRef.current.bandHeight)
               : 1,
-            offsetY: backdropBandRef.current.valid ? lastBackdropOffsetYRef.current : 0,
+            offsetY: backdropBandRef.current.valid ? backdropBandRef.current.lastOffsetY : 0,
             isScrollingBackdrop: false,
             trackingBackdrop: false,
           }
@@ -335,9 +333,6 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
             timing: backdropTimingRef.current,
             canCapture: true,
           });
-      if (sampledBackdrop.valid) {
-        lastBackdropOffsetYRef.current = sampledBackdrop.offsetY;
-      }
       if (sampledBackdrop.captured) {
         renderer.uploadBackdropCanvas(backdropCanvas);
       }

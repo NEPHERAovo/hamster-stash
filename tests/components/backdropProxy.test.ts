@@ -217,4 +217,85 @@ describe('paintBackdropStrip', () => {
     expect(backdropCtx.drawImage).toHaveBeenCalledTimes(1);
     expect(backdropCtx.clip).toHaveBeenCalledTimes(1);
   });
+
+  it('holds previous scaleY and offsetY when tab switch pauses capture', () => {
+    const tabA = document.createElement('div');
+    tabA.className = 'main-scroll-content';
+    tabA.scrollTop = 120;
+    const tabB = document.createElement('div');
+    tabB.className = 'main-scroll-content';
+    tabB.scrollTop = 0;
+    const dockShell = document.createElement('div');
+    dockShell.id = 'dock-shell';
+    document.body.appendChild(tabA);
+    document.body.appendChild(dockShell);
+
+    const rootRect = {
+      left: 0,
+      top: 0,
+      right: 390,
+      bottom: 844,
+      width: 390,
+      height: 844,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    };
+    const emptyRect = { ...rootRect, width: 0, height: 0, right: 0, bottom: 0 };
+    vi.spyOn(tabA, 'getBoundingClientRect').mockReturnValue(rootRect);
+    vi.spyOn(tabB, 'getBoundingClientRect').mockReturnValue(emptyRect);
+
+    const backdropCanvas = document.createElement('canvas');
+    const backdropCtx = createMockCanvasContext();
+    const band = createDockBackdropBandState();
+    const timing = {
+      dirty: true,
+      trackUntil: 0,
+      scrollTrackUntil: 0,
+      pauseUntil: 0,
+      lastPassiveCapture: 0,
+      luma: 0.92,
+    };
+    const rect = { left: 40, top: 720, width: 276, height: 58 };
+
+    const initial = sampleDockBackdropFrame({
+      now: 100,
+      rect,
+      padX: 24,
+      padY: 20,
+      isDark: false,
+      dockShell,
+      backdropCanvas,
+      backdropCtx,
+      band,
+      timing,
+      canCapture: true,
+    });
+    expect(initial.captured).toBe(true);
+    expect(initial.scaleY).toBeLessThan(0.2);
+
+    document.body.appendChild(tabB);
+    vi.spyOn(tabA, 'getBoundingClientRect').mockReturnValue(emptyRect);
+    vi.spyOn(tabB, 'getBoundingClientRect').mockReturnValue(rootRect);
+    timing.dirty = true;
+    timing.pauseUntil = 180;
+    timing.trackUntil = 580;
+
+    const pausedSwitch = sampleDockBackdropFrame({
+      now: 130,
+      rect,
+      padX: 24,
+      padY: 20,
+      isDark: false,
+      dockShell,
+      backdropCanvas,
+      backdropCtx,
+      band,
+      timing,
+      canCapture: true,
+    });
+    expect(pausedSwitch.captured).toBe(false);
+    expect(pausedSwitch.scaleY).toBe(initial.scaleY);
+    expect(pausedSwitch.offsetY).toBe(initial.offsetY);
+  });
 });

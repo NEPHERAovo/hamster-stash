@@ -16,6 +16,7 @@ export interface DockBackdropBandState {
   scrollVelPerFrame: number;
   overscanTop: number;
   bandHeight: number;
+  lastOffsetY: number;
   stripW: number;
   stripH: number;
   isDark: boolean;
@@ -41,6 +42,7 @@ export function createDockBackdropBandState(): DockBackdropBandState {
     scrollVelPerFrame: 0,
     overscanTop: 0,
     bandHeight: 1,
+    lastOffsetY: 0,
     stripW: 1,
     stripH: 1,
     isDark: false,
@@ -263,6 +265,8 @@ export function sampleDockBackdropFrame(
     timing.lastPassiveCapture = now;
 
     const liveDeltaAfter = currentScrollTop - capturedScrollTop;
+    const nextOffsetY = (overscanTop + liveDeltaAfter) / Math.max(1, bandHeight);
+    band.lastOffsetY = nextOffsetY;
     return {
       captured: true,
       valid: true,
@@ -273,13 +277,23 @@ export function sampleDockBackdropFrame(
       bandHeight,
       luma,
       scaleY: canvasH / Math.max(1, bandHeight),
-      offsetY: (overscanTop + liveDeltaAfter) / Math.max(1, bandHeight),
+      offsetY: nextOffsetY,
       isScrollingBackdrop,
       trackingBackdrop,
     };
   }
 
   const liveScrollDelta = bandMatches ? currentScrollTop - band.capturedScrollTop : 0;
+  // Hold the previous band's UV window when switching tabs/themes while capture is paused,
+  // otherwise scaleY collapses to 1.0 and squashes the entire 638px overscan strip into the dock.
+  const holdScaleY = band.valid ? band.stripH / Math.max(1, band.bandHeight) : 1.0;
+  const holdOffsetY = band.valid ? band.lastOffsetY : 0.0;
+  const nextOffsetY = bandMatches
+    ? (band.overscanTop + liveScrollDelta) / Math.max(1, band.bandHeight)
+    : holdOffsetY;
+  if (bandMatches) {
+    band.lastOffsetY = nextOffsetY;
+  }
 
   return {
     captured: false,
@@ -290,10 +304,8 @@ export function sampleDockBackdropFrame(
     overscanTop: band.overscanTop,
     bandHeight: band.bandHeight,
     luma: timing.luma,
-    scaleY: bandMatches ? canvasH / Math.max(1, band.bandHeight) : 1.0,
-    offsetY: bandMatches
-      ? (band.overscanTop + liveScrollDelta) / Math.max(1, band.bandHeight)
-      : 0.0,
+    scaleY: bandMatches ? canvasH / Math.max(1, band.bandHeight) : holdScaleY,
+    offsetY: nextOffsetY,
     isScrollingBackdrop,
     trackingBackdrop,
   };
