@@ -1,4 +1,4 @@
-import { isSandboxModeActive } from '../../core/db/schema';
+import { isSandboxModeActive, STORES } from '../../core/db/schema';
 import {
   DEFAULT_ACCOUNTS,
   DEFAULT_CATEGORIES,
@@ -24,42 +24,89 @@ export class SeedService {
   }
 
   async ensureSeeded(): Promise<void> {
-    const now = new Date().toISOString();
+    const sandbox = isSandboxModeActive();
     const [existingCats, existingAccts, existingTxs] = await Promise.all([
       this.catRepo.findAllRaw(),
       this.acctRepo.findAllRaw(),
-      isSandboxModeActive() ? this.txRepo.findAllRaw() : Promise.resolve([]),
+      sandbox ? this.txRepo.findAllRaw() : Promise.resolve([]),
     ]);
 
-    await this.seedCategories(existingCats);
-    await this.seedAccounts(existingAccts.length);
+    const missingCategories = this.computeMissingCategories(existingCats);
+    const needDefaultAccounts = existingAccts.length === 0;
+    const needSandboxSeed = sandbox && existingTxs.length === 0;
 
-    if (isSandboxModeActive() && existingTxs.length === 0) {
-      await this.seedSandboxData(
-        new Set(existingAccts.map((a) => a.id)),
-        now
-      );
-    }
-  }
-
-  private async seedCategories(
-    existingCategories: Array<Category & Partial<StoredEntity>>
-  ): Promise<void> {
-    if (existingCategories.length === 0) {
-      for (const cat of DEFAULT_CATEGORIES) {
-        await this.catRepo.create({
-          ...cat,
-          createdAt: DEFAULT_SEED_TIMESTAMP,
-          updatedAt: DEFAULT_SEED_TIMESTAMP,
-        });
-      }
+    if (missingCategories.length === 0 && !needDefaultAccounts && !needSandboxSeed) {
       return;
     }
 
+    const now = new Date().toISOString();
+    const storesToWrite: string[] = [];
+    if (missingCategories.length > 0) storesToWrite.push(STORES.CATEGORIES);
+    if (needDefaultAccounts || needSandboxSeed) storesToWrite.push(STORES.ACCOUNTS);
+    if (needSandboxSeed) storesToWrite.push(STORES.TRANSACTIONS);
+
+    await this.catRepo.runInTransaction(storesToWrite, async (tx) => {
+      const catRepo = this.catRepo.withTransaction(tx);
+      const acctRepo = this.acctRepo.withTransaction(tx);
+      const txRepo = this.txRepo.withTransaction(tx);
+
+      if (missingCategories.length > 0) {
+        await Promise.all(missingCategories.map((cat) => catRepo.create(cat)));
+      }
+
+      if (needDefaultAccounts) {
+        await Promise.all(
+          DEFAULT_ACCOUNTS.map((acct) =>
+            acctRepo.create({
+              ...acct,
+              createdAt: DEFAULT_SEED_TIMESTAMP,
+              updatedAt: DEFAULT_SEED_TIMESTAMP,
+            })
+          )
+        );
+      }
+
+      if (needSandboxSeed) {
+        const existingAcctIds = new Set(existingAccts.map((a) => a.id));
+        if (needDefaultAccounts) {
+          for (const acct of DEFAULT_ACCOUNTS) {
+            existingAcctIds.add(acct.id);
+          }
+        }
+        const { sampleAccounts, sampleTransactions } = getSandboxSeedData(now);
+
+        for (const acct of sampleAccounts) {
+          if (existingAcctIds.has(acct.id)) {
+            const activeAcct = await acctRepo.findById(acct.id);
+            if (activeAcct) {
+              await acctRepo.update(acct.id, acct);
+            }
+          } else {
+            await acctRepo.create(acct);
+          }
+        }
+
+        await Promise.all(sampleTransactions.map((sampleTx) => txRepo.create(sampleTx)));
+      }
+    });
+  }
+
+  private computeMissingCategories(
+    existingCategories: Array<Category & Partial<StoredEntity>>
+  ): Array<Category & { createdAt: string; updatedAt: string }> {
+    if (existingCategories.length === 0) {
+      return DEFAULT_CATEGORIES.map((cat) => ({
+        ...cat,
+        createdAt: DEFAULT_SEED_TIMESTAMP,
+        updatedAt: DEFAULT_SEED_TIMESTAMP,
+      }));
+    }
+
     const existingIds = new Set(existingCategories.map((item) => item.id));
+    const missing: Array<Category & { createdAt: string; updatedAt: string }> = [];
     for (const cat of DEFAULT_CATEGORIES) {
       if (!existingIds.has(cat.id)) {
-        await this.catRepo.create({
+        missing.push({
           ...cat,
           isArchived: cat.isArchived ?? true,
           createdAt: DEFAULT_SEED_TIMESTAMP,
@@ -67,35 +114,6 @@ export class SeedService {
         });
       }
     }
-  }
-
-  private async seedAccounts(existingCount: number): Promise<void> {
-    if (existingCount > 0) return;
-    for (const acct of DEFAULT_ACCOUNTS) {
-      await this.acctRepo.create({
-        ...acct,
-        createdAt: DEFAULT_SEED_TIMESTAMP,
-        updatedAt: DEFAULT_SEED_TIMESTAMP,
-      });
-    }
-  }
-
-  private async seedSandboxData(existingAcctIds: Set<string>, now: string): Promise<void> {
-    const { sampleAccounts, sampleTransactions } = getSandboxSeedData(now);
-
-    for (const acct of sampleAccounts) {
-      if (existingAcctIds.has(acct.id)) {
-        const activeAcct = await this.acctRepo.findById(acct.id);
-        if (activeAcct) {
-          await this.acctRepo.update(acct.id, acct);
-        }
-      } else {
-        await this.acctRepo.create(acct);
-      }
-    }
-
-    for (const tx of sampleTransactions) {
-      await this.txRepo.create(tx);
-    }
+    return missing;
   }
 }

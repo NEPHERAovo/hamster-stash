@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { Account } from '../types/account';
+import { isCreditAccount, type Account } from '../types/account';
 import { core } from '../core';
 import type {
   CreateAccountInput,
@@ -22,7 +22,7 @@ interface AccountState {
 
 let accountLoadSeq = 0;
 
-export const useAccountStore = create<AccountState>((set) => ({
+export const useAccountStore = create<AccountState>((set, get) => ({
   accounts: [],
   activeAccountId: null,
   loading: false,
@@ -72,6 +72,21 @@ export const useAccountStore = create<AccountState>((set) => ({
   },
 
   runAutoRepay: async () => {
+    const loadedAccounts = get().accounts;
+    if (
+      loadedAccounts.length > 0 &&
+      !loadedAccounts.some(
+        (acct) =>
+          isCreditAccount(acct) &&
+          !acct.isArchived &&
+          acct.autoRepay &&
+          acct.billingDay &&
+          acct.repaymentDay &&
+          acct.repaymentAccountId
+      )
+    ) {
+      return 0;
+    }
     await core.init();
     const result = await core.creditAutoRepayService.runAutoRepayIfNeeded();
     if (result.createdCount > 0) {

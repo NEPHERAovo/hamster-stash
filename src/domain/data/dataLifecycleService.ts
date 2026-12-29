@@ -19,11 +19,13 @@ import type { Category } from '../../types/category';
 import type { Transaction } from '../../types/transaction';
 
 const SNAPSHOT_VERSION = '4.0.0';
+const NORMALIZATION_MARKER_KEY = 'schema_normalized_v1';
 
 export const LOCAL_ONLY_SETTING_KEYS = new Set<string>([
   'webdav_config',
   'webdav_sync_base',
   'webdav_sync_rollback_snapshots',
+  NORMALIZATION_MARKER_KEY,
 ]);
 
 function filterActive<T extends StoredEntity>(
@@ -202,6 +204,14 @@ export class DataLifecycleService {
   }
 
   async normalizeStoredIdsIfNeeded(): Promise<boolean> {
+    const marker = await this.adapter.get<StoredEntity & { done?: boolean }>(
+      STORES.SETTINGS,
+      NORMALIZATION_MARKER_KEY
+    );
+    if (marker?.done) {
+      return false;
+    }
+
     const targetStores = [
       STORES.TRANSACTIONS,
       STORES.ACCOUNTS,
@@ -211,10 +221,12 @@ export class DataLifecycleService {
     ];
 
     return this.adapter.runInTransaction(targetStores, async (tx) => {
-      const transactions = await tx.getAll<Transaction>(STORES.TRANSACTIONS);
-      const accounts = await tx.getAll<Account>(STORES.ACCOUNTS);
-      const categories = await tx.getAll<Category>(STORES.CATEGORIES);
-      const pluginData = await tx.getAll<StoredEntity>(STORES.PLUGIN_DATA);
+      const [transactions, accounts, categories, pluginData] = await Promise.all([
+        tx.getAll<Transaction>(STORES.TRANSACTIONS),
+        tx.getAll<Account>(STORES.ACCOUNTS),
+        tx.getAll<Category>(STORES.CATEGORIES),
+        tx.getAll<StoredEntity>(STORES.PLUGIN_DATA),
+      ]);
 
       const { data: normalized, changed } = normalizeDataIds({
         version: SNAPSHOT_VERSION,
@@ -229,7 +241,19 @@ export class DataLifecycleService {
         },
       });
 
-      if (!changed) return false;
+      const now = new Date().toISOString();
+      const markNormalized = () =>
+        tx.put(STORES.SETTINGS, {
+          id: NORMALIZATION_MARKER_KEY,
+          done: true,
+          createdAt: now,
+          updatedAt: now,
+        } as StoredEntity);
+
+      if (!changed) {
+        await markNormalized();
+        return false;
+      }
 
       await this.reconcileEntityStore(
         tx,
@@ -265,6 +289,7 @@ export class DataLifecycleService {
       if (existingBase && !hasValidV2Base) {
         await tx.remove(STORES.SETTINGS, 'webdav_sync_base');
       }
+      await markNormalized();
       return true;
     });
   }
@@ -386,6 +411,12 @@ export class DataLifecycleService {
       for (const preserved of preservedLocalSettings) {
         await tx.put(STORES.SETTINGS, preserved);
       }
+      await tx.put(STORES.SETTINGS, {
+        id: NORMALIZATION_MARKER_KEY,
+        done: true,
+        createdAt: now,
+        updatedAt: now,
+      } as StoredEntity);
 
       await tx.clearStore(STORES.PLUGIN_DATA);
       for (const item of (normalized.plugins?.data as StoredEntity[]) || []) {

@@ -2,6 +2,7 @@ import type { AccountRepository } from '../../core/repositories/AccountRepositor
 import type { TransactionRepository } from '../../core/repositories/TransactionRepository';
 import { STORES } from '../../core/db/schema';
 import { isCreditAccount } from '../../types/account';
+import type { StoredEntity } from '../../types/adapter';
 import type { Transaction } from '../../types/transaction';
 import { dayjs, todayDate } from '../../utils/date';
 import {
@@ -38,12 +39,25 @@ export class CreditAutoRepayService {
   }
 
   private async executeAutoRepay(asOfDate: string): Promise<AutoRepayRunResult> {
+    const precheckAccounts = await this.acctRepo.findAll();
+    const hasEligibleCredit = precheckAccounts.some(
+      (acct) =>
+        isCreditAccount(acct) &&
+        !acct.isArchived &&
+        acct.autoRepay &&
+        acct.billingDay &&
+        acct.repaymentDay &&
+        acct.repaymentAccountId
+    );
+    if (!hasEligibleCredit) {
+      return { createdCount: 0, createdTransactions: [] };
+    }
+
     return this.txRepo.runInTransaction([STORES.ACCOUNTS, STORES.TRANSACTIONS], async (tx) => {
       const acctRepo = this.acctRepo.withTransaction(tx);
       const txRepo = this.txRepo.withTransaction(tx);
-      const accounts = await acctRepo.findAll();
-      const rawTxs = await txRepo.findAllRaw();
-      const activeTxs = await txRepo.findAll();
+      const [accounts, rawTxs] = await Promise.all([acctRepo.findAll(), txRepo.findAllRaw()]);
+      const activeTxs = rawTxs.filter((t) => !(t as Transaction & Partial<StoredEntity>).deletedAt);
       const acctMap = new Map(accounts.map((a) => [a.id, a]));
       const createdTransactions: Transaction[] = [];
 

@@ -1,13 +1,22 @@
-import React, { useMemo } from 'react';
+import React, { Suspense, lazy, useMemo, useRef } from 'react';
 import { AddTransactionModal } from './AddTransactionModal';
-import { TransferModal } from '../assets/TransferModal';
-import { ReconcileModal } from '../assets/ReconcileModal';
-import { ReconcileRecordModal } from '../assets/ReconcileRecordModal';
-import { BudgetConfigModal } from '../stats/BudgetConfigModal';
 import { useLedgerStore } from '../../stores/useLedgerStore';
 import { useAccountStore } from '../../stores/useAccountStore';
 import { usePreferenceStore } from '../../stores/usePreferenceStore';
 import { useOverlayStore } from '../../stores/useOverlayStore';
+
+const TransferModal = lazy(() =>
+  import('../assets/TransferModal').then((m) => ({ default: m.TransferModal }))
+);
+const ReconcileModal = lazy(() =>
+  import('../assets/ReconcileModal').then((m) => ({ default: m.ReconcileModal }))
+);
+const ReconcileRecordModal = lazy(() =>
+  import('../assets/ReconcileRecordModal').then((m) => ({ default: m.ReconcileRecordModal }))
+);
+const BudgetConfigModal = lazy(() =>
+  import('../stats/BudgetConfigModal').then((m) => ({ default: m.BudgetConfigModal }))
+);
 
 export interface TransactionModalHostProps {
   onTransactionCreated?: (txId: string, txDate?: string) => void;
@@ -70,6 +79,16 @@ export const TransactionModalHost: React.FC<TransactionModalHostProps> = ({
     [inspectingReconcileTx, accounts]
   );
 
+  const hasOpenedBudgetRef = useRef(false);
+  const hasOpenedReconcileRef = useRef(false);
+  const hasOpenedReconcileRecordRef = useRef(false);
+  const hasOpenedTransferRef = useRef(false);
+
+  if (budgetModalTarget) hasOpenedBudgetRef.current = true;
+  if (reconcileAccount) hasOpenedReconcileRef.current = true;
+  if (inspectingReconcileTx) hasOpenedReconcileRecordRef.current = true;
+  if (transferRequest) hasOpenedTransferRef.current = true;
+
   return (
     <>
       <AddTransactionModal
@@ -84,61 +103,77 @@ export const TransactionModalHost: React.FC<TransactionModalHostProps> = ({
         }}
       />
 
-      <BudgetConfigModal
-        isOpen={Boolean(budgetModalTarget)}
-        onClose={closeBudgetModal}
-        targetMonth={budgetModalTarget?.month ?? currentMonth}
-        monthlyBudgetCents={monthlyBudgetCents}
-        monthlyBudgetOverrides={monthlyBudgetOverrides}
-        currentExpenseCents={budgetModalTarget?.expenseCents ?? 0}
-        plannedExpenseCents={budgetModalTarget?.plannedExpenseCents ?? 0}
-        onSave={saveBudgetConfig}
-      />
+      {hasOpenedBudgetRef.current && (
+        <Suspense fallback={null}>
+          <BudgetConfigModal
+            isOpen={Boolean(budgetModalTarget)}
+            onClose={closeBudgetModal}
+            targetMonth={budgetModalTarget?.month ?? currentMonth}
+            monthlyBudgetCents={monthlyBudgetCents}
+            monthlyBudgetOverrides={monthlyBudgetOverrides}
+            currentExpenseCents={budgetModalTarget?.expenseCents ?? 0}
+            plannedExpenseCents={budgetModalTarget?.plannedExpenseCents ?? 0}
+            onSave={saveBudgetConfig}
+          />
+        </Suspense>
+      )}
 
-      <ReconcileModal
-        account={reconcileAccount}
-        isOpen={Boolean(reconcileAccount)}
-        onClose={closeReconcileModal}
-      />
+      {hasOpenedReconcileRef.current && (
+        <Suspense fallback={null}>
+          <ReconcileModal
+            account={reconcileAccount}
+            isOpen={Boolean(reconcileAccount)}
+            onClose={closeReconcileModal}
+          />
+        </Suspense>
+      )}
 
-      <ReconcileRecordModal
-        transaction={inspectingReconcileTx}
-        account={inspectingReconcileAccount}
-        isOpen={Boolean(inspectingReconcileTx)}
-        onClose={closeReconcileRecordModal}
-        onDelete={async (txId) => {
-          await useLedgerStore.getState().deleteTransaction(txId);
-        }}
-        onReconcileAgain={(acct) => openReconcileModal(acct.id)}
-      />
+      {hasOpenedReconcileRecordRef.current && (
+        <Suspense fallback={null}>
+          <ReconcileRecordModal
+            transaction={inspectingReconcileTx}
+            account={inspectingReconcileAccount}
+            isOpen={Boolean(inspectingReconcileTx)}
+            onClose={closeReconcileRecordModal}
+            onDelete={async (txId) => {
+              await useLedgerStore.getState().deleteTransaction(txId);
+            }}
+            onReconcileAgain={(acct) => openReconcileModal(acct.id)}
+          />
+        </Suspense>
+      )}
 
-      <TransferModal
-        isOpen={Boolean(transferRequest)}
-        editingTransaction={editingTransferTx}
-        defaultFromAccountId={transferRequest?.defaultFromId}
-        defaultToAccountId={transferRequest?.defaultToId}
-        accounts={accounts}
-        onClose={closeTransferModal}
-        onConfirm={async (input) => {
-          const payload = {
-            type: 'transfer' as const,
-            amount: input.amountCents,
-            accountId: input.fromAccountId,
-            toAccountId: input.toAccountId,
-            date: input.date,
-            note: input.note,
-            categoryId: 'cat_transfer',
-          };
-          if (editingTransferTx) {
-            await useLedgerStore.getState().updateTransaction(editingTransferTx.id, payload);
-          } else {
-            await useLedgerStore.getState().recordTransaction(payload);
-          }
-        }}
-        onDelete={async (id) => {
-          await useLedgerStore.getState().deleteTransaction(id);
-        }}
-      />
+      {hasOpenedTransferRef.current && (
+        <Suspense fallback={null}>
+          <TransferModal
+            isOpen={Boolean(transferRequest)}
+            editingTransaction={editingTransferTx}
+            defaultFromAccountId={transferRequest?.defaultFromId}
+            defaultToAccountId={transferRequest?.defaultToId}
+            accounts={accounts}
+            onClose={closeTransferModal}
+            onConfirm={async (input) => {
+              const payload = {
+                type: 'transfer' as const,
+                amount: input.amountCents,
+                accountId: input.fromAccountId,
+                toAccountId: input.toAccountId,
+                date: input.date,
+                note: input.note,
+                categoryId: 'cat_transfer',
+              };
+              if (editingTransferTx) {
+                await useLedgerStore.getState().updateTransaction(editingTransferTx.id, payload);
+              } else {
+                await useLedgerStore.getState().recordTransaction(payload);
+              }
+            }}
+            onDelete={async (id) => {
+              await useLedgerStore.getState().deleteTransaction(id);
+            }}
+          />
+        </Suspense>
+      )}
     </>
   );
 };

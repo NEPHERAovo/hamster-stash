@@ -3,10 +3,15 @@ import { ForkKnifeIcon as ForkKnife, CoffeeIcon as Coffee, BowlFoodIcon as BowlF
 
 export type CategoryIconProps = PhosphorIconProps;
 
+const adaptedIconCache = new WeakMap<PhosphorIconType, React.FC<CategoryIconProps>>();
+
 function adapt(IconComp: PhosphorIconType): React.FC<CategoryIconProps> {
-  return function AdaptedIcon({ weight = 'duotone', ...props }: CategoryIconProps) {
-    return React.createElement(IconComp, { weight, ...props });
-  };
+  const cached = adaptedIconCache.get(IconComp);
+  if (cached) return cached;
+  const AdaptedIcon: React.FC<CategoryIconProps> = ({ weight = 'duotone', ...props }) =>
+    React.createElement(IconComp, { weight, ...props });
+  adaptedIconCache.set(IconComp, AdaptedIcon);
+  return AdaptedIcon;
 }
 
 const ICON_MAP: Record<string, React.FC<CategoryIconProps>> = {

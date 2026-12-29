@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { core } from '../core';
 import { getScopedStorageKey } from '../core/db/schema';
 import type { StoredEntity } from '../types/adapter';
+import { ensurePaperFontsLoaded } from '../utils/paperFonts';
 
 export type UiStyle = 'paper' | 'modern';
 export type ColorMode = 'light' | 'dark' | 'auto';
@@ -147,6 +148,9 @@ const getSystemPrefersDark = (): boolean => {
 };
 
 const applyUiStyleToDOM = (uiStyle: UiStyle) => {
+  if (uiStyle === 'paper') {
+    ensurePaperFontsLoaded();
+  }
   if (typeof document !== 'undefined') {
     document.documentElement.dataset.uiStyle = uiStyle;
     document.body.dataset.uiStyle = uiStyle;

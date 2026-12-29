@@ -270,6 +270,24 @@ export const usePreferenceStore = create<PreferenceState>((set, get) => {
                 ? sanitizeMonthlyBudgetOverrides(record.monthlyBudgetOverrides)
                 : get().monthlyBudgetOverrides,
           };
+          const cur = get();
+          const curOverrides = cur.monthlyBudgetOverrides;
+          const nextOverrides = updated.monthlyBudgetOverrides;
+          const curKeys = Object.keys(curOverrides);
+          const nextKeys = Object.keys(nextOverrides);
+          const overridesEqual =
+            curKeys.length === nextKeys.length &&
+            nextKeys.every((k) => curOverrides[k] === nextOverrides[k]);
+          if (
+            cur.majorThresholdYuan === updated.majorThresholdYuan &&
+            cur.isReimbursementEnabled === updated.isReimbursementEnabled &&
+            cur.isAmortizationEnabled === updated.isAmortizationEnabled &&
+            cur.isBudgetEnabled === updated.isBudgetEnabled &&
+            cur.monthlyBudgetCents === updated.monthlyBudgetCents &&
+            overridesEqual
+          ) {
+            return;
+          }
           writeLocalPreferences(updated);
           set(updated);
         }

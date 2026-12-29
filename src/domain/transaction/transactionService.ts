@@ -840,6 +840,17 @@ export class TransactionService {
   }
 
   async postDuePlannedTransactions(asOfDate: string = todayDate()): Promise<number> {
+    const existing = await this.txRepo.findAllRaw();
+    const hasDue = existing.some(
+      (item) =>
+        !(item as Transaction & { deletedAt?: string }).deletedAt &&
+        item.isPlanned &&
+        item.date <= asOfDate
+    );
+    if (!hasDue) {
+      return 0;
+    }
+
     return this.txRepo.runInTransaction(
       [STORES.ACCOUNTS, STORES.TRANSACTIONS],
       async (tx) => {

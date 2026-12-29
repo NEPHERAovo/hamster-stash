@@ -1,9 +1,7 @@
-import React, { startTransition, useEffect, useState, useRef, useMemo } from 'react';
+import React, { Suspense, lazy, startTransition, useEffect, useState, useRef, useMemo } from 'react';
 import { AppShell, PageHeader, BottomNav, type NavTab } from './components/layout';
 import { LedgerTabView } from './components/ledger/LedgerTabView';
 import { TransactionModalHost } from './components/ledger/TransactionModalHost';
-import { StatsView } from './components/stats';
-import { AssetsTabView } from './components/assets/AssetsTabView';
 import { Toast } from './components/ui/Toast';
 import { ConfirmDialog } from './components/ui/ConfirmDialog';
 import { PwaUpdateBanner } from './components/ui/PwaUpdateBanner';
@@ -28,6 +26,13 @@ import type { Transaction } from './types/transaction';
 import type { Category } from './types/category';
 import type { Account } from './types/account';
 
+const StatsView = lazy(() =>
+  import('./components/stats/StatsView').then((m) => ({ default: m.StatsView }))
+);
+const AssetsTabView = lazy(() =>
+  import('./components/assets/AssetsTabView').then((m) => ({ default: m.AssetsTabView }))
+);
+
 interface StatsTabPanelProps {
   active: boolean;
   transactions: Transaction[];
@@ -45,12 +50,14 @@ const StatsTabPanel = React.memo<StatsTabPanelProps>(
           : 'hidden'
       }
     >
-      <StatsView
-        allTransactions={transactions}
-        categories={categories}
-        accounts={accounts}
-        showPageHeader
-      />
+      <Suspense fallback={null}>
+        <StatsView
+          allTransactions={transactions}
+          categories={categories}
+          accounts={accounts}
+          showPageHeader
+        />
+      </Suspense>
     </div>
   ),
   (prev, next) => !prev.active && !next.active
@@ -232,10 +239,12 @@ export function App() {
         {visitedTabs.includes('stats') && <StatsTabHost active={currentTab === 'stats'} />}
 
         {visitedTabs.includes('assets') && (
-          <AssetsTabView
-            active={currentTab === 'assets'}
-            createAccountTrigger={createAccountTrigger}
-          />
+          <Suspense fallback={null}>
+            <AssetsTabView
+              active={currentTab === 'assets'}
+              createAccountTrigger={createAccountTrigger}
+            />
+          </Suspense>
         )}
 
         {activeNavTab && (

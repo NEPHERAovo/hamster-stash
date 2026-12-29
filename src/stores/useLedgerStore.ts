@@ -8,7 +8,7 @@ import type {
   PendingSettlementSummary,
 } from '../domain/transaction/transactionService';
 import { useAccountStore } from './useAccountStore';
-import { currentYearMonth } from '../utils/date';
+import { currentYearMonth, todayDate } from '../utils/date';
 
 interface LedgerState {
   currentMonth: string;
@@ -183,6 +183,14 @@ export const useLedgerStore = create<LedgerState>((set, get) => {
     },
 
     postDuePlannedTransactions: async () => {
+      const state = get();
+      if (state.isInitialLoaded) {
+        const today = todayDate();
+        const hasDue = state.transactions.some((item) => item.isPlanned && item.date <= today);
+        if (!hasDue) {
+          return 0;
+        }
+      }
       await core.init();
       const postedCount = await core.txService.postDuePlannedTransactions();
       if (postedCount > 0) {

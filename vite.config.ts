@@ -83,7 +83,13 @@ export default defineConfig({
     target: ['safari16', 'ios16', 'chrome105', 'firefox105', 'es2022'],
     modulePreload: {
       resolveDependencies: (_url, deps) => {
-        return deps.filter((dep) => !dep.includes('plugin-'));
+        return deps.filter(
+          (dep) =>
+            !dep.includes('owned-items') &&
+            !dep.includes('StatsView') &&
+            !dep.includes('AssetsTabView') &&
+            !dep.includes('paperFonts')
+        );
       },
     },
     rolldownOptions: {
