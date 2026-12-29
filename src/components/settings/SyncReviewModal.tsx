@@ -12,6 +12,7 @@ import type { Category } from '../../types/category';
 import { centsToYuan } from '../../domain/finance/balanceCalculator';
 import { THEME_OPTIONS } from '../../stores/useThemeStore';
 import { getIconLabel } from '../../utils/categoryIcons';
+import { pluginManager } from '../../core/plugin/PluginManager';
 import { PaperModal } from '../ui/PaperModal';
 import { PaperButton } from '../ui/PaperButton';
 import { cn } from '../../utils/cn';
@@ -62,8 +63,13 @@ const UI_STYLE_LABELS: Record<string, string> = {
 const SETTING_TITLE_LABELS: Record<string, string> = {
   app_theme: '主题与外观',
   app_preferences: '记账偏好',
-  'owned-items': '物品管理插件',
 };
+
+function resolveSettingTitleLabel(id: string): string {
+  if (SETTING_TITLE_LABELS[id]) return SETTING_TITLE_LABELS[id];
+  const plugin = pluginManager.getPlugins().find((p) => p.manifest.id === id);
+  return plugin ? `${plugin.manifest.name}插件` : id;
+}
 
 const THEME_NAME_MAP = new Map(THEME_OPTIONS.map((t) => [t.id, t.name]));
 
@@ -109,11 +115,16 @@ function formatTxExtSummary(
   explicitEmpty: boolean
 ): string {
   const parts: string[] = [];
-  const owned = tx?.ext?.['owned-items'] as { itemId?: string; itemRole?: string } | undefined;
-  if (owned?.itemId) {
-    const name = itemNameMap.get(owned.itemId) || owned.itemId;
-    const role = owned.itemRole ? OWNED_ROLE_LABELS[owned.itemRole] || owned.itemRole : '';
-    parts.push(role ? `物品:${name}(${role})` : `物品:${name}`);
+  if (tx?.ext) {
+    for (const [extKey, extVal] of Object.entries(tx.ext)) {
+      if (extKey === 'amortize' || !extVal || typeof extVal !== 'object') continue;
+      const linked = extVal as { itemId?: string; itemRole?: string };
+      if (linked.itemId) {
+        const name = itemNameMap.get(linked.itemId) || linked.itemId;
+        const role = linked.itemRole ? OWNED_ROLE_LABELS[linked.itemRole] || linked.itemRole : '';
+        parts.push(role ? `关联:${name}(${role})` : `关联:${name}`);
+      }
+    }
   }
   const amortize = tx?.ext?.amortize as { enabled?: boolean; months?: number } | undefined;
   if (amortize?.enabled && amortize.months) {
@@ -232,9 +243,9 @@ function formatEntityHeadline(item: SyncDiffItem): string {
   }
   if (item.collection === 'plugin_data') {
     const data = entity?.data as { name?: string } | undefined;
-    return `物品数据: ${data?.name || item.id}`;
+    return `插件数据: ${data?.name || item.id}`;
   }
-  return `配置: ${SETTING_TITLE_LABELS[item.id] || item.id}`;
+  return `配置: ${resolveSettingTitleLabel(item.id)}`;
 }
 
 function formatReimburseDetail(tx: Transaction): string {

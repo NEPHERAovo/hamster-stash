@@ -9,7 +9,6 @@ import type {
 
 interface AccountState {
   accounts: Account[];
-  activeAccountId: string | null;
   loading: boolean;
   loadAccounts: () => Promise<void>;
   replaceAccounts: (accounts: Account[]) => void;
@@ -17,14 +16,12 @@ interface AccountState {
   updateAccount: (id: string, patch: UpdateAccountInput) => Promise<Account>;
   deleteAccount: (id: string, options?: DeleteAccountOptions) => Promise<void>;
   runAutoRepay: () => Promise<number>;
-  setActiveAccount: (id: string | null) => void;
 }
 
 let accountLoadSeq = 0;
 
 export const useAccountStore = create<AccountState>((set, get) => ({
   accounts: [],
-  activeAccountId: null,
   loading: false,
 
   loadAccounts: async () => {
@@ -95,6 +92,4 @@ export const useAccountStore = create<AccountState>((set, get) => ({
     }
     return result.createdCount;
   },
-
-  setActiveAccount: (id) => set({ activeAccountId: id }),
 }));

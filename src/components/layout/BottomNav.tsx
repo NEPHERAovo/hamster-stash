@@ -2,7 +2,7 @@ import React from 'react';
 import { useThemeStore } from '../../stores/useThemeStore';
 import { PaperBottomNav } from './PaperBottomNav';
 import { ModernBottomNav } from './ModernBottomNav';
-import type { DockTabItem } from '../ui/liquid-glass/drawDockTexture';
+import type { BottomNavTabItem } from './bottomNavHelpers';
 
 export type NavTab = 'ledger' | 'stats' | 'assets' | string;
 
@@ -15,7 +15,7 @@ export interface BottomNavProps {
   addButtonTitle?: string;
   hidden?: boolean;
   className?: string;
-  tabs?: DockTabItem[];
+  tabs?: BottomNavTabItem[];
 }
 
 export const BottomNav: React.FC<BottomNavProps> = (props) => {

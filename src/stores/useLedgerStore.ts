@@ -18,7 +18,6 @@ interface LedgerState {
   isInitialLoaded: boolean;
   setCurrentMonth: (month: string) => void;
   loadTransactions: () => Promise<void>;
-  loadMonth: (month?: string) => Promise<void>;
   loadSettlementSummary: () => Promise<void>;
   recordTransaction: (input: CreateTransactionInput) => Promise<Transaction>;
   deleteTransaction: (id: string) => Promise<void>;
@@ -136,12 +135,6 @@ export const useLedgerStore = create<LedgerState>((set, get) => {
         }
         throw err;
       }
-    },
-
-    loadMonth: async (targetMonth?: string) => {
-      const month = targetMonth || get().currentMonth;
-      set({ currentMonth: month });
-      await get().loadTransactions();
     },
 
     recordTransaction: async (input) => {

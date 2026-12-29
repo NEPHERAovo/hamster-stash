@@ -966,6 +966,10 @@ export class SyncService {
     };
   }
 
+  testWebDavConnection(config: WebDavConfig): Promise<boolean> {
+    return webdavClient.testConnection(config);
+  }
+
   async syncWithWebDav(
     customConfig?: WebDavConfig,
     options?: { syncAttachments?: boolean }

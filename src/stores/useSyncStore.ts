@@ -2,7 +2,8 @@ import { create } from 'zustand';
 import { core } from '../core';
 import type { ExportData, ExportOptions } from '../types/adapter';
 import type { SyncService } from '../domain/sync/syncService';
-import { webdavClient, type WebDavConfig } from '../domain/sync/webdavClient';
+import type { WebDavConfig } from '../domain/sync/webdavClient';
+import type { AttachmentRecord } from '../core/attachments/attachmentStore';
 
 interface SyncStoreState {
   pendingReviewCount: number;
@@ -28,6 +29,13 @@ interface SyncStoreState {
     end: string | null;
   }) => Promise<{ csvContent: string; exportedCount: number }>;
   clearAllData: () => Promise<void>;
+  saveVoucherAttachment: (input: {
+    id?: string;
+    name: string;
+    mimeType: string;
+    size: string;
+    dataUrl: string;
+  }) => Promise<AttachmentRecord>;
   resolveVoucherDataUrl: (
     attachmentId: string,
     onFetchRemote?: (attachmentId: string) => Promise<string | null>
@@ -80,7 +88,7 @@ export const useSyncStore = create<SyncStoreState>((set) => {
     commitWebDavSync: (plan, resolutions, customConfig, options) =>
       core.syncService.commitWebDavSync(plan, resolutions, customConfig, options),
 
-    testWebDavConnection: (config) => webdavClient.testConnection(config),
+    testWebDavConnection: (config) => core.syncService.testWebDavConnection(config),
 
     exportData: (options) => core.dataLifecycleService.exportData(options),
 
@@ -89,6 +97,8 @@ export const useSyncStore = create<SyncStoreState>((set) => {
     exportCsvRange: (options) => core.dataLifecycleService.exportCsvRange(options),
 
     clearAllData: () => core.dataLifecycleService.clearAllData(),
+
+    saveVoucherAttachment: (input) => core.attachmentStore.saveAttachment(input),
 
     resolveVoucherDataUrl: async (attachmentId, onFetchRemote) => {
       const local = await core.attachmentStore.getAttachment(attachmentId);

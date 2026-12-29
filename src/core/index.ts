@@ -3,7 +3,6 @@ import { AccountRepository } from './repositories/AccountRepository';
 import { TransactionRepository } from './repositories/TransactionRepository';
 import { CategoryRepository } from './repositories/CategoryRepository';
 import { SettingsRepository } from './repositories/SettingsRepository';
-import { AttachmentRepository } from './repositories/AttachmentRepository';
 import { RollbackSnapshotRepository } from './repositories/RollbackSnapshotRepository';
 import { TransactionService } from '../domain/transaction/transactionService';
 import { AccountService } from '../domain/account/accountService';
@@ -12,7 +11,6 @@ import { CategoryService } from '../domain/category/categoryService';
 import { SettingsService } from '../domain/settings/settingsService';
 import { SeedService } from '../domain/bootstrap/seedService';
 import { DataLifecycleService } from '../domain/data/dataLifecycleService';
-import { ImportService } from '../domain/import-export/importService';
 import { SyncService } from '../domain/sync/syncService';
 import { pluginManager } from './plugin/PluginManager';
 import { usePluginUIStore } from './plugin/SlotStore';
@@ -27,12 +25,10 @@ export class CoreContext {
   public txRepo: TransactionRepository;
   public catRepo: CategoryRepository;
   public settingsRepo: SettingsRepository;
-  public attachmentRepo: AttachmentRepository;
   public rollbackSnapshotRepo: RollbackSnapshotRepository;
   public seedService: SeedService;
   public catService: CategoryService;
   public settingsService: SettingsService;
-  public importService: ImportService;
   public dataLifecycleService: DataLifecycleService;
   public syncService: SyncService;
   public attachmentStore: AttachmentStore;
@@ -50,7 +46,6 @@ export class CoreContext {
     this.txRepo = new TransactionRepository(resolveAdapter);
     this.catRepo = new CategoryRepository(resolveAdapter);
     this.settingsRepo = new SettingsRepository(resolveAdapter);
-    this.attachmentRepo = new AttachmentRepository(resolveAdapter);
     this.rollbackSnapshotRepo = new RollbackSnapshotRepository(resolveAdapter);
 
     const runMiddleware: MiddlewareRunner | undefined = customAdapter
@@ -101,10 +96,13 @@ export class CoreContext {
       }
     };
 
-    this.seedService = new SeedService(resolveAdapter);
+    this.seedService = new SeedService({
+      catRepo: this.catRepo,
+      acctRepo: this.acctRepo,
+      txRepo: this.txRepo,
+    });
     this.catService = new CategoryService(this.catRepo, this.txRepo);
     this.settingsService = new SettingsService(this.settingsRepo);
-    this.importService = new ImportService();
     this.txService = new TransactionService(
       this.txRepo,
       this.acctRepo,

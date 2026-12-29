@@ -4,7 +4,11 @@ import { LiquidGlassDock } from '../ui/liquid-glass/LiquidGlassDock';
 import type { DockTabItem } from '../ui/liquid-glass/drawDockTexture';
 import { FloatingActionButton } from '../ui/FloatingActionButton';
 import { cn } from '../../utils/cn';
-import { resolveBottomNavAddTitle } from './bottomNavHelpers';
+import {
+  buildOrderedNavTabs,
+  resolveBottomNavAddTitle,
+  type BottomNavTabItem,
+} from './bottomNavHelpers';
 
 export interface ModernBottomNavProps {
   currentTab: string;
@@ -15,7 +19,7 @@ export interface ModernBottomNavProps {
   addButtonTitle?: string;
   hidden?: boolean;
   className?: string;
-  tabs?: DockTabItem[];
+  tabs?: BottomNavTabItem[];
 }
 
 const resolveDockMaxWidthClass = (tabCount: number): string => {
@@ -45,20 +49,12 @@ export const ModernBottomNav: React.FC<ModernBottomNavProps> = ({
       return tabs;
     }
 
-    const builtinTabs: DockTabItem[] = [
-      { id: 'ledger', label: '账本', order: 10 },
-      { id: 'stats', label: '统计', order: 20 },
-      { id: 'assets', label: '资产', order: 40 },
-    ];
-
-    const mappedPluginTabs: DockTabItem[] = pluginTabs.map((pt) => ({
-      id: pt.id,
-      label: pt.label,
-      icon: typeof pt.icon === 'string' ? pt.icon : undefined,
-      order: pt.order ?? 30,
+    return buildOrderedNavTabs(pluginTabs).map((t) => ({
+      id: t.id,
+      label: t.label,
+      icon: typeof t.icon === 'string' ? t.icon : undefined,
+      order: t.order,
     }));
-
-    return [...builtinTabs, ...mappedPluginTabs].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
   }, [pluginTabs, tabs]);
 
   return (

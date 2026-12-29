@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { PackageIcon as Package, CaretDownIcon as CaretDown } from '@phosphor-icons/react';
 import { cn, PaperChip } from '../../../plugin-sdk';
 import { usePluginItemStore } from '../store/usePluginItemStore';
@@ -8,6 +8,7 @@ export interface ItemMetaBarBadgeProps {
   context: {
     txType: 'expense' | 'income' | 'loan';
     ext: Record<string, unknown>;
+    setExt: React.Dispatch<React.SetStateAction<Record<string, unknown>>>;
     setExtKey: (key: string, value: unknown) => void;
     closeOtherTrays: () => void;
   };
@@ -15,8 +16,31 @@ export interface ItemMetaBarBadgeProps {
 
 export const ItemMetaBarBadge: React.FC<ItemMetaBarBadgeProps> = ({ context }) => {
   const items = usePluginItemStore((s) => s.items);
+  const { txType, setExt } = context;
 
-  if (context.txType === 'loan') return null;
+  useEffect(() => {
+    setExt((prev) => {
+      if (!('owned-items' in prev)) return prev;
+      const owned = prev['owned-items'] as { itemRole?: string; createNewItem?: boolean } | undefined;
+      let incompatible = false;
+      if (txType === 'loan') {
+        incompatible = true;
+      } else if (txType === 'expense') {
+        incompatible = owned?.itemRole === 'sell' || owned?.itemRole === 'profit';
+      } else if (txType === 'income') {
+        incompatible =
+          Boolean(owned?.createNewItem) ||
+          owned?.itemRole === 'buy' ||
+          owned?.itemRole === 'maintenance';
+      }
+      if (!incompatible) return prev;
+      const rest = { ...prev };
+      delete rest['owned-items'];
+      return rest;
+    });
+  }, [txType, setExt]);
+
+  if (txType === 'loan') return null;
 
   const itemExt = getOwnedItemExt(context.ext);
   const selectedItemId = itemExt?.itemId;

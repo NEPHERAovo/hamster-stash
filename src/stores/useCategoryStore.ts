@@ -1,12 +1,11 @@
 import { create } from 'zustand';
-import type { Category, CategoryType } from '../types/category';
+import type { Category } from '../types/category';
 import { core } from '../core';
 
 interface CategoryState {
   categories: Category[];
   loading: boolean;
   loadCategories: () => Promise<void>;
-  getByType: (type: CategoryType) => Category[];
   createCategory: (data: Partial<Category> & { name: string }) => Promise<Category>;
   updateCategory: (
     id: string,
@@ -36,12 +35,6 @@ export const useCategoryStore = create<CategoryState>((set, get) => ({
       }
       throw err;
     }
-  },
-
-  getByType: (type: CategoryType) => {
-    return get()
-      .categories.filter((c) => c.type === type && !c.isArchived)
-      .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
   },
 
   createCategory: async (data: Partial<Category> & { name: string }) => {

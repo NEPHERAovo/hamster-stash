@@ -15,30 +15,47 @@ export function getIncludedNetWorthAccountIds(accounts: Account[]): Set<string> 
   );
 }
 
+export type AccountEffectTransaction = Pick<
+  Transaction,
+  'type' | 'amount' | 'accountId' | 'toAccountId' | 'reconcileDiff' | 'loanDirection' | 'loanRole' | 'isPlanned'
+>;
+
+export function getTransactionAccountEffects(
+  tx: (AccountEffectTransaction & { deletedAt?: string }) | undefined
+): Array<[string, number]> {
+  if (!tx || tx.deletedAt || isPlannedTransaction(tx)) return [];
+  if (tx.type === 'expense') return [[tx.accountId, -tx.amount]];
+  if (tx.type === 'income') return [[tx.accountId, tx.amount]];
+  if (tx.type === 'transfer') {
+    const effects: Array<[string, number]> = [[tx.accountId, -tx.amount]];
+    if (tx.toAccountId) effects.push([tx.toAccountId, tx.amount]);
+    return effects;
+  }
+  if (tx.type === 'reconcile' && tx.reconcileDiff !== undefined) {
+    return [[tx.accountId, tx.reconcileDiff]];
+  }
+  if (tx.type === 'loan') {
+    const isOutflow =
+      (tx.loanDirection === 'lend' && tx.loanRole === 'origin') ||
+      (tx.loanDirection === 'borrow' && tx.loanRole === 'repayment');
+    const isInflow =
+      (tx.loanDirection === 'borrow' && tx.loanRole === 'origin') ||
+      (tx.loanDirection === 'lend' && tx.loanRole === 'repayment');
+    if (isOutflow) return [[tx.accountId, -tx.amount]];
+    if (isInflow) return [[tx.accountId, tx.amount]];
+  }
+  return [];
+}
+
 export function computeAccountTransactionDelta(
-  tx: Pick<
-    Transaction,
-    'type' | 'amount' | 'accountId' | 'toAccountId' | 'reconcileDiff' | 'loanDirection' | 'loanRole' | 'isPlanned'
-  >,
+  tx: AccountEffectTransaction,
   accountId: string
 ): number {
-  if (isPlannedTransaction(tx)) return 0;
-
   let delta = 0;
-  if (tx.accountId === accountId) {
-    if (tx.type === 'expense') delta -= tx.amount;
-    else if (tx.type === 'income') delta += tx.amount;
-    else if (tx.type === 'transfer') delta -= tx.amount;
-    else if (tx.type === 'reconcile' && tx.reconcileDiff !== undefined) delta += tx.reconcileDiff;
-    else if (tx.type === 'loan') {
-      if (tx.loanDirection === 'lend' && tx.loanRole === 'origin') delta -= tx.amount;
-      else if (tx.loanDirection === 'borrow' && tx.loanRole === 'origin') delta += tx.amount;
-      else if (tx.loanDirection === 'lend' && tx.loanRole === 'repayment') delta += tx.amount;
-      else if (tx.loanDirection === 'borrow' && tx.loanRole === 'repayment') delta -= tx.amount;
+  for (const [acctId, effect] of getTransactionAccountEffects(tx)) {
+    if (acctId === accountId) {
+      delta += effect;
     }
-  }
-  if (tx.type === 'transfer' && tx.toAccountId === accountId) {
-    delta += tx.amount;
   }
   return delta;
 }

@@ -1,5 +1,6 @@
 import React, { Suspense, lazy, startTransition, useCallback, useEffect, useState, useRef, useMemo } from 'react';
 import { AppShell, PageHeader, BottomNav, type NavTab } from './components/layout';
+import { buildOrderedNavTabs } from './components/layout/bottomNavHelpers';
 import { LedgerTabView } from './components/ledger/LedgerTabView';
 import { TransactionModalHost } from './components/ledger/TransactionModalHost';
 import { Toast } from './components/ui/Toast';
@@ -203,20 +204,10 @@ export function App() {
     }
   }, [currentTab, pluginNavTabs]);
 
-  const allTabs = useMemo(() => {
-    const builtinTabs = [
-      { id: 'ledger', order: 10 },
-      { id: 'stats', order: 20 },
-      { id: 'assets', order: 40 },
-    ];
-    const mappedPluginTabs = pluginNavTabs.map((pt) => ({
-      id: pt.id,
-      order: pt.order ?? 30,
-    }));
-    return [...builtinTabs, ...mappedPluginTabs]
-      .sort((a, b) => a.order - b.order)
-      .map((t) => t.id);
-  }, [pluginNavTabs]);
+  const allTabs = useMemo(
+    () => buildOrderedNavTabs(pluginNavTabs).map((t) => t.id),
+    [pluginNavTabs]
+  );
 
   const switchToTab = useCallback((tab: NavTab) => {
     if (tab !== 'ledger') {

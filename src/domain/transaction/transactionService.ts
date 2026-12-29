@@ -13,6 +13,7 @@ import type { CategoryRepository } from '../../core/repositories/CategoryReposit
 import { STORES } from '../../core/db/schema';
 import { todayDate } from '../../utils/date';
 import { resolveIsPlannedForDate } from '../finance/plannedTransaction';
+import { getTransactionAccountEffects } from '../finance/balanceCalculator';
 import {
   computePendingSettlementSummary,
   type PendingSettlementSummary,
@@ -199,43 +200,26 @@ export class TransactionService {
   ): Promise<void> {
     if (txData.isPlanned) return;
     const { acctRepo, txRepo } = this.scopedRepos(tx);
-    if (txData.type === 'expense') {
-      await acctRepo.adjustBalance(txData.accountId, -sign * txData.amount);
-    } else if (txData.type === 'income') {
-      await acctRepo.adjustBalance(txData.accountId, sign * txData.amount);
-    } else if (txData.type === 'transfer') {
-      await acctRepo.adjustBalance(txData.accountId, -sign * txData.amount);
-      if (txData.toAccountId) {
-        await acctRepo.adjustBalance(txData.toAccountId, sign * txData.amount);
+    for (const [acctId, delta] of getTransactionAccountEffects(txData)) {
+      if (acctId && delta !== 0) {
+        await acctRepo.adjustBalance(acctId, sign * delta);
       }
-    } else if (txData.type === 'reconcile' && txData.reconcileDiff !== undefined) {
-      await acctRepo.adjustBalance(txData.accountId, sign * txData.reconcileDiff);
-    } else if (txData.type === 'loan') {
-      if (txData.loanDirection === 'lend' && txData.loanRole === 'origin') {
-        await acctRepo.adjustBalance(txData.accountId, -sign * txData.amount);
-      } else if (txData.loanDirection === 'borrow' && txData.loanRole === 'origin') {
-        await acctRepo.adjustBalance(txData.accountId, sign * txData.amount);
-      } else if (txData.loanDirection === 'lend' && txData.loanRole === 'repayment') {
-        await acctRepo.adjustBalance(txData.accountId, sign * txData.amount);
-      } else if (txData.loanDirection === 'borrow' && txData.loanRole === 'repayment') {
-        await acctRepo.adjustBalance(txData.accountId, -sign * txData.amount);
-      }
+    }
 
-      if (txData.loanRole === 'repayment' && txData.relatedLoanId) {
-        const orig = await txRepo.findById(txData.relatedLoanId);
-        if (orig && orig.type === 'loan') {
-          const nextRepaid = Math.max(0, (orig.repaidAmount || 0) + sign * txData.amount);
-          let nextStatus: LoanStatus = 'pending';
-          if (nextRepaid >= orig.amount) {
-            nextStatus = 'settled';
-          } else if (nextRepaid > 0) {
-            nextStatus = 'partially_repaid';
-          }
-          await txRepo.update(orig.id, {
-            repaidAmount: nextRepaid,
-            loanStatus: nextStatus,
-          });
+    if (txData.type === 'loan' && txData.loanRole === 'repayment' && txData.relatedLoanId) {
+      const orig = await txRepo.findById(txData.relatedLoanId);
+      if (orig && orig.type === 'loan') {
+        const nextRepaid = Math.max(0, (orig.repaidAmount || 0) + sign * txData.amount);
+        let nextStatus: LoanStatus = 'pending';
+        if (nextRepaid >= orig.amount) {
+          nextStatus = 'settled';
+        } else if (nextRepaid > 0) {
+          nextStatus = 'partially_repaid';
         }
+        await txRepo.update(orig.id, {
+          repaidAmount: nextRepaid,
+          loanStatus: nextStatus,
+        });
       }
     }
   }

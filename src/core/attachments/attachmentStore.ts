@@ -41,6 +41,8 @@ export async function computeAttachmentId(dataUrl: string): Promise<string> {
 export class AttachmentStore {
   private adapterResolver?: AdapterResolver;
   private ensureReady?: () => Promise<void>;
+  private cachedAdapter: DataAdapter | null = null;
+  private cachedRepo: AttachmentRepository | null = null;
 
   constructor(adapter?: AdapterResolver, ensureReady?: () => Promise<void>) {
     this.adapterResolver = adapter;
@@ -50,6 +52,8 @@ export class AttachmentStore {
   bindAdapter(adapter: AdapterResolver, ensureReady?: () => Promise<void>): void {
     this.adapterResolver = adapter;
     this.ensureReady = ensureReady;
+    this.cachedAdapter = null;
+    this.cachedRepo = null;
   }
 
   private async getRepo(): Promise<AttachmentRepository> {
@@ -61,7 +65,11 @@ export class AttachmentStore {
     if (!resolved) {
       throw new Error('AttachmentStore adapter is not configured.');
     }
-    return new AttachmentRepository(resolved);
+    if (!this.cachedRepo || this.cachedAdapter !== resolved) {
+      this.cachedAdapter = resolved;
+      this.cachedRepo = new AttachmentRepository(resolved);
+    }
+    return this.cachedRepo;
   }
 
   async saveAttachment(input: {

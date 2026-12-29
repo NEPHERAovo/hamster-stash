@@ -6,7 +6,11 @@ import { FloatingActionButton } from '../ui/FloatingActionButton';
 import { IosHapticSwitchOverlay } from '../ui/IosHapticSwitchOverlay';
 import { shouldUseIosSwitchOverlay, triggerHaptic } from '../../utils/haptics';
 import { cn } from '../../utils/cn';
-import { resolveBottomNavAddTitle } from './bottomNavHelpers';
+import {
+  buildOrderedNavTabs,
+  resolveBottomNavAddTitle,
+  type BottomNavTabItem,
+} from './bottomNavHelpers';
 
 export interface PaperBottomNavProps {
   currentTab: string;
@@ -17,8 +21,14 @@ export interface PaperBottomNavProps {
   addButtonTitle?: string;
   hidden?: boolean;
   className?: string;
-  tabs?: Array<{ id?: string; label?: string; order?: number }>;
+  tabs?: BottomNavTabItem[];
 }
+
+const BUILTIN_PAPER_ICONS: Record<string, PhosphorIcon> = {
+  ledger: NotebookText,
+  stats: BarChart3,
+  assets: Wallet,
+};
 
 export const PaperBottomNav: React.FC<PaperBottomNavProps> = ({
   currentTab,
@@ -36,20 +46,24 @@ export const PaperBottomNav: React.FC<PaperBottomNavProps> = ({
   const resolvedAddTitle = resolveBottomNavAddTitle(currentTab, isAddOpen, pluginTabs, addButtonTitle);
 
   const allTabs = useMemo(() => {
-    const builtinTabs = [
-      { id: 'ledger', label: '账本', icon: NotebookText as PhosphorIcon, order: 10 },
-      { id: 'stats', label: '统计', icon: BarChart3 as PhosphorIcon, order: 20 },
-      { id: 'assets', label: '资产', icon: Wallet as PhosphorIcon, order: 40 },
-    ];
-
-    const mappedPluginTabs = pluginTabs.map((pt) => ({
-      id: pt.id,
-      label: pt.label,
-      icon: (typeof pt.icon === 'string' ? getCategoryIcon(pt.icon) : pt.icon) as React.ComponentType<{ size?: number; className?: string }>,
-      order: pt.order ?? 30,
-    }));
-
-    return [...builtinTabs, ...mappedPluginTabs].sort((a, b) => a.order - b.order);
+    return buildOrderedNavTabs(pluginTabs).map((t) => {
+      let iconComp: React.ComponentType<{ size?: number; className?: string }>;
+      if (BUILTIN_PAPER_ICONS[t.id]) {
+        iconComp = BUILTIN_PAPER_ICONS[t.id];
+      } else if (typeof t.icon === 'string') {
+        iconComp = getCategoryIcon(t.icon);
+      } else if (t.icon) {
+        iconComp = t.icon as React.ComponentType<{ size?: number; className?: string }>;
+      } else {
+        iconComp = getCategoryIcon('squares-four');
+      }
+      return {
+        id: t.id,
+        label: t.label,
+        icon: iconComp,
+        order: t.order,
+      };
+    });
   }, [pluginTabs]);
 
   if (hidden) return null;

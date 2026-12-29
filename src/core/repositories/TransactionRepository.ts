@@ -95,9 +95,4 @@ export class TransactionRepository extends BaseRepository<Transaction> {
     const all = await this.findAll();
     return all.some((tx) => tx.voucher?.attachmentId === attachmentId);
   }
-
-  async getOffsetTotalByExpenseId(expenseId: string): Promise<number> {
-    const offsets = await this.findOffsetsByExpenseId(expenseId);
-    return offsets.reduce((sum, tx) => sum + tx.amount, 0);
-  }
 }

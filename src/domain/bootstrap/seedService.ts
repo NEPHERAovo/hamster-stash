@@ -12,15 +12,27 @@ import type { Category } from '../../types/category';
 
 const DEFAULT_SEED_TIMESTAMP = '1970-01-01T00:00:00.000Z';
 
+export interface SeedServiceRepos {
+  catRepo: CategoryRepository;
+  acctRepo: AccountRepository;
+  txRepo: TransactionRepository;
+}
+
 export class SeedService {
   private catRepo: CategoryRepository;
   private acctRepo: AccountRepository;
   private txRepo: TransactionRepository;
 
-  constructor(adapterResolver: AdapterResolver) {
-    this.catRepo = new CategoryRepository(adapterResolver);
-    this.acctRepo = new AccountRepository(adapterResolver);
-    this.txRepo = new TransactionRepository(adapterResolver);
+  constructor(deps: AdapterResolver | SeedServiceRepos) {
+    if (typeof deps === 'object' && deps !== null && 'catRepo' in deps) {
+      this.catRepo = deps.catRepo;
+      this.acctRepo = deps.acctRepo;
+      this.txRepo = deps.txRepo;
+    } else {
+      this.catRepo = new CategoryRepository(deps);
+      this.acctRepo = new AccountRepository(deps);
+      this.txRepo = new TransactionRepository(deps);
+    }
   }
 
   async ensureSeeded(): Promise<void> {

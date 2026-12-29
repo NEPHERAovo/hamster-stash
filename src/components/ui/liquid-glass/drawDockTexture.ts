@@ -20,14 +20,11 @@ export function normalizeTabKey(rawKey: string): DockTabType {
   }
   if (
     s === 'items' ||
-    s === 'owned-items' ||
     s === 'item' ||
     s === 'inventory' ||
     s === 'package' ||
     s === 'box' ||
-    s === '/items' ||
-    s === '/plugin/owned-items' ||
-    s.includes('item')
+    s === '/items'
   ) {
     return 'items';
   }

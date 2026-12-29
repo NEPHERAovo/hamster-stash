@@ -2,6 +2,7 @@ import type { ExportData, StoredEntity } from '../../types/adapter';
 import type { Transaction } from '../../types/transaction';
 import type { Account } from '../../types/account';
 import type { Category } from '../../types/category';
+import { getTransactionAccountEffects } from '../finance/balanceCalculator';
 
 export interface DiffStats {
   addedLocal: number;
@@ -588,31 +589,6 @@ export function buildThreeWaySyncPlan(
     remoteSnapshot: remote,
     baseSnapshot: base,
   };
-}
-
-function getTransactionAccountEffects(tx: Transaction | undefined): Array<[string, number]> {
-  if (!tx || (tx as StoredEntity).deletedAt || tx.isPlanned) return [];
-  if (tx.type === 'expense') return [[tx.accountId, -tx.amount]];
-  if (tx.type === 'income') return [[tx.accountId, tx.amount]];
-  if (tx.type === 'transfer') {
-    const effects: Array<[string, number]> = [[tx.accountId, -tx.amount]];
-    if (tx.toAccountId) effects.push([tx.toAccountId, tx.amount]);
-    return effects;
-  }
-  if (tx.type === 'reconcile' && tx.reconcileDiff !== undefined) {
-    return [[tx.accountId, tx.reconcileDiff]];
-  }
-  if (tx.type === 'loan') {
-    const isOutflow =
-      (tx.loanDirection === 'lend' && tx.loanRole === 'origin') ||
-      (tx.loanDirection === 'borrow' && tx.loanRole === 'repayment');
-    const isInflow =
-      (tx.loanDirection === 'borrow' && tx.loanRole === 'origin') ||
-      (tx.loanDirection === 'lend' && tx.loanRole === 'repayment');
-    if (isOutflow) return [[tx.accountId, -tx.amount]];
-    if (isInflow) return [[tx.accountId, tx.amount]];
-  }
-  return [];
 }
 
 function accumulateBalanceMap(

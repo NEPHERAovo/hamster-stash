@@ -1,5 +1,5 @@
 import type { VoucherAttachment } from '../types/transaction';
-import { attachmentStore } from '../core/attachments/attachmentStore';
+import { useSyncStore } from '../stores/useSyncStore';
 
 const MAX_PDF_BYTES = 2 * 1024 * 1024;
 const MAX_IMAGE_EDGE = 1600;
@@ -12,7 +12,7 @@ export function formatFileSize(bytes: number): string {
   return `${(kb / 1024).toFixed(1)} MB`;
 }
 
-function readAsDataUrl(file: File): Promise<string> {
+function readBlobAsDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
@@ -23,7 +23,7 @@ function readAsDataUrl(file: File): Promise<string> {
       }
     };
     reader.onerror = () => reject(new Error('读取文件失败'));
-    reader.readAsDataURL(file);
+    reader.readAsDataURL(blob);
   });
 }
 
@@ -46,12 +46,34 @@ function compressImageDataUrl(dataUrl: string): Promise<string> {
         return;
       }
       ctx.drawImage(img, 0, 0, targetW, targetH);
-      try {
-        const compressed = canvas.toDataURL('image/jpeg', JPEG_QUALITY);
-        resolve(compressed.length < dataUrl.length ? compressed : dataUrl);
-      } catch {
-        resolve(dataUrl);
+
+      const fallbackToDataUrl = () => {
+        try {
+          const compressed = canvas.toDataURL('image/jpeg', JPEG_QUALITY);
+          resolve(compressed.length < dataUrl.length ? compressed : dataUrl);
+        } catch {
+          resolve(dataUrl);
+        }
+      };
+
+      if (typeof canvas.toBlob === 'function') {
+        canvas.toBlob(
+          (blob) => {
+            if (!blob) {
+              fallbackToDataUrl();
+              return;
+            }
+            void readBlobAsDataUrl(blob)
+              .then((compressed) => resolve(compressed.length < dataUrl.length ? compressed : dataUrl))
+              .catch(() => resolve(dataUrl));
+          },
+          'image/jpeg',
+          JPEG_QUALITY
+        );
+        return;
       }
+
+      fallbackToDataUrl();
     };
     img.onerror = () => resolve(dataUrl);
     img.src = dataUrl;
@@ -70,7 +92,7 @@ export async function readVoucherFile(file: File): Promise<VoucherAttachment> {
     throw new Error('PDF 凭证大小不能超过 2 MB');
   }
 
-  const rawDataUrl = await readAsDataUrl(file);
+  const rawDataUrl = await readBlobAsDataUrl(file);
   const fileUrl = isImage ? await compressImageDataUrl(rawDataUrl) : rawDataUrl;
   const approxBytes = Math.round((fileUrl.length * 3) / 4);
   const size = formatFileSize(isImage ? Math.min(file.size, approxBytes) : file.size);
@@ -81,7 +103,7 @@ export async function readVoucherFile(file: File): Promise<VoucherAttachment> {
     mimeType = 'image/jpeg';
   }
 
-  const saved = await attachmentStore.saveAttachment({
+  const saved = await useSyncStore.getState().saveVoucherAttachment({
     name: file.name,
     mimeType,
     size,

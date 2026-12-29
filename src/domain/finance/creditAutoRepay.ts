@@ -1,4 +1,5 @@
 import type { Transaction } from '../../types/transaction';
+import { computeAccountTransactionDelta } from './balanceCalculator';
 import { dayjs, stepYearMonth } from '../../utils/date';
 import { hashString16 } from '../../utils/hash';
 
@@ -55,28 +56,7 @@ export function enumerateDueRepaymentCycles(params: {
 }
 
 export function computeAccountBalanceDelta(tx: Transaction, accountId: string): number {
-  if (tx.type === 'expense') {
-    return tx.accountId === accountId ? -tx.amount : 0;
-  }
-  if (tx.type === 'income') {
-    return tx.accountId === accountId ? tx.amount : 0;
-  }
-  if (tx.type === 'transfer') {
-    let delta = 0;
-    if (tx.accountId === accountId) delta -= tx.amount;
-    if (tx.toAccountId === accountId) delta += tx.amount;
-    return delta;
-  }
-  if (tx.type === 'reconcile') {
-    return tx.accountId === accountId && tx.reconcileDiff !== undefined ? tx.reconcileDiff : 0;
-  }
-  if (tx.type === 'loan' && tx.accountId === accountId) {
-    if (tx.loanDirection === 'lend' && tx.loanRole === 'origin') return -tx.amount;
-    if (tx.loanDirection === 'borrow' && tx.loanRole === 'origin') return tx.amount;
-    if (tx.loanDirection === 'lend' && tx.loanRole === 'repayment') return tx.amount;
-    if (tx.loanDirection === 'borrow' && tx.loanRole === 'repayment') return -tx.amount;
-  }
-  return 0;
+  return computeAccountTransactionDelta(tx, accountId);
 }
 
 export function computeAutoRepayDueAmount(params: {
