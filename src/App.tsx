@@ -1,4 +1,4 @@
-import { startTransition, useEffect, useState, useRef, useMemo } from 'react';
+import React, { startTransition, useEffect, useState, useRef, useMemo } from 'react';
 import { AppShell, PageHeader, BottomNav, type NavTab } from './components/layout';
 import { LedgerTabView } from './components/ledger/LedgerTabView';
 import { TransactionModalHost } from './components/ledger/TransactionModalHost';
@@ -24,6 +24,51 @@ import { PluginSubPageOutlet } from './plugin-sdk/components/PluginSubPageOutlet
 import { PluginModalOutlet } from './plugin-sdk/components/PluginModalOutlet';
 import { isSandboxModeActive, setSandboxMode, resetSandboxData } from './core/db/schema';
 import { useTabSwipeGesture } from './hooks/useTabSwipeGesture';
+import type { Transaction } from './types/transaction';
+import type { Category } from './types/category';
+import type { Account } from './types/account';
+
+interface StatsTabPanelProps {
+  active: boolean;
+  transactions: Transaction[];
+  categories: Category[];
+  accounts: Account[];
+}
+
+const StatsTabPanel = React.memo<StatsTabPanelProps>(
+  ({ active, transactions, categories, accounts }) => (
+    <div
+      data-tab-panel-active={active ? 'true' : 'false'}
+      className={
+        active
+          ? 'flex min-h-0 w-full flex-1 flex-col overflow-hidden p-0'
+          : 'hidden'
+      }
+    >
+      <StatsView
+        allTransactions={transactions}
+        categories={categories}
+        accounts={accounts}
+        showPageHeader
+      />
+    </div>
+  ),
+  (prev, next) => !prev.active && !next.active
+);
+
+const StatsTabHost: React.FC<{ active: boolean }> = ({ active }) => {
+  const transactions = useLedgerStore((s) => s.transactions);
+  const categories = useCategoryStore((s) => s.categories);
+  const accounts = useAccountStore((s) => s.accounts);
+  return (
+    <StatsTabPanel
+      active={active}
+      transactions={transactions}
+      categories={categories}
+      accounts={accounts}
+    />
+  );
+};
 
 export function App() {
   const [currentTab, setCurrentTab] = useState<NavTab>('ledger');
@@ -31,18 +76,15 @@ export function App() {
   const [createAccountTrigger, setCreateAccountTrigger] = useState(0);
   const mainScrollRef = useRef<HTMLDivElement>(null);
 
-  const { currentMonth, setCurrentMonth, transactions } = useLedgerStore();
-  const accounts = useAccountStore((s) => s.accounts);
-  const categories = useCategoryStore((s) => s.categories);
-  const {
-    openSubPageCount,
-    openModalCount,
-    isAddTxOpen,
-    editingTxId,
-    freshTxId,
-    setFreshTxId,
-    toggleAddTransaction,
-  } = useOverlayStore();
+  const currentMonth = useLedgerStore((s) => s.currentMonth);
+  const setCurrentMonth = useLedgerStore((s) => s.setCurrentMonth);
+  const openSubPageCount = useOverlayStore((s) => s.openSubPageCount);
+  const openModalCount = useOverlayStore((s) => s.openModalCount);
+  const isAddTxOpen = useOverlayStore((s) => s.isAddTxOpen);
+  const editingTxId = useOverlayStore((s) => s.editingTxId);
+  const freshTxId = useOverlayStore((s) => s.freshTxId);
+  const setFreshTxId = useOverlayStore((s) => s.setFreshTxId);
+  const toggleAddTransaction = useOverlayStore((s) => s.toggleAddTransaction);
 
   const pluginNavTabs = usePluginUIStore((s) => s.navTabs);
   const hasPluginSubPage = usePluginUIStore((s) => Boolean(s.activeSubPage));
@@ -187,23 +229,7 @@ export function App() {
       >
         {visitedTabs.includes('ledger') && <LedgerTabView active={currentTab === 'ledger'} />}
 
-        {visitedTabs.includes('stats') && (
-          <div
-            data-tab-panel-active={currentTab === 'stats' ? 'true' : 'false'}
-            className={
-              currentTab === 'stats'
-                ? 'flex min-h-0 w-full flex-1 flex-col overflow-hidden p-0'
-                : 'hidden'
-            }
-          >
-            <StatsView
-              allTransactions={transactions}
-              categories={categories}
-              accounts={accounts}
-              showPageHeader
-            />
-          </div>
-        )}
+        {visitedTabs.includes('stats') && <StatsTabHost active={currentTab === 'stats'} />}
 
         {visitedTabs.includes('assets') && (
           <AssetsTabView

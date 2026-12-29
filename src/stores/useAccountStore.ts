@@ -12,6 +12,7 @@ interface AccountState {
   activeAccountId: string | null;
   loading: boolean;
   loadAccounts: () => Promise<void>;
+  replaceAccounts: (accounts: Account[]) => void;
   createAccount: (input: CreateAccountInput) => Promise<Account>;
   updateAccount: (id: string, patch: UpdateAccountInput) => Promise<Account>;
   deleteAccount: (id: string, options?: DeleteAccountOptions) => Promise<void>;
@@ -40,6 +41,11 @@ export const useAccountStore = create<AccountState>((set) => ({
       }
       throw err;
     }
+  },
+
+  replaceAccounts: (accounts) => {
+    accountLoadSeq += 1;
+    set({ accounts, loading: false });
   },
 
   createAccount: async (input) => {

@@ -60,8 +60,27 @@ let settlementLoadSeq = 0;
 
 export const useLedgerStore = create<LedgerState>((set, get) => {
   const refreshAccountsAndLedger = async () => {
-    await useAccountStore.getState().loadAccounts();
-    await get().loadTransactions();
+    const seq = ++ledgerLoadSeq;
+    await core.init();
+    const [accounts, all] = await Promise.all([
+      core.acctService.listAccounts(),
+      core.txService.listTransactions(),
+    ]);
+    const currentMonth = get().currentMonth || currentYearMonth();
+    const includedAccountIds =
+      accounts.length > 0 ? getIncludedNetWorthAccountIds(accounts) : undefined;
+    const settlementSummary = await core.txService.getPendingSettlementSummary(all, {
+      currentMonth,
+      includedAccountIds,
+    });
+    if (seq !== ledgerLoadSeq) return;
+    useAccountStore.getState().replaceAccounts(accounts);
+    set({
+      transactions: all,
+      settlementSummary,
+      loading: false,
+      isInitialLoaded: true,
+    });
   };
 
   return {

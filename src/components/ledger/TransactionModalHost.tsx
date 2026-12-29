@@ -16,24 +16,25 @@ export interface TransactionModalHostProps {
 export const TransactionModalHost: React.FC<TransactionModalHostProps> = ({
   onTransactionCreated,
 }) => {
-  const { currentMonth, transactions } = useLedgerStore();
+  const currentMonth = useLedgerStore((s) => s.currentMonth);
+  const transactions = useLedgerStore((s) => s.transactions);
   const accounts = useAccountStore((s) => s.accounts);
-  const { monthlyBudgetCents, monthlyBudgetOverrides, saveBudgetConfig } = usePreferenceStore();
-  const {
-    isAddTxOpen,
-    editingTxId,
-    transferRequest,
-    reconcileAccountId,
-    inspectingReconcileTxId,
-    budgetModalTarget,
-    closeTransactionModal,
-    closeTransferModal,
-    openReconcileModal,
-    closeReconcileModal,
-    closeReconcileRecordModal,
-    closeBudgetModal,
-    setFreshTxId,
-  } = useOverlayStore();
+  const monthlyBudgetCents = usePreferenceStore((s) => s.monthlyBudgetCents);
+  const monthlyBudgetOverrides = usePreferenceStore((s) => s.monthlyBudgetOverrides);
+  const saveBudgetConfig = usePreferenceStore((s) => s.saveBudgetConfig);
+  const isAddTxOpen = useOverlayStore((s) => s.isAddTxOpen);
+  const editingTxId = useOverlayStore((s) => s.editingTxId);
+  const transferRequest = useOverlayStore((s) => s.transferRequest);
+  const reconcileAccountId = useOverlayStore((s) => s.reconcileAccountId);
+  const inspectingReconcileTxId = useOverlayStore((s) => s.inspectingReconcileTxId);
+  const budgetModalTarget = useOverlayStore((s) => s.budgetModalTarget);
+  const closeTransactionModal = useOverlayStore((s) => s.closeTransactionModal);
+  const closeTransferModal = useOverlayStore((s) => s.closeTransferModal);
+  const openReconcileModal = useOverlayStore((s) => s.openReconcileModal);
+  const closeReconcileModal = useOverlayStore((s) => s.closeReconcileModal);
+  const closeReconcileRecordModal = useOverlayStore((s) => s.closeReconcileRecordModal);
+  const closeBudgetModal = useOverlayStore((s) => s.closeBudgetModal);
+  const setFreshTxId = useOverlayStore((s) => s.setFreshTxId);
 
   const editingTx = useMemo(
     () => (editingTxId ? transactions.find((t) => t.id === editingTxId) ?? null : null),

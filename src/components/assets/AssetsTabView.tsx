@@ -28,7 +28,10 @@ import {
 } from '../../stores/appCoordinator';
 import { getIncludedNetWorthAccountIds } from '../../domain/finance/balanceCalculator';
 import type { DeleteAccountOptions } from '../../domain/account/accountService';
+import type { PendingSettlementSummary } from '../../domain/transaction/transactionService';
 import type { Account } from '../../types/account';
+import type { Category } from '../../types/category';
+import type { Transaction } from '../../types/transaction';
 import { currentYearMonth } from '../../utils/date';
 
 export interface AssetsTabViewProps {
@@ -36,16 +39,31 @@ export interface AssetsTabViewProps {
   createAccountTrigger: number;
 }
 
-export const AssetsTabView: React.FC<AssetsTabViewProps> = ({
-  active,
-  createAccountTrigger,
-}) => {
+interface AssetsTabContentProps extends AssetsTabViewProps {
+  accounts: Account[];
+  categories: Category[];
+  transactions: Transaction[];
+  settlementSummary: PendingSettlementSummary;
+  pendingSyncReviewCount: number;
+  openTransaction: (tx: Transaction, allTransactions: Transaction[]) => void;
+  openTransferForAccount: (account: Account, allAccounts: Account[]) => void;
+  openReconcileModal: (accountId: string) => void;
+}
+
+const AssetsTabContent = React.memo<AssetsTabContentProps>(
+  ({
+    active,
+    createAccountTrigger,
+    accounts,
+    categories,
+    transactions,
+    settlementSummary,
+    pendingSyncReviewCount,
+    openTransaction,
+    openTransferForAccount,
+    openReconcileModal,
+  }) => {
   const scrollRef = useRef<HTMLDivElement>(null);
-  const accounts = useAccountStore((s) => s.accounts);
-  const categories = useCategoryStore((s) => s.categories);
-  const { transactions, settlementSummary } = useLedgerStore();
-  const pendingSyncReviewCount = useSyncStore((s) => s.pendingReviewCount);
-  const { openTransaction, openTransferForAccount, openReconcileModal } = useOverlayStore();
 
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [activeDetailAccountId, setActiveDetailAccountId] = useState<string | null>(null);
@@ -294,5 +312,36 @@ export const AssetsTabView: React.FC<AssetsTabViewProps> = ({
         }}
       />
     </div>
+  );
+  },
+  (prev, next) => !prev.active && !next.active
+);
+
+export const AssetsTabView: React.FC<AssetsTabViewProps> = ({
+  active,
+  createAccountTrigger,
+}) => {
+  const accounts = useAccountStore((s) => s.accounts);
+  const categories = useCategoryStore((s) => s.categories);
+  const transactions = useLedgerStore((s) => s.transactions);
+  const settlementSummary = useLedgerStore((s) => s.settlementSummary);
+  const pendingSyncReviewCount = useSyncStore((s) => s.pendingReviewCount);
+  const openTransaction = useOverlayStore((s) => s.openTransaction);
+  const openTransferForAccount = useOverlayStore((s) => s.openTransferForAccount);
+  const openReconcileModal = useOverlayStore((s) => s.openReconcileModal);
+
+  return (
+    <AssetsTabContent
+      active={active}
+      createAccountTrigger={createAccountTrigger}
+      accounts={accounts}
+      categories={categories}
+      transactions={transactions}
+      settlementSummary={settlementSummary}
+      pendingSyncReviewCount={pendingSyncReviewCount}
+      openTransaction={openTransaction}
+      openTransferForAccount={openTransferForAccount}
+      openReconcileModal={openReconcileModal}
+    />
   );
 };
