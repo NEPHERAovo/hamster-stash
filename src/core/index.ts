@@ -4,6 +4,7 @@ import { TransactionRepository } from './repositories/TransactionRepository';
 import { CategoryRepository } from './repositories/CategoryRepository';
 import { SettingsRepository } from './repositories/SettingsRepository';
 import { AttachmentRepository } from './repositories/AttachmentRepository';
+import { RollbackSnapshotRepository } from './repositories/RollbackSnapshotRepository';
 import { TransactionService } from '../domain/transaction/transactionService';
 import { AccountService } from '../domain/account/accountService';
 import { CreditAutoRepayService } from '../domain/account/creditAutoRepayService';
@@ -29,6 +30,7 @@ export class CoreContext {
   public catRepo: CategoryRepository;
   public settingsRepo: SettingsRepository;
   public attachmentRepo: AttachmentRepository;
+  public rollbackSnapshotRepo: RollbackSnapshotRepository;
   public seedService: SeedService;
   public catService: CategoryService;
   public settingsService: SettingsService;
@@ -51,6 +53,7 @@ export class CoreContext {
     this.catRepo = new CategoryRepository(resolveAdapter);
     this.settingsRepo = new SettingsRepository(resolveAdapter);
     this.attachmentRepo = new AttachmentRepository(resolveAdapter);
+    this.rollbackSnapshotRepo = new RollbackSnapshotRepository(resolveAdapter);
 
     const runMiddleware: MiddlewareRunner | undefined = customAdapter
       ? undefined
@@ -91,13 +94,12 @@ export class CoreContext {
 
     const cleanupOrphanAttachment = async (attachmentId: string): Promise<void> => {
       try {
-        const remaining = await this.txRepo.findAll();
-        const stillUsed = remaining.some((t) => t.voucher?.attachmentId === attachmentId);
+        const stillUsed = await this.txRepo.hasVoucherAttachment(attachmentId);
         if (!stillUsed) {
           await scopedAttachmentStore.deleteAttachment(attachmentId);
         }
-      } catch {
-        void 0;
+      } catch (err) {
+        console.error('Failed to clean up orphaned attachment:', attachmentId, err);
       }
     };
 
@@ -136,6 +138,7 @@ export class CoreContext {
       settingsService: this.settingsService,
       dataLifecycleService: globalDataLifecycleService,
       attachmentStore: scopedAttachmentStore,
+      rollbackSnapshotRepo: this.rollbackSnapshotRepo,
       onDataImported,
     };
 

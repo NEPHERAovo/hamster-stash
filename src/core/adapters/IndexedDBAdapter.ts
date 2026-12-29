@@ -1,8 +1,24 @@
 import { openDB, type IDBPDatabase, type IDBPTransaction } from 'idb';
 import { DB_VERSION, STORES, getActiveDbName } from '../db/schema';
-import type { DataAdapter, StoredEntity, TransactionAdapter } from '../../types/adapter';
+import type { DataAdapter, IndexQuery, StoredEntity, TransactionAdapter } from '../../types/adapter';
 
 type ReadWriteTx = IDBPTransaction<unknown, string[], 'readwrite'>;
+
+function toIdbKeyQuery(query: IndexQuery): IDBValidKey | IDBKeyRange {
+  if (typeof query === 'string' || typeof query === 'number') {
+    return query;
+  }
+  if (query.lower !== undefined && query.upper !== undefined) {
+    return IDBKeyRange.bound(query.lower, query.upper);
+  }
+  if (query.lower !== undefined) {
+    return IDBKeyRange.lowerBound(query.lower);
+  }
+  if (query.upper !== undefined) {
+    return IDBKeyRange.upperBound(query.upper);
+  }
+  throw new Error('Invalid index range query.');
+}
 
 export class IndexedDBAdapter implements DataAdapter {
   readonly id = 'indexeddb';
@@ -23,13 +39,30 @@ export class IndexedDBAdapter implements DataAdapter {
         try {
           const createDb = (name: string) =>
             openDB(name, DB_VERSION, {
-              upgrade(db) {
-                if (!db.objectStoreNames.contains(STORES.TRANSACTIONS)) {
-                  const txStore = db.createObjectStore(STORES.TRANSACTIONS, { keyPath: 'id' });
+              upgrade(db, _oldVersion, _newVersion, transaction) {
+                const txStore = db.objectStoreNames.contains(STORES.TRANSACTIONS)
+                  ? transaction.objectStore(STORES.TRANSACTIONS)
+                  : db.createObjectStore(STORES.TRANSACTIONS, { keyPath: 'id' });
+                if (!txStore.indexNames.contains('by_date')) {
                   txStore.createIndex('by_date', 'date');
+                }
+                if (!txStore.indexNames.contains('by_account')) {
                   txStore.createIndex('by_account', 'accountId');
+                }
+                if (!txStore.indexNames.contains('by_toAccount')) {
+                  txStore.createIndex('by_toAccount', 'toAccountId');
+                }
+                if (!txStore.indexNames.contains('by_category')) {
                   txStore.createIndex('by_category', 'categoryId');
+                }
+                if (!txStore.indexNames.contains('by_offset')) {
                   txStore.createIndex('by_offset', 'offsetTransactionId');
+                }
+                if (!txStore.indexNames.contains('by_relatedLoan')) {
+                  txStore.createIndex('by_relatedLoan', 'relatedLoanId');
+                }
+                if (!txStore.indexNames.contains('by_voucherAttachment')) {
+                  txStore.createIndex('by_voucherAttachment', 'voucher.attachmentId');
                 }
                 if (!db.objectStoreNames.contains(STORES.ACCOUNTS)) {
                   const acctStore = db.createObjectStore(STORES.ACCOUNTS, { keyPath: 'id' });
@@ -53,6 +86,9 @@ export class IndexedDBAdapter implements DataAdapter {
                 }
                 if (!db.objectStoreNames.contains(STORES.SETTINGS)) {
                   db.createObjectStore(STORES.SETTINGS, { keyPath: 'id' });
+                }
+                if (!db.objectStoreNames.contains(STORES.ROLLBACK_SNAPSHOTS)) {
+                  db.createObjectStore(STORES.ROLLBACK_SNAPSHOTS, { keyPath: 'id' });
                 }
               },
               blocking: () => {
@@ -108,6 +144,15 @@ export class IndexedDBAdapter implements DataAdapter {
     return (await db.getAll(store)) as T[];
   }
 
+  async getAllByIndex<T extends StoredEntity>(
+    store: string,
+    indexName: string,
+    query: IndexQuery
+  ): Promise<T[]> {
+    const db = await this.ensureDB();
+    return (await db.getAllFromIndex(store, indexName, toIdbKeyQuery(query))) as T[];
+  }
+
   async put<T extends StoredEntity>(store: string, entity: T): Promise<void> {
     await this.enqueueWrite(async () => {
       const db = await this.ensureDB();
@@ -145,12 +190,27 @@ export class IndexedDBAdapter implements DataAdapter {
     const storeNames = Object.keys(entries);
     if (storeNames.length === 0) return;
 
-    await this.runInTransaction(storeNames, async (tx) => {
-      for (const storeName of storeNames) {
-        await tx.clearStore(storeName);
-        for (const item of entries[storeName]) {
-          await tx.put(storeName, item);
+    await this.enqueueWrite(async () => {
+      const db = await this.ensureDB();
+      const idbTx = db.transaction(storeNames, 'readwrite') as unknown as ReadWriteTx;
+      const ops: Promise<unknown>[] = [];
+      try {
+        for (const storeName of storeNames) {
+          const store = idbTx.objectStore(storeName);
+          ops.push(store.clear());
+          for (const item of entries[storeName]) {
+            ops.push(store.put(item));
+          }
         }
+        await Promise.all(ops);
+        await idbTx.done;
+      } catch (err) {
+        try {
+          idbTx.abort();
+        } catch {
+          void 0;
+        }
+        throw err;
       }
     });
   }
@@ -176,6 +236,13 @@ export class IndexedDBAdapter implements DataAdapter {
         },
         getAll: async <E extends StoredEntity>(store: string) => {
           return (await resolveStore(store).getAll()) as E[];
+        },
+        getAllByIndex: async <E extends StoredEntity>(
+          store: string,
+          indexName: string,
+          query: IndexQuery
+        ) => {
+          return (await resolveStore(store).index(indexName).getAll(toIdbKeyQuery(query))) as E[];
         },
         put: async <E extends StoredEntity>(store: string, entity: E) => {
           await resolveStore(store).put(entity);

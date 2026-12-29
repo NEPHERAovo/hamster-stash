@@ -35,9 +35,22 @@ export interface ExportOptions {
   includeLocalSettings?: boolean;
 }
 
+export type IndexQuery =
+  | string
+  | number
+  | {
+      lower?: string | number;
+      upper?: string | number;
+    };
+
 export interface TransactionAdapter {
   get<T extends StoredEntity>(store: string, id: string): Promise<T | null>;
   getAll<T extends StoredEntity>(store: string): Promise<T[]>;
+  getAllByIndex?<T extends StoredEntity>(
+    store: string,
+    indexName: string,
+    query: IndexQuery
+  ): Promise<T[]>;
   put<T extends StoredEntity>(store: string, entity: T): Promise<void>;
   remove(store: string, id: string): Promise<void>;
   clearStore(store: string): Promise<void>;

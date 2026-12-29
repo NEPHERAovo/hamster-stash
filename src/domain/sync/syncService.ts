@@ -1,4 +1,5 @@
 import type { AttachmentRecord, AttachmentStore } from '../../core/attachments/attachmentStore';
+import type { RollbackSnapshotRepository } from '../../core/repositories/RollbackSnapshotRepository';
 import type { SettingsService } from '../settings/settingsService';
 import {
   LOCAL_ONLY_SETTING_KEYS,
@@ -37,6 +38,12 @@ import {
   type SettingsShard,
   type SyncManifest,
 } from './syncShards';
+import {
+  getRollbackSnapshotById,
+  listRollbackSnapshotSummaries,
+  saveRollbackSnapshotEntry,
+  type SyncRollbackSnapshotSummary,
+} from './syncRollbackStore';
 import type { ExportData, StoredEntity } from '../../types/adapter';
 import type { Transaction } from '../../types/transaction';
 import { getLogicalSyncDay, type ConfigType } from '../../utils/date';
@@ -47,11 +54,11 @@ export {
   SYNC_META_FILE,
   SYNC_SETTINGS_FILE,
 } from './syncShards';
+export { MAX_ROLLBACK_SNAPSHOTS, type SyncRollbackSnapshotSummary } from './syncRollbackStore';
 
 export const SYNC_DAY_CUTOFF_HOUR = 6;
 export const SYNC_BASE_SETTING_ID = 'webdav_sync_base';
 export const SYNC_ROLLBACK_SNAPSHOTS_SETTING_ID = 'webdav_sync_rollback_snapshots';
-export const MAX_ROLLBACK_SNAPSHOTS = 3;
 export const SYNC_DECRYPT_TOOL_FILE = 'decrypt.html';
 
 export interface WebDavSettingRecord extends StoredEntity {
@@ -71,22 +78,6 @@ export interface SyncBaseRecord extends StoredEntity {
   version: typeof SYNC_MANIFEST_VERSION;
   shardHashes: Record<string, string>;
   snapshot: ExportData;
-}
-
-export interface SyncRollbackSnapshotSummary {
-  id: string;
-  createdAt: string;
-  transactionCount: number;
-  accountCount: number;
-}
-
-export interface SyncRollbackSnapshotEntry extends SyncRollbackSnapshotSummary {
-  snapshot: ExportData;
-}
-
-export interface SyncRollbackSnapshotsRecord extends StoredEntity {
-  id: typeof SYNC_ROLLBACK_SNAPSHOTS_SETTING_ID;
-  entries: SyncRollbackSnapshotEntry[];
 }
 
 export interface AutoSyncRunResult {
@@ -124,6 +115,7 @@ export interface SyncServiceDeps {
   settingsService?: SettingsService;
   dataLifecycleService?: DataLifecycleService;
   attachmentStore?: AttachmentStore;
+  rollbackSnapshotRepo?: RollbackSnapshotRepository;
   onDataImported?: () => void;
 }
 
@@ -448,54 +440,19 @@ export class SyncService {
     }
   }
 
-  private async getRollbackSnapshotEntries(): Promise<SyncRollbackSnapshotEntry[]> {
-    try {
-      const record = await this.settingsService.getSetting<SyncRollbackSnapshotsRecord>(
-        SYNC_ROLLBACK_SNAPSHOTS_SETTING_ID
-      );
-      if (record && Array.isArray(record.entries)) {
-        return record.entries;
-      }
-    } catch {
-      void 0;
-    }
-    return [];
-  }
-
   private async savePreSyncRollbackSnapshot(localSnapshot: ExportData, nowIso: string): Promise<void> {
-    const cleanSnapshot = sanitizeSyncPayload(localSnapshot);
-    const activeTxCount = (cleanSnapshot.transactions || []).filter(
-      (t) => !(t as StoredEntity).deletedAt
-    ).length;
-    const activeAcctCount = (cleanSnapshot.accounts || []).filter(
-      (a) => !(a as StoredEntity).deletedAt
-    ).length;
-
-    const existing = await this.getRollbackSnapshotEntries();
-    const entry: SyncRollbackSnapshotEntry = {
-      id: `snap_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      createdAt: nowIso,
-      transactionCount: activeTxCount,
-      accountCount: activeAcctCount,
-      snapshot: cleanSnapshot,
-    };
-
-    const nextEntries = [entry, ...existing].slice(0, MAX_ROLLBACK_SNAPSHOTS);
-    await this.settingsService.saveSetting<SyncRollbackSnapshotsRecord>(
-      SYNC_ROLLBACK_SNAPSHOTS_SETTING_ID,
-      { entries: nextEntries }
+    if (!this.deps.rollbackSnapshotRepo) return;
+    await saveRollbackSnapshotEntry(
+      this.deps.rollbackSnapshotRepo,
+      sanitizeSyncPayload(localSnapshot),
+      nowIso
     );
   }
 
   async listRollbackSnapshots(): Promise<SyncRollbackSnapshotSummary[]> {
     await this.ensureReady();
-    const entries = await this.getRollbackSnapshotEntries();
-    return entries.map(({ id, createdAt, transactionCount, accountCount }) => ({
-      id,
-      createdAt,
-      transactionCount,
-      accountCount,
-    }));
+    if (!this.deps.rollbackSnapshotRepo) return [];
+    return listRollbackSnapshotSummaries(this.deps.rollbackSnapshotRepo);
   }
 
   async restoreRollbackSnapshot(
@@ -503,8 +460,10 @@ export class SyncService {
   ): Promise<{ restoredAt: string; transactionCount: number }> {
     return this.runWithSyncLock(async () => {
       await this.ensureReady();
-      const entries = await this.getRollbackSnapshotEntries();
-      const target = entries.find((entry) => entry.id === snapshotId);
+      if (!this.deps.rollbackSnapshotRepo) {
+        throw new Error('回滚快照存储未配置');
+      }
+      const target = await getRollbackSnapshotById(this.deps.rollbackSnapshotRepo, snapshotId);
       if (!target) {
         throw new Error('未找到对应的同步前快照');
       }

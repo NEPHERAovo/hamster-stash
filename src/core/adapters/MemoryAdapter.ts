@@ -1,4 +1,57 @@
-import type { DataAdapter, StoredEntity, TransactionAdapter } from '../../types/adapter';
+import type { DataAdapter, IndexQuery, StoredEntity, TransactionAdapter } from '../../types/adapter';
+
+const INDEX_KEY_PATHS: Record<string, string> = {
+  by_date: 'date',
+  by_account: 'accountId',
+  by_toAccount: 'toAccountId',
+  by_category: 'categoryId',
+  by_offset: 'offsetTransactionId',
+  by_relatedLoan: 'relatedLoanId',
+  by_voucherAttachment: 'voucher.attachmentId',
+  by_sortOrder: 'sortOrder',
+  by_type: 'type',
+  by_plugin: 'pluginId',
+};
+
+function getNestedValue(entity: StoredEntity, keyPath: string): unknown {
+  let cursor: unknown = entity;
+  for (const part of keyPath.split('.')) {
+    if (cursor === null || cursor === undefined || typeof cursor !== 'object') {
+      return undefined;
+    }
+    cursor = (cursor as Record<string, unknown>)[part];
+  }
+  return cursor;
+}
+
+function matchesIndexQuery(value: unknown, query: IndexQuery): boolean {
+  if (value === undefined || value === null) return false;
+  if (typeof query === 'string' || typeof query === 'number') {
+    return value === query;
+  }
+  if (typeof value !== 'string' && typeof value !== 'number') return false;
+  if (query.lower !== undefined && value < query.lower) return false;
+  if (query.upper !== undefined && value > query.upper) return false;
+  return true;
+}
+
+function filterByIndex<E extends StoredEntity>(
+  map: Map<string, StoredEntity>,
+  indexName: string,
+  query: IndexQuery
+): E[] {
+  const keyPath = INDEX_KEY_PATHS[indexName];
+  if (!keyPath) {
+    throw new Error(`Unknown index ${indexName}.`);
+  }
+  const results: E[] = [];
+  for (const item of map.values()) {
+    if (matchesIndexQuery(getNestedValue(item, keyPath), query)) {
+      results.push(structuredClone(item) as E);
+    }
+  }
+  return results;
+}
 
 export class MemoryAdapter implements DataAdapter {
   readonly id = 'memory';
@@ -30,6 +83,14 @@ export class MemoryAdapter implements DataAdapter {
     return Array.from(this.getCollection(store).values()).map(
       (item) => structuredClone(item) as T
     );
+  }
+
+  async getAllByIndex<T extends StoredEntity>(
+    store: string,
+    indexName: string,
+    query: IndexQuery
+  ): Promise<T[]> {
+    return filterByIndex<T>(this.getCollection(store), indexName, query);
   }
 
   async put<T extends StoredEntity>(store: string, entity: T): Promise<void> {
@@ -96,6 +157,13 @@ export class MemoryAdapter implements DataAdapter {
           return Array.from(resolveStaged(store).values()).map(
             (item) => structuredClone(item) as E
           );
+        },
+        getAllByIndex: async <E extends StoredEntity>(
+          store: string,
+          indexName: string,
+          query: IndexQuery
+        ) => {
+          return filterByIndex<E>(resolveStaged(store), indexName, query);
         },
         put: async <E extends StoredEntity>(store: string, entity: E) => {
           resolveStaged(store).set(entity.id, structuredClone(entity));

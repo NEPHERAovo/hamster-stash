@@ -2,6 +2,8 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { STORES } from '../../src/core/db/schema';
 import { MemoryAdapter } from '../../src/core/adapters/MemoryAdapter';
 import { SettingsRepository } from '../../src/core/repositories/SettingsRepository';
+import { RollbackSnapshotRepository } from '../../src/core/repositories/RollbackSnapshotRepository';
+import { TransactionRepository } from '../../src/core/repositories/TransactionRepository';
 import { DataLifecycleService } from '../../src/domain/data/dataLifecycleService';
 import { SettingsService } from '../../src/domain/settings/settingsService';
 import {
@@ -80,11 +82,13 @@ describe('SyncService pre-sync rollback snapshots', () => {
     const adapter = new MemoryAdapter();
     await adapter.initialize();
     const settingsService = new SettingsService(new SettingsRepository(adapter));
+    const rollbackSnapshotRepo = new RollbackSnapshotRepository(adapter);
     const lifecycle = new DataLifecycleService(adapter);
     const onDataImported = vi.fn();
     const service = new SyncService({
       settingsService,
       dataLifecycleService: lifecycle,
+      rollbackSnapshotRepo,
       onDataImported,
     });
 
@@ -128,6 +132,8 @@ describe('SyncService pre-sync rollback snapshots', () => {
     expect(snapshots).toHaveLength(1);
     expect(snapshots[0].transactionCount).toBe(1);
     expect(snapshots[0].accountCount).toBe(1);
+    expect(await adapter.get(STORES.SETTINGS, SYNC_ROLLBACK_SNAPSHOTS_SETTING_ID)).toBeNull();
+    expect(await adapter.getAll(STORES.ROLLBACK_SNAPSHOTS)).toHaveLength(1);
 
     if (uploadedFiles['settings.json']) {
       expect(uploadedFiles['settings.json']).not.toContain(SYNC_ROLLBACK_SNAPSHOTS_SETTING_ID);
@@ -147,10 +153,12 @@ describe('SyncService pre-sync rollback snapshots', () => {
     const adapter = new MemoryAdapter();
     await adapter.initialize();
     const settingsService = new SettingsService(new SettingsRepository(adapter));
+    const rollbackSnapshotRepo = new RollbackSnapshotRepository(adapter);
     const lifecycle = new DataLifecycleService(adapter);
     const service = new SyncService({
       settingsService,
       dataLifecycleService: lifecycle,
+      rollbackSnapshotRepo,
     });
 
     vi.spyOn(webdavClient, 'fileExists').mockResolvedValue(true);
@@ -187,5 +195,58 @@ describe('SyncService pre-sync rollback snapshots', () => {
 
     const snapshots = await service.listRollbackSnapshots();
     expect(snapshots).toHaveLength(MAX_ROLLBACK_SNAPSHOTS);
+    expect(await adapter.getAll(STORES.ROLLBACK_SNAPSHOTS)).toHaveLength(MAX_ROLLBACK_SNAPSHOTS);
+  });
+
+  it('supports indexed TransactionRepository queries across month, account, offset, loan, and voucher', async () => {
+    const adapter = new MemoryAdapter();
+    await adapter.initialize();
+    const txRepo = new TransactionRepository(adapter);
+
+    await txRepo.create({
+      id: 'tx_exp',
+      type: 'expense',
+      amount: 5000,
+      accountId: 'a1',
+      categoryId: 'cat_food',
+      date: '2026-12-01',
+      voucher: { attachmentId: 'att_1', fileName: 'r.jpg', fileSize: '1 KB', mimeType: 'image/jpeg' },
+    });
+    await txRepo.create({
+      id: 'tx_off',
+      type: 'income',
+      amount: 2000,
+      accountId: 'a2',
+      categoryId: 'cat_other_in',
+      date: '2026-12-05',
+      offsetTransactionId: 'tx_exp',
+    });
+    await txRepo.create({
+      id: 'tx_xfer',
+      type: 'transfer',
+      amount: 3000,
+      accountId: 'a2',
+      toAccountId: 'a1',
+      categoryId: 'cat_transfer',
+      date: '2026-11-28',
+    });
+    await txRepo.create({
+      id: 'tx_repay',
+      type: 'loan',
+      amount: 1000,
+      accountId: 'a1',
+      categoryId: 'cat_loan_repay',
+      loanDirection: 'lend',
+      loanRole: 'repayment',
+      relatedLoanId: 'tx_origin',
+      date: '2026-12-10',
+    });
+
+    expect((await txRepo.findByMonth('2026-12')).map((t) => t.id)).toEqual(['tx_repay', 'tx_off', 'tx_exp']);
+    expect((await txRepo.findByAccount('a1')).map((t) => t.id)).toEqual(['tx_repay', 'tx_exp', 'tx_xfer']);
+    expect((await txRepo.findOffsetsByExpenseId('tx_exp')).map((t) => t.id)).toEqual(['tx_off']);
+    expect((await txRepo.findRepaymentsByLoanId('tx_origin')).map((t) => t.id)).toEqual(['tx_repay']);
+    expect(await txRepo.hasVoucherAttachment('att_1')).toBe(true);
+    expect(await txRepo.hasVoucherAttachment('att_missing')).toBe(false);
   });
 });

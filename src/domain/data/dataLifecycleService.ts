@@ -179,12 +179,13 @@ export class DataLifecycleService {
     let writtenCount = 0;
     let removedCount = 0;
 
+    const ops: Promise<void>[] = [];
     for (const target of targetList) {
       if (ignoredIds?.has(target.id)) continue;
       targetIds.add(target.id);
       const existing = currentMap.get(target.id);
       if (!existing || !areValuesCanonicallyEqual(existing, target)) {
-        await tx.put(storeName, target);
+        ops.push(tx.put(storeName, target));
         writtenCount++;
       }
     }
@@ -192,9 +193,13 @@ export class DataLifecycleService {
     for (const existingId of currentMap.keys()) {
       if (ignoredIds?.has(existingId)) continue;
       if (!targetIds.has(existingId)) {
-        await tx.remove(storeName, existingId);
+        ops.push(tx.remove(storeName, existingId));
         removedCount++;
       }
+    }
+
+    if (ops.length > 0) {
+      await Promise.all(ops);
     }
 
     return { writtenCount, removedCount };

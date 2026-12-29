@@ -595,9 +595,9 @@ export class TransactionService {
         }
 
         if (existing.type === 'loan' && existing.loanRole === 'origin') {
-          const allTxs = await txRepo.findAll();
-          for (const child of allTxs) {
-            if (child.id !== id && child.relatedLoanId === id) {
+          const children = await txRepo.findRepaymentsByLoanId(id);
+          for (const child of children) {
+            if (child.id !== id) {
               await txRepo.update(child.id, { relatedLoanId: undefined });
             }
           }
@@ -719,9 +719,9 @@ export class TransactionService {
           oldTx.loanRole === 'origin' &&
           (nextType !== 'loan' || loanRole !== 'origin')
         ) {
-          const allTxs = await txRepo.findAll();
-          for (const child of allTxs) {
-            if (child.id !== id && child.relatedLoanId === id) {
+          const children = await txRepo.findRepaymentsByLoanId(id);
+          for (const child of children) {
+            if (child.id !== id) {
               await txRepo.update(child.id, { relatedLoanId: undefined });
             }
           }

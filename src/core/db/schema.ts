@@ -69,7 +69,7 @@ export const resetSandboxData = async (): Promise<void> => {
 };
 
 export const DB_NAME = DB_NAME_PRODUCTION;
-export const DB_VERSION = 1;
+export const DB_VERSION = 2;
 
 export const STORES = {
   TRANSACTIONS: 'transactions',
@@ -79,6 +79,7 @@ export const STORES = {
   PLUGIN_DATA: 'plugin_data',
   PLUGIN_SETTINGS: 'plugin_settings',
   ATTACHMENTS: 'attachments',
+  ROLLBACK_SNAPSHOTS: 'rollback_snapshots',
 } as const;
 
 export type StoreName = (typeof STORES)[keyof typeof STORES];
