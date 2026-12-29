@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { PageHeader } from '../layout';
 import { BalanceSummaryCard } from './BalanceSummaryCard';
 import { TransactionGroup } from './TransactionGroup';
@@ -15,6 +15,7 @@ import { useLedgerStore } from '../../stores/useLedgerStore';
 import { useOverlayStore } from '../../stores/useOverlayStore';
 import { resolveMonthlyBudget, usePreferenceStore } from '../../stores/usePreferenceStore';
 import { currentYearMonth, formatMonthDisplayTitle, stepYearMonth } from '../../utils/date';
+import { isPerfEnabled, markPerf } from '../../utils/perfMonitor';
 import type { Transaction } from '../../types/transaction';
 import type { Account } from '../../types/account';
 import type { Category } from '../../types/category';
@@ -196,6 +197,7 @@ export const LedgerTabView: React.FC<LedgerTabViewProps> = ({ active }) => {
   const currentMonth = useLedgerStore((s) => s.currentMonth);
   const setCurrentMonth = useLedgerStore((s) => s.setCurrentMonth);
   const transactions = useLedgerStore((s) => s.transactions);
+  const isInitialLoaded = useLedgerStore((s) => s.isInitialLoaded);
   const accounts = useAccountStore((s) => s.accounts);
   const categories = useCategoryStore((s) => s.categories);
   const freshTxId = useOverlayStore((s) => s.freshTxId);
@@ -206,6 +208,12 @@ export const LedgerTabView: React.FC<LedgerTabViewProps> = ({ active }) => {
   const isBudgetEnabled = usePreferenceStore((s) => s.isBudgetEnabled);
   const monthlyBudgetCents = usePreferenceStore((s) => s.monthlyBudgetCents);
   const monthlyBudgetOverrides = usePreferenceStore((s) => s.monthlyBudgetOverrides);
+
+  useEffect(() => {
+    if (!isPerfEnabled() || !isInitialLoaded) return;
+    const id = requestAnimationFrame(() => markPerf('boot.firstDataPaint'));
+    return () => cancelAnimationFrame(id);
+  }, [isInitialLoaded]);
 
   return (
     <LedgerTabContent

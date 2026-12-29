@@ -12,6 +12,7 @@ import { useLedgerStore } from './useLedgerStore';
 import { usePreferenceStore } from './usePreferenceStore';
 import { useSyncStore } from './useSyncStore';
 import { useThemeStore } from './useThemeStore';
+import { markPerf, measurePerfAsync } from '../utils/perfMonitor';
 
 export interface ReloadDomainStoresOptions {
   includeSettings?: boolean;
@@ -124,10 +125,18 @@ export async function reloadAllDomainStores(
 }
 
 export async function bootstrapApp(): Promise<void> {
-  await reloadAllDomainStores({
-    includeSettings: true,
-    syncPlugins: false,
-    runAutoRepay: false,
-  });
-  await Promise.all([pluginManager.init(), runAutoRepayAndRefresh()]);
+  markPerf('boot.start');
+  await measurePerfAsync('boot.reloadStores', () =>
+    reloadAllDomainStores({
+      includeSettings: true,
+      syncPlugins: false,
+      runAutoRepay: false,
+    })
+  );
+  markPerf('boot.storesReady');
+  await Promise.all([
+    measurePerfAsync('boot.plugins', () => pluginManager.init()),
+    measurePerfAsync('boot.autoRepay', () => runAutoRepayAndRefresh()),
+  ]);
+  markPerf('boot.settled');
 }

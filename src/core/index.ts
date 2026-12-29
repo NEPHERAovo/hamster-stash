@@ -19,6 +19,7 @@ import { usePluginUIStore } from './plugin/SlotStore';
 import { AttachmentStore, attachmentStore } from './attachments/attachmentStore';
 import type { DataAdapter } from '../types/adapter';
 import type { MiddlewareRunner } from '../types/middleware';
+import { measurePerfAsync } from '../utils/perfMonitor';
 
 export class CoreContext {
   public adapter: DataAdapter;
@@ -149,16 +150,18 @@ export class CoreContext {
   async init(): Promise<void> {
     if (this.initialized) return;
     if (!this.initPromise) {
-      this.initPromise = (async () => {
+      this.initPromise = measurePerfAsync('core.init', async () => {
         try {
-          await this.adapter.initialize();
-          await this.seedService.ensureSeeded();
-          await this.dataLifecycleService.normalizeStoredIdsIfNeeded();
+          await measurePerfAsync('core.adapter.init', () => this.adapter.initialize());
+          await measurePerfAsync('core.seed', () => this.seedService.ensureSeeded());
+          await measurePerfAsync('core.normalize', () =>
+            this.dataLifecycleService.normalizeStoredIdsIfNeeded()
+          );
           this.initialized = true;
         } finally {
           this.initPromise = null;
         }
-      })();
+      });
     }
     await this.initPromise;
   }

@@ -24,6 +24,7 @@ import { VelocityTracker, rubberBand } from '../../../utils/gesturePhysics';
 import { shouldUseIosSwitchOverlay, triggerHaptic } from '../../../utils/haptics';
 import { IosHapticSwitchOverlay } from '../IosHapticSwitchOverlay';
 import { cn } from '../../../utils/cn';
+import { isPerfEnabled, recordPerfSpan } from '../../../utils/perfMonitor';
 
 export interface LiquidGlassDockProps {
   tabs: DockTabItem[];
@@ -306,6 +307,8 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
         texturesDirtyRef.current = false;
       }
 
+      const perfOn = isPerfEnabled();
+      const backdropStart = perfOn ? performance.now() : 0;
       const sampledBackdrop = isOverlayOpenRef.current
         ? {
             captured: false,
@@ -335,6 +338,9 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
           });
       if (sampledBackdrop.captured) {
         renderer.uploadBackdropCanvas(backdropCanvas);
+        if (perfOn) {
+          recordPerfSpan('dock.backdropCapture', performance.now() - backdropStart);
+        }
       }
       const {
         isScrollingBackdrop,
@@ -367,6 +373,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
       );
 
       const dockR = Math.min(dockH * 0.5, 29);
+      const drawStart = perfOn ? performance.now() : 0;
       renderer.draw({
         canvasW,
         canvasH,
@@ -396,6 +403,9 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
         dispersion: 1.25,
         rimStrength: 0.92,
       });
+      if (perfOn) {
+        recordPerfSpan('dock.webglDraw', performance.now() - drawStart);
+      }
 
       const isAnimating =
         isPointerDownRef.current ||

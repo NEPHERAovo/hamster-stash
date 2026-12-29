@@ -11,6 +11,9 @@ import './core/plugin/setup';
 import App from './App.tsx';
 import { RootErrorBoundary } from './components/ui/RootErrorBoundary';
 import { usePwaStore, type BeforeInstallPromptEvent } from './stores/usePwaStore';
+import { initPerfMonitor, markPerf } from './utils/perfMonitor';
+
+initPerfMonitor();
 
 try {
   if (typeof window !== 'undefined') {
@@ -100,4 +103,5 @@ if (rootEl) {
       </RootErrorBoundary>
     </StrictMode>,
   );
+  markPerf('app.mounted');
 }
