@@ -78,6 +78,14 @@ try {
       },
     });
     usePwaStore.getState().bindServiceWorker(updateSW);
+    navigator.serviceWorker
+      .getRegistration()
+      .then((registration) => {
+        if (registration && !usePwaStore.getState().registration) {
+          usePwaStore.getState().setRegistration(registration);
+        }
+      })
+      .catch(() => void 0);
   }
 } catch (err) {
   console.error('PWA registration setup failed:', err);

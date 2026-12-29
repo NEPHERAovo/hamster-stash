@@ -92,4 +92,59 @@ describe('usePwaStore', () => {
     await updatePromise;
     vi.useRealTimers();
   });
+
+  it('falls back to navigator.serviceWorker.getRegistration when checking updates', async () => {
+    const origDescriptor = Object.getOwnPropertyDescriptor(navigator, 'serviceWorker');
+    const updateMock = vi.fn().mockResolvedValue(undefined);
+    const mockRegistration = {
+      update: updateMock,
+      installing: null,
+      waiting: {},
+    } as unknown as ServiceWorkerRegistration;
+    const getRegistrationMock = vi.fn().mockResolvedValue(mockRegistration);
+    Object.defineProperty(navigator, 'serviceWorker', {
+      value: { getRegistration: getRegistrationMock },
+      writable: true,
+      configurable: true,
+    });
+
+    try {
+      const status = await usePwaStore.getState().checkForUpdates();
+      expect(getRegistrationMock).toHaveBeenCalledOnce();
+      expect(updateMock).toHaveBeenCalledOnce();
+      expect(status).toBe('update_available');
+      expect(usePwaStore.getState().registration).toBe(mockRegistration);
+      expect(usePwaStore.getState().needRefresh).toBe(true);
+    } finally {
+      if (origDescriptor) {
+        Object.defineProperty(navigator, 'serviceWorker', origDescriptor);
+      } else {
+        delete (navigator as { serviceWorker?: ServiceWorkerContainer }).serviceWorker;
+      }
+    }
+  });
+
+  it('does not report update_available while installing worker times out', async () => {
+    vi.useFakeTimers();
+    const installingWorker = {
+      state: 'installing',
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    } as unknown as ServiceWorker;
+    const mockRegistration = {
+      update: vi.fn().mockResolvedValue(undefined),
+      installing: installingWorker,
+      waiting: null,
+    } as unknown as ServiceWorkerRegistration;
+    usePwaStore.getState().setRegistration(mockRegistration);
+
+    const checkPromise = usePwaStore.getState().checkForUpdates();
+    await Promise.resolve();
+    await vi.advanceTimersByTimeAsync(12000);
+
+    const status = await checkPromise;
+    expect(status).toBe('up_to_date');
+    expect(usePwaStore.getState().needRefresh).toBe(false);
+    vi.useRealTimers();
+  });
 });

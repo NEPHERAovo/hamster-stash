@@ -1,6 +1,54 @@
 import { create } from 'zustand';
 import { checkIsStandalone } from '../utils/browser';
 
+const INSTALL_WAIT_TIMEOUT_MS = 12000;
+
+async function resolveRegistration(
+  current: ServiceWorkerRegistration | null
+): Promise<ServiceWorkerRegistration | null> {
+  if (current) return current;
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
+    return null;
+  }
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    return reg ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function waitForWorkerInstalled(
+  worker: ServiceWorker,
+  timeoutMs: number
+): Promise<'installed' | 'redundant' | 'timeout'> {
+  if (worker.state === 'installed' || worker.state === 'activated') {
+    return Promise.resolve('installed');
+  }
+  if (worker.state === 'redundant') {
+    return Promise.resolve('redundant');
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (status: 'installed' | 'redundant' | 'timeout') => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      worker.removeEventListener('statechange', onStateChange);
+      resolve(status);
+    };
+    const onStateChange = () => {
+      if (worker.state === 'installed' || worker.state === 'activated') {
+        finish('installed');
+      } else if (worker.state === 'redundant') {
+        finish('redundant');
+      }
+    };
+    const timer = window.setTimeout(() => finish('timeout'), timeoutMs);
+    worker.addEventListener('statechange', onStateChange);
+  });
+}
+
 export interface BeforeInstallPromptEvent extends Event {
   readonly platforms: string[];
   readonly userChoice: Promise<{
@@ -64,8 +112,27 @@ export const usePwaStore = create<PwaState>((set, get) => ({
   },
 
   applyUpdate: async () => {
-    const { updateHandler, registration } = get();
+    const { updateHandler } = get();
+    let { registration } = get();
     set({ isUpdating: true });
+
+    if (!registration) {
+      registration = await resolveRegistration(null);
+      if (registration) {
+        set({ registration });
+      }
+    }
+
+    if (!registration?.waiting && registration?.installing) {
+      const status = await waitForWorkerInstalled(registration.installing, INSTALL_WAIT_TIMEOUT_MS);
+      if (status === 'installed') {
+        const refreshed = await resolveRegistration(null);
+        if (refreshed) {
+          registration = refreshed;
+          set({ registration });
+        }
+      }
+    }
 
     if (registration?.waiting) {
       registration.waiting.postMessage({ type: 'SKIP_WAITING' });
@@ -85,43 +152,44 @@ export const usePwaStore = create<PwaState>((set, get) => ({
   },
 
   checkForUpdates: async () => {
-    const { registration, needRefresh } = get();
+    const { needRefresh } = get();
     if (needRefresh) {
       set({ dismissed: false });
       return 'update_available';
     }
+
+    let registration = await resolveRegistration(get().registration);
     if (!registration) {
       return 'unsupported';
+    }
+    if (registration !== get().registration) {
+      set({ registration });
     }
 
     set({ isChecking: true });
     try {
-      await registration.update();
+      try {
+        await registration.update();
+      } catch {
+        const refreshed = await resolveRegistration(null);
+        if (!refreshed) {
+          return 'up_to_date';
+        }
+        registration = refreshed;
+        set({ registration });
+        await registration.update();
+      }
+
       if (registration.installing) {
-        await new Promise<void>((resolve) => {
-          const worker = registration.installing;
-          if (!worker) {
-            resolve();
-            return;
-          }
-          const onStateChange = () => {
-            if (
-              worker.state === 'installed' ||
-              worker.state === 'activated' ||
-              worker.state === 'redundant'
-            ) {
-              worker.removeEventListener('statechange', onStateChange);
-              resolve();
-            }
-          };
-          worker.addEventListener('statechange', onStateChange);
-          window.setTimeout(resolve, 3000);
-        });
-      } else {
+        const status = await waitForWorkerInstalled(registration.installing, INSTALL_WAIT_TIMEOUT_MS);
+        if (status !== 'installed') {
+          return 'up_to_date';
+        }
+      } else if (!registration.waiting) {
         await new Promise((resolve) => window.setTimeout(resolve, 500));
       }
 
-      if (get().needRefresh || registration.waiting || registration.installing) {
+      if (get().needRefresh || registration.waiting) {
         set({ needRefresh: true, dismissed: false });
         return 'update_available';
       }
