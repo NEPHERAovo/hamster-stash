@@ -14,6 +14,7 @@ import {
   buildOffsetMap,
   centsToYuan,
   computeAccountCashflow,
+  computeAccountMonthlyCashflowMap,
   sortTransactionsChronologicallyDesc,
 } from '../../domain/finance/balanceCalculator';
 import { TransactionItem } from '../ledger/TransactionItem';
@@ -117,6 +118,11 @@ export const AccountDetailSubPage: React.FC<AccountDetailSubPageProps> = ({
   const visibleTxs = useMemo(
     () => accountTxs.slice(0, visibleCount),
     [accountTxs, visibleCount]
+  );
+
+  const monthCashflowMap = useMemo(
+    () => computeAccountMonthlyCashflowMap(accountTxs, account.id),
+    [accountTxs, account.id]
   );
 
   const monthTotalCountMap = useMemo(() => {
@@ -496,35 +502,53 @@ export const AccountDetailSubPage: React.FC<AccountDetailSubPageProps> = ({
               此账户暂无收支明细
             </div>
           ) : (
-            monthGroups.map((group, groupIdx) => (
-              <div key={group.monthKey}>
-                <div
-                  className={cn(
-                    'flex items-center justify-between border-b border-dashed border-(--rule-hairline) bg-(--paper-sunken)/45 px-3.5 py-1.5 font-mono text-[11px] text-(--ink-tertiary) select-none',
-                    groupIdx > 0 && 'border-t'
-                  )}
-                >
-                  <span className="font-semibold text-(--ink-secondary)">{group.label}</span>
-                  <span>{monthTotalCountMap.get(group.monthKey) || group.items.length} 笔</span>
+            monthGroups.map((group, groupIdx) => {
+              const flow = monthCashflowMap.get(group.monthKey);
+              const monthCount = monthTotalCountMap.get(group.monthKey) || group.items.length;
+              return (
+                <div key={group.monthKey}>
+                  <div
+                    className={cn(
+                      'flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 border-b border-dashed border-(--rule-hairline) bg-(--paper-sunken)/45 px-3.5 py-1.5 font-mono text-[11px] text-(--ink-tertiary) tabular-nums select-none',
+                      groupIdx > 0 && 'border-t'
+                    )}
+                  >
+                    <span className="shrink-0 font-semibold whitespace-nowrap text-(--ink-secondary)">
+                      {group.label}
+                    </span>
+                    <div className="flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-0.5">
+                      {flow && flow.flowIn > 0 && (
+                        <span className="whitespace-nowrap text-(--color-income)">
+                          +¥{centsToYuan(flow.flowIn)}
+                        </span>
+                      )}
+                      {flow && flow.flowOut > 0 && (
+                        <span className="whitespace-nowrap text-(--color-expense)">
+                          -¥{centsToYuan(flow.flowOut)}
+                        </span>
+                      )}
+                      <span className="whitespace-nowrap">{monthCount} 笔</span>
+                    </div>
+                  </div>
+                  {group.items.map((tx, idx) => (
+                    <TransactionItem
+                      key={tx.id}
+                      transaction={tx}
+                      category={catMap.get(tx.categoryId)}
+                      account={acctMap.get(tx.accountId)}
+                      toAccount={tx.toAccountId ? acctMap.get(tx.toAccountId) : undefined}
+                      viewingAccountId={account.id}
+                      isLastInGroup={idx === group.items.length - 1}
+                      showDate
+                      hideAccountName
+                      offsetAmount={offsetMap.get(tx.id)}
+                      offsetTargetNote={tx.offsetTransactionId ? expenseNoteMap.get(tx.offsetTransactionId) : undefined}
+                      onClick={() => onSelectTransaction?.(tx)}
+                    />
+                  ))}
                 </div>
-                {group.items.map((tx, idx) => (
-                  <TransactionItem
-                    key={tx.id}
-                    transaction={tx}
-                    category={catMap.get(tx.categoryId)}
-                    account={acctMap.get(tx.accountId)}
-                    toAccount={tx.toAccountId ? acctMap.get(tx.toAccountId) : undefined}
-                    viewingAccountId={account.id}
-                    isLastInGroup={idx === group.items.length - 1}
-                    showDate
-                    hideAccountName
-                    offsetAmount={offsetMap.get(tx.id)}
-                    offsetTargetNote={tx.offsetTransactionId ? expenseNoteMap.get(tx.offsetTransactionId) : undefined}
-                    onClick={() => onSelectTransaction?.(tx)}
-                  />
-                ))}
-              </div>
-            ))
+              );
+            })
           )}
         </div>
 

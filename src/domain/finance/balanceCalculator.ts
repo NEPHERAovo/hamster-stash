@@ -96,38 +96,65 @@ export interface AccountCashflowSummary {
   netFlow: number;
 }
 
+function accumulateAccountCashflow(
+  t: Transaction,
+  accountId: string,
+  target: AccountCashflowSummary
+): void {
+  if (t.accountId === accountId) {
+    if (t.type === 'expense') target.flowOut += t.amount;
+    else if (t.type === 'income') target.flowIn += t.amount;
+    else if (t.type === 'transfer') target.flowOut += t.amount;
+    else if (t.type === 'loan') {
+      if (t.loanDirection === 'lend' && t.loanRole === 'origin') target.flowOut += t.amount;
+      else if (t.loanDirection === 'borrow' && t.loanRole === 'origin') target.flowIn += t.amount;
+      else if (t.loanDirection === 'lend' && t.loanRole === 'repayment') target.flowIn += t.amount;
+      else if (t.loanDirection === 'borrow' && t.loanRole === 'repayment') target.flowOut += t.amount;
+    }
+  } else if (t.toAccountId === accountId && t.type === 'transfer') {
+    target.flowIn += t.amount;
+  }
+}
+
 export function computeAccountCashflow(
   transactions: Transaction[],
   accountId: string,
   monthKey?: string
 ): AccountCashflowSummary {
-  let flowIn = 0;
-  let flowOut = 0;
+  const summary: AccountCashflowSummary = { flowIn: 0, flowOut: 0, netFlow: 0 };
 
   for (const t of transactions) {
     if (isPlannedTransaction(t)) continue;
     if (monthKey && !t.date.startsWith(monthKey)) continue;
-
-    if (t.accountId === accountId) {
-      if (t.type === 'expense') flowOut += t.amount;
-      else if (t.type === 'income') flowIn += t.amount;
-      else if (t.type === 'transfer') flowOut += t.amount;
-      else if (t.type === 'loan') {
-        if (t.loanDirection === 'lend' && t.loanRole === 'origin') flowOut += t.amount;
-        else if (t.loanDirection === 'borrow' && t.loanRole === 'origin') flowIn += t.amount;
-        else if (t.loanDirection === 'lend' && t.loanRole === 'repayment') flowIn += t.amount;
-        else if (t.loanDirection === 'borrow' && t.loanRole === 'repayment') flowOut += t.amount;
-      }
-    } else if (t.toAccountId === accountId && t.type === 'transfer') {
-      flowIn += t.amount;
-    }
+    accumulateAccountCashflow(t, accountId, summary);
   }
 
-  return {
-    flowIn,
-    flowOut,
-    netFlow: flowIn - flowOut,
-  };
+  summary.netFlow = summary.flowIn - summary.flowOut;
+  return summary;
+}
+
+export function computeAccountMonthlyCashflowMap(
+  transactions: Transaction[],
+  accountId: string
+): Map<string, AccountCashflowSummary> {
+  const map = new Map<string, AccountCashflowSummary>();
+
+  for (const t of transactions) {
+    if (isPlannedTransaction(t)) continue;
+    const ym = t.date.slice(0, 7);
+    let summary = map.get(ym);
+    if (!summary) {
+      summary = { flowIn: 0, flowOut: 0, netFlow: 0 };
+      map.set(ym, summary);
+    }
+    accumulateAccountCashflow(t, accountId, summary);
+  }
+
+  for (const summary of map.values()) {
+    summary.netFlow = summary.flowIn - summary.flowOut;
+  }
+
+  return map;
 }
 
 /**

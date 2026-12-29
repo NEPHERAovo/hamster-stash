@@ -4,6 +4,8 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { CreateAccountModal } from '../../src/components/assets/CreateAccountModal';
 import { AccountDetailSubPage } from '../../src/components/assets/AccountDetailSubPage';
 import type { Account } from '../../src/types/account';
+import type { Transaction } from '../../src/types/transaction';
+import { computeAccountMonthlyCashflowMap } from '../../src/domain/finance/balanceCalculator';
 
 describe('Credit Account Features', () => {
   const mockDebitAccount: Account = {
@@ -203,5 +205,105 @@ describe('Credit Account Features', () => {
         })
       );
     });
+  });
+
+  it('shows monthly inflow and outflow stats in account ledger month headers across full month data', () => {
+    const baseTx: Omit<Transaction, 'id' | 'type' | 'amount' | 'date' | 'accountId' | 'categoryId'> = {
+      createdAt: '2026-12-01T10:00:00.000Z',
+      updatedAt: '2026-12-01T10:00:00.000Z',
+    };
+
+    const paginatedExpenses: Transaction[] = Array.from({ length: 21 }, (_, idx) => ({
+      ...baseTx,
+      id: `tx-dec-exp-${idx}`,
+      type: 'expense',
+      amount: 1000,
+      date: `2026-12-${String(Math.min(28, idx + 1)).padStart(2, '0')}`,
+      accountId: mockDebitAccount.id,
+      categoryId: 'cat-food',
+    }));
+
+    const transactions: Transaction[] = [
+      ...paginatedExpenses,
+      {
+        ...baseTx,
+        id: 'tx-dec-transfer-in',
+        type: 'transfer',
+        amount: 50000,
+        date: '2026-12-10',
+        accountId: mockCreditAccount.id,
+        toAccountId: mockDebitAccount.id,
+        categoryId: 'cat_transfer',
+      },
+      {
+        ...baseTx,
+        id: 'tx-dec-planned',
+        type: 'income',
+        amount: 99900,
+        date: '2026-12-28',
+        accountId: mockDebitAccount.id,
+        categoryId: 'cat-salary',
+        isPlanned: true,
+      },
+      {
+        ...baseTx,
+        id: 'tx-nov-reconcile',
+        type: 'reconcile',
+        amount: 500,
+        reconcileDiff: 500,
+        date: '2026-11-15',
+        accountId: mockDebitAccount.id,
+        categoryId: 'cat_reconcile',
+      },
+    ];
+
+    const monthlyMap = computeAccountMonthlyCashflowMap(transactions, mockDebitAccount.id);
+    expect(monthlyMap.get('2026-12')).toEqual({
+      flowIn: 50000,
+      flowOut: 21000,
+      netFlow: 29000,
+    });
+    expect(monthlyMap.get('2026-11')).toEqual({
+      flowIn: 0,
+      flowOut: 0,
+      netFlow: 0,
+    });
+
+    const { unmount } = render(
+      <AccountDetailSubPage
+        account={mockDebitAccount}
+        transactions={transactions}
+        categories={[]}
+        accounts={[mockDebitAccount, mockCreditAccount]}
+      />
+    );
+
+    const ledgerSection = screen.getByText('账户流水').parentElement!.parentElement!;
+    const decHeader = Array.from(ledgerSection.querySelectorAll('span')).find(
+      (el) => el.textContent === '2026年12月'
+    )!.parentElement!;
+    expect(decHeader).toHaveTextContent('+¥500.00');
+    expect(decHeader).toHaveTextContent('-¥210.00');
+    expect(decHeader).toHaveTextContent('23 笔');
+    expect(decHeader).not.toHaveTextContent('+¥999.00');
+    expect(ledgerSection).not.toHaveTextContent('2026年11月');
+
+    unmount();
+
+    const novOnlyTxs = transactions.filter((tx) => tx.date.startsWith('2026-11'));
+    render(
+      <AccountDetailSubPage
+        account={mockDebitAccount}
+        transactions={novOnlyTxs}
+        categories={[]}
+        accounts={[mockDebitAccount, mockCreditAccount]}
+      />
+    );
+    const novLedgerSection = screen.getByText('账户流水').parentElement!.parentElement!;
+    const novHeader = Array.from(novLedgerSection.querySelectorAll('span')).find(
+      (el) => el.textContent === '2026年11月'
+    )!.parentElement!;
+    expect(novHeader).toHaveTextContent('1 笔');
+    expect(novHeader).not.toHaveTextContent('¥0.00');
   });
 });
