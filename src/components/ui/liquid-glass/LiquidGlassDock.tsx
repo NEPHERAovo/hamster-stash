@@ -108,7 +108,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
 
   const pauseBackdropForSwitch = (trackDurationMs = 460) => {
     const now = performance.now();
-    backdropTimingRef.current.pauseUntil = now + 200;
+    backdropTimingRef.current.pauseUntil = now + 60;
     backdropTimingRef.current.dirty = true;
     backdropTimingRef.current.trackUntil = now + trackDurationMs;
   };
@@ -148,6 +148,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
           const r = dockShell.getBoundingClientRect();
           cachedDockRectRef.current = { left: r.left, top: r.top, width: r.width, height: r.height };
           texturesDirtyRef.current = true;
+          backdropBandRef.current.valid = false;
           backdropTimingRef.current.dirty = true;
           scheduleRenderRef.current?.();
         }
@@ -345,6 +346,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
 
         if (sampled.captured) {
           backdropUploadPending = true;
+          const capturedCanvasH = rect.height + PAD_Y * 2;
           void createImageBitmap(backdropCanvas)
             .then((bitmap) => {
               backdropUploadPending = false;
@@ -357,20 +359,30 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
                   type: 'backdrop',
                   bitmap,
                   luma: sampled.luma,
-                  scaleY: sampled.scaleY,
-                  offsetY: sampled.offsetY,
+                  bandId: sampled.bandId,
+                  capturedScrollTop: sampled.capturedScrollTop,
+                  overscanTop: sampled.overscanTop,
+                  bandHeight: sampled.bandHeight,
+                  canvasH: capturedCanvasH,
                 },
                 [bitmap]
               );
+              if (pumpRafId === null && (backdropTimingRef.current.dirty || sampled.trackingBackdrop)) {
+                pumpRafId = requestAnimationFrame(pumpBackdrop);
+              }
             })
             .catch(() => {
               backdropUploadPending = false;
+              if (!isDestroyed && pumpRafId === null) {
+                pumpRafId = requestAnimationFrame(pumpBackdrop);
+              }
             });
         } else if (sampled.valid) {
           postToWorker({
             type: 'scrollUv',
-            scaleY: sampled.scaleY,
-            offsetY: sampled.offsetY,
+            bandId: sampled.bandId,
+            currentScrollTop: sampled.currentScrollTop,
+            canvasH: rect.height + PAD_Y * 2,
             scrolling: sampled.isScrollingBackdrop,
           });
         }
@@ -766,7 +778,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
     const hit = resolveTabAtClientX(rect, e.clientX);
     if (hit) {
       if (hit.id !== visualActiveTabRef.current) {
-        backdropTimingRef.current.pauseUntil = performance.now() + 200;
+        backdropTimingRef.current.pauseUntil = performance.now() + 60;
       }
       visualActiveTabRef.current = hit.id;
     }

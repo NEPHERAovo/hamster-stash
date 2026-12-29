@@ -18,6 +18,13 @@ export interface ModernBottomNavProps {
   tabs?: DockTabItem[];
 }
 
+const resolveDockMaxWidthClass = (tabCount: number): string => {
+  if (tabCount <= 2) return 'max-w-[200px]';
+  if (tabCount === 3) return 'max-w-[276px]';
+  if (tabCount === 4) return 'max-w-[366px]';
+  return 'max-w-[398px]';
+};
+
 export const ModernBottomNav: React.FC<ModernBottomNavProps> = ({
   currentTab,
   onTabChange,
@@ -73,7 +80,12 @@ export const ModernBottomNav: React.FC<ModernBottomNavProps> = ({
           className
         )}
       >
-        <div className="pointer-events-auto mx-auto w-full max-w-[366px]">
+        <div
+          className={cn(
+            'pointer-events-auto mx-auto w-full transition-[max-width] duration-200 ease-out',
+            resolveDockMaxWidthClass(allTabs.length)
+          )}
+        >
           <LiquidGlassDock
             className="h-[58px]"
             tabs={allTabs}

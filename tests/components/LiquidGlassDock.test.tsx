@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { QuestionIcon, TrendUpIcon } from '@phosphor-icons/react';
 import { LiquidGlassDock } from '../../src/components/ui/liquid-glass/LiquidGlassDock';
+import { ModernBottomNav } from '../../src/components/layout/ModernBottomNav';
 
 const SAMPLE_TABS = [
   { id: 'ledger', label: '账本' },
@@ -192,5 +193,25 @@ describe('LiquidGlassDock', () => {
     expect(loseContextMock).toHaveBeenCalledTimes(1);
 
     HTMLCanvasElement.prototype.getContext = origGetContext;
+  });
+
+  it('shrinks ModernBottomNav max width for 3 tabs compared to 4 tabs', () => {
+    const { container, rerender } = render(
+      <ModernBottomNav
+        currentTab="ledger"
+        onTabChange={vi.fn()}
+        tabs={SAMPLE_TABS}
+      />
+    );
+    expect(container.querySelector('.max-w-\\[276px\\]')).toBeInTheDocument();
+
+    rerender(
+      <ModernBottomNav
+        currentTab="ledger"
+        onTabChange={vi.fn()}
+        tabs={[...SAMPLE_TABS, { id: 'items', label: '物品' }]}
+      />
+    );
+    expect(container.querySelector('.max-w-\\[366px\\]')).toBeInTheDocument();
   });
 });

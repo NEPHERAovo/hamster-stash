@@ -1,8 +1,12 @@
 import { findVisibleScrollRoot, paintBackdropStrip } from './backdropProxy';
 
 export interface DockBackdropBandState {
+  bandId: number;
   scrollRoot: HTMLElement | null;
   capturedScrollTop: number;
+  lastScrollTop: number;
+  lastScrollTime: number;
+  scrollVelPerFrame: number;
   overscanTop: number;
   bandHeight: number;
   stripH: number;
@@ -20,8 +24,12 @@ export interface DockBackdropTimingState {
 
 export function createDockBackdropBandState(): DockBackdropBandState {
   return {
+    bandId: 0,
     scrollRoot: null,
     capturedScrollTop: 0,
+    lastScrollTop: 0,
+    lastScrollTime: 0,
+    scrollVelPerFrame: 0,
     overscanTop: 0,
     bandHeight: 1,
     stripH: 1,
@@ -46,6 +54,11 @@ export interface SampleDockBackdropParams {
 export interface SampleDockBackdropResult {
   captured: boolean;
   valid: boolean;
+  bandId: number;
+  currentScrollTop: number;
+  capturedScrollTop: number;
+  overscanTop: number;
+  bandHeight: number;
   luma: number;
   scaleY: number;
   offsetY: number;
@@ -87,38 +100,46 @@ export function sampleDockBackdropFrame(
       ? band.scrollRoot
       : findVisibleScrollRoot(stripRect, dockShell);
   const currentScrollTop = activeScrollRoot ? activeScrollRoot.scrollTop : 0;
+  const dtMs = band.lastScrollTime > 0 ? Math.max(4, now - band.lastScrollTime) : 16;
+  const instantVel =
+    band.scrollRoot === activeScrollRoot
+      ? ((currentScrollTop - band.lastScrollTop) / dtMs) * 16.67
+      : 0;
+  band.scrollVelPerFrame = band.scrollVelPerFrame * 0.4 + instantVel * 0.6;
+  band.lastScrollTop = currentScrollTop;
+  band.lastScrollTime = now;
+
   const scrollDeltaY =
     band.valid && band.scrollRoot === activeScrollRoot
       ? currentScrollTop - band.capturedScrollTop
       : 0;
+  const edgeMargin = Math.max(80, Math.min(180, Math.abs(band.scrollVelPerFrame) * 3));
   const bandTopEdge = band.overscanTop + scrollDeltaY;
   const bandOutOfBounds =
     !band.valid ||
     band.scrollRoot !== activeScrollRoot ||
     band.stripH !== canvasH ||
-    bandTopEdge < 20 ||
-    bandTopEdge + canvasH > band.bandHeight - 20;
+    bandTopEdge < edgeMargin ||
+    bandTopEdge + canvasH > band.bandHeight - edgeMargin;
 
-  // Tall-band GPU UV scroll cache: most scroll frames shift UVs on GPU with zero DOM/2D repaint;
-  // only recapture the overscan band when scroll nears the band edge or DOM mutates.
   const needsCapture =
     backdropReady &&
     canCapture &&
     (timing.dirty ||
       bandOutOfBounds ||
-      (!isScrollingBackdrop && trackingBackdrop && now - timing.lastPassiveCapture >= 64));
+      (!isScrollingBackdrop && trackingBackdrop && now - timing.lastPassiveCapture >= 32));
 
   if (backdropCtx && needsCapture) {
     const rootRect = activeScrollRoot?.getBoundingClientRect();
-    const maxSafeTop = rootRect ? Math.max(0, stripRect.top - rootRect.top) : 160;
-    let rawTopPad = 150;
-    let rawBotPad = 160;
-    if (scrollDeltaY > 8) {
-      rawTopPad = 96;
-      rawBotPad = 240;
-    } else if (scrollDeltaY < -8) {
-      rawTopPad = 220;
-      rawBotPad = 96;
+    const maxSafeTop = rootRect ? Math.max(0, stripRect.top - rootRect.top) : 260;
+    let rawTopPad = 220;
+    let rawBotPad = 260;
+    if (band.scrollVelPerFrame > 2) {
+      rawTopPad = 140;
+      rawBotPad = 420;
+    } else if (band.scrollVelPerFrame < -2) {
+      rawTopPad = 420;
+      rawBotPad = 140;
     }
     const overscanTop = Math.min(rawTopPad, maxSafeTop);
     const overscanBot = rawBotPad;
@@ -137,6 +158,7 @@ export function sampleDockBackdropFrame(
       dockShell
     );
     timing.luma = sample.luma;
+    band.bandId += 1;
     band.scrollRoot = activeScrollRoot;
     band.capturedScrollTop = currentScrollTop;
     band.overscanTop = overscanTop;
@@ -149,6 +171,11 @@ export function sampleDockBackdropFrame(
     return {
       captured: true,
       valid: true,
+      bandId: band.bandId,
+      currentScrollTop,
+      capturedScrollTop: currentScrollTop,
+      overscanTop,
+      bandHeight,
       luma: sample.luma,
       scaleY: canvasH / Math.max(1, bandHeight),
       offsetY: overscanTop / Math.max(1, bandHeight),
@@ -165,6 +192,11 @@ export function sampleDockBackdropFrame(
   return {
     captured: false,
     valid: band.valid,
+    bandId: band.bandId,
+    currentScrollTop,
+    capturedScrollTop: band.capturedScrollTop,
+    overscanTop: band.overscanTop,
+    bandHeight: band.bandHeight,
     luma: timing.luma,
     scaleY: band.valid ? canvasH / Math.max(1, band.bandHeight) : 1.0,
     offsetY: band.valid
@@ -195,15 +227,14 @@ export function attachDockEnvironmentListeners(
       target === window ||
       (target instanceof HTMLElement && target.classList.contains('main-scroll-content'))
     ) {
-      onScrollWake(performance.now() + 360);
+      onScrollWake(performance.now() + 420);
     }
   };
 
-  // Wake 90/120Hz GPU UV scroll tracking immediately on page touch drag (no forced DOM repaint).
   const handlePageTouchMove = (e: TouchEvent) => {
     const target = e.target;
     if (target instanceof Node && dockShell.contains(target)) return;
-    onScrollWake(performance.now() + 360);
+    onScrollWake(performance.now() + 420);
   };
 
   const handleVisibility = () => {
@@ -233,7 +264,7 @@ export function attachDockEnvironmentListeners(
       mutationTimer = window.setTimeout(() => {
         mutationTimer = null;
         onMutationDirty();
-      }, 150);
+      }, 32);
     });
     mutationObserver.observe(observeTarget, { childList: true, subtree: true });
   }

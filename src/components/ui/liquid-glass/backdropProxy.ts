@@ -11,10 +11,13 @@ export interface BackdropSampleResult {
   luma: number;
 }
 
-const MAX_TRAVERSE_NODES = 140;
-// High-resolution backdrop sampling (1.25x CSS pixels) made fast by tall-band GPU UV scroll caching,
-// so scrolling shifts UVs on the GPU with zero per-frame DOM/CoreGraphics repaints.
-const PROXY_SCALE = 1.25;
+const MAX_TRAVERSE_NODES = 360;
+const MAX_RAW_WALK = 900;
+
+function getProxyScale(): number {
+  if (typeof window === 'undefined') return 2;
+  return Math.max(1.5, Math.min(2, window.devicePixelRatio || 1));
+}
 let sharedTextRange: Range | null = null;
 
 function parseCssAlpha(color: string): number {
@@ -248,8 +251,9 @@ export function paintBackdropStrip(
   isDark: boolean,
   excludeEl: HTMLElement | null
 ): BackdropSampleResult {
-  const pixelW = Math.max(2, Math.round(strip.width * PROXY_SCALE));
-  const pixelH = Math.max(2, Math.round(strip.height * PROXY_SCALE));
+  const proxyScale = getProxyScale();
+  const pixelW = Math.max(2, Math.round(strip.width * proxyScale));
+  const pixelH = Math.max(2, Math.round(strip.height * proxyScale));
 
   if (canvas.width !== pixelW || canvas.height !== pixelH) {
     canvas.width = pixelW;
@@ -259,7 +263,7 @@ export function paintBackdropStrip(
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, pixelW, pixelH);
-  ctx.scale(PROXY_SCALE, PROXY_SCALE);
+  ctx.scale(proxyScale, proxyScale);
 
   paintModernViewportBackground(ctx, strip, isDark);
 
@@ -273,11 +277,18 @@ export function paintBackdropStrip(
     const stripRight = strip.left + strip.width;
     const stripBottom = strip.top + strip.height;
     let visited = 0;
+    let walked = 0;
 
     const walk = (el: Element): void => {
-      if (visited >= MAX_TRAVERSE_NODES) return;
+      if (visited >= MAX_TRAVERSE_NODES || walked >= MAX_RAW_WALK) return;
       if (excludeEl && (el === excludeEl || excludeEl.contains(el))) return;
-      if (el.id === 'dock-shell' || el.classList.contains('floating-action-dock')) return;
+      if (
+        el.id === 'dock-shell' ||
+        el.classList.contains('floating-action-dock') ||
+        el.getAttribute('aria-hidden') === 'true'
+      ) {
+        return;
+      }
 
       const rect = el.getBoundingClientRect();
       if (
@@ -291,9 +302,10 @@ export function paintBackdropStrip(
         return;
       }
 
-      visited++;
+      walked++;
 
       if (el instanceof SVGSVGElement) {
+        visited++;
         paintSvgElement(ctx, el, strip);
         return;
       }
@@ -310,9 +322,16 @@ export function paintBackdropStrip(
         const bgAlpha = parseCssAlpha(style.backgroundColor);
         const isImg = el instanceof HTMLImageElement && el.complete && el.naturalWidth > 0;
         const hasChildren = el.childElementCount > 0;
+        const borderBottomW = hasChildren ? parseFloat(style.borderBottomWidth) || 0 : 0;
+        const hasVisibleBorder =
+          borderBottomW > 0 && parseCssAlpha(style.borderBottomColor) > 0.02;
+        const hasDirectText = Array.from(el.childNodes).some(
+          (n) => n.nodeType === Node.TEXT_NODE && Boolean(n.nodeValue?.trim())
+        );
+        if (bgAlpha > 0.02 || isImg || hasVisibleBorder || hasDirectText) {
+          visited++;
+        }
         const radius = bgAlpha > 0.02 || isImg ? parseFloat(style.borderTopLeftRadius) || 0 : 0;
-        // Avoid CoreGraphics ctx.clip() mask allocations on every small truncated text span;
-        // only clip images and large card containers.
         const shouldClip = isImg;
 
         const needsState = opacity < 0.995 || shouldClip;
@@ -351,12 +370,9 @@ export function paintBackdropStrip(
           }
         }
 
-        if (hasChildren) {
-          const borderBottomW = parseFloat(style.borderBottomWidth) || 0;
-          if (borderBottomW > 0 && parseCssAlpha(style.borderBottomColor) > 0.02) {
-            ctx.fillStyle = style.borderBottomColor;
-            ctx.fillRect(x, y + rect.height - borderBottomW, rect.width, borderBottomW);
-          }
+        if (hasVisibleBorder) {
+          ctx.fillStyle = style.borderBottomColor;
+          ctx.fillRect(x, y + rect.height - borderBottomW, rect.width, borderBottomW);
         }
 
         for (let node = el.firstChild; node; node = node.nextSibling) {
@@ -364,7 +380,7 @@ export function paintBackdropStrip(
             paintTextNode(ctx, textRange, node as Text, rect, style, strip, isDark);
           } else if (node instanceof Element) {
             walk(node);
-            if (visited >= MAX_TRAVERSE_NODES) break;
+            if (visited >= MAX_TRAVERSE_NODES || walked >= MAX_RAW_WALK) break;
           }
         }
 
@@ -376,7 +392,7 @@ export function paintBackdropStrip(
 
       for (let child = el.firstElementChild; child; child = child.nextElementSibling) {
         walk(child);
-        if (visited >= MAX_TRAVERSE_NODES) break;
+        if (visited >= MAX_TRAVERSE_NODES || walked >= MAX_RAW_WALK) break;
       }
     };
 

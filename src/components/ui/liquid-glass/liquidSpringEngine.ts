@@ -72,8 +72,8 @@ export function createLiquidSpringEngine(): LiquidSpringEngine {
           s.dropletVelX,
           s.dragTargetX,
           dt,
-          0.085,
-          0.86
+          0.095,
+          0.94
         );
         s.dropletX = nextX;
         s.dropletVelX = nextV;
@@ -90,8 +90,8 @@ export function createLiquidSpringEngine(): LiquidSpringEngine {
         s.dropletVelX,
         targetX,
         dt,
-        0.46,
-        0.74
+        0.44,
+        0.78
       );
       s.dropletX = nextX;
       s.dropletVelX = nextV;
@@ -112,21 +112,21 @@ export function createLiquidSpringEngine(): LiquidSpringEngine {
       ? Math.abs((s.dragTargetX ?? s.dropletX) - s.dropletX)
       : Math.abs(targetX - s.dropletX);
     const distEnergy = Math.min(1.0, distToTarget / Math.max(1, colW * 0.5));
-    const velEnergy = Math.min(1.0, Math.abs(s.dropletVelX) / 120.0);
-    const reboundEnergy = Math.min(0.85, Math.abs(s.deform) * 1.15);
+    const velEnergy = Math.min(1.0, Math.abs(s.dropletVelX) / 180.0);
+    const reboundEnergy = Math.min(0.6, Math.abs(s.deform) * 0.85);
     const travelEnergy = isDragging ? 1.0 : Math.max(velEnergy, distEnergy * 0.95, reboundEnergy);
 
     const rawTrigger = Math.min(1.0, Math.max(s.pressAmount, travelEnergy));
-    const triggerResponse = rawTrigger > s.smoothTrigger ? 0.14 : 0.18;
+    const triggerResponse = rawTrigger > s.smoothTrigger ? 0.14 : 0.2;
     const [nextTrigger, nextTriggerVel] = stepDampedSpring(
       s.smoothTrigger,
       s.triggerVel,
       rawTrigger,
       dt,
       triggerResponse,
-      0.88
+      0.92
     );
-    s.smoothTrigger = Math.max(0, Math.min(1.1, nextTrigger));
+    s.smoothTrigger = Math.max(0, Math.min(1.04, nextTrigger));
     s.triggerVel = nextTriggerVel;
 
     if (rawTrigger < 0.001 && s.smoothTrigger < 0.002 && Math.abs(s.triggerVel) < 0.02) {
@@ -134,13 +134,13 @@ export function createLiquidSpringEngine(): LiquidSpringEngine {
       s.triggerVel = 0;
     }
 
-    const glowTarget = Math.min(1.0, Math.max(pressTarget, s.smoothTrigger * 0.72));
+    const glowTarget = Math.min(1.0, Math.max(pressTarget, s.smoothTrigger * 0.65));
     const [nextGlow, nextGlowVel] = stepDampedSpring(
       s.dockGlow,
       s.dockGlowVel,
       glowTarget,
       dt,
-      glowTarget > s.dockGlow ? 0.34 : 0.2,
+      glowTarget > s.dockGlow ? 0.34 : 0.22,
       0.94
     );
     s.dockGlow = Math.max(0, Math.min(1.0, nextGlow));
@@ -150,31 +150,28 @@ export function createLiquidSpringEngine(): LiquidSpringEngine {
       s.dockGlowVel = 0;
     }
 
-    // Lively underdamped whole-TabBar breathing expansion on press/drag with crisp rebound.
-    const expandTarget = Math.min(1.0, Math.max(pressTarget, travelEnergy * 0.7));
+    const expandTarget = Math.min(1.0, Math.max(pressTarget, travelEnergy * 0.55));
     const [nextExpand, nextExpandVel] = stepDampedSpring(
       s.dockExpand,
       s.dockExpandVel,
       expandTarget,
       dt,
-      expandTarget > s.dockExpand ? 0.24 : 0.21,
-      expandTarget > s.dockExpand ? 0.62 : 0.72
+      0.24,
+      0.84
     );
-    s.dockExpand = Math.max(-0.08, Math.min(1.22, nextExpand));
+    s.dockExpand = Math.max(-0.02, Math.min(1.03, nextExpand));
     s.dockExpandVel = nextExpandVel;
     if (expandTarget < 0.001 && Math.abs(s.dockExpand) < 0.002 && Math.abs(s.dockExpandVel) < 0.02) {
       s.dockExpand = 0;
       s.dockExpandVel = 0;
     }
 
-    // Two-phase viscoelastic droplet deformation:
-    // - Launch/glide stretches horizontally and visibly pinches vertically (volume-conserving).
-    // - Braking deceleration near arrival injects negative squash impulse with snappy elastic rebound.
-    const speedNorm = Math.tanh(Math.abs(s.dropletVelX) / 260);
-    const launchStretch = !isDragging ? Math.min(0.88, distEnergy * 0.96) : 0;
-    const isBraking = Math.abs(s.dropletVelX) > 15 && accelX * Math.sign(s.dropletVelX) < -120;
+    const speedNorm = Math.tanh(Math.abs(s.dropletVelX) / (isDragging ? 680 : 340));
+    const launchStretch = !isDragging ? Math.min(0.85, distEnergy * 0.92) : 0;
+    const isBraking =
+      !isDragging && Math.abs(s.dropletVelX) > 15 && accelX * Math.sign(s.dropletVelX) < -120;
     const nearArrival = 1.0 - Math.min(1.0, distToTarget / Math.max(1, colW * 0.45));
-    const brakingSignal = isBraking ? Math.tanh(Math.abs(accelX) / 1300) * 0.95 * nearArrival : 0;
+    const brakingSignal = isBraking ? Math.tanh(Math.abs(accelX) / 1300) * 0.65 * nearArrival : 0;
     const targetDeform =
       (Math.max(speedNorm, launchStretch) - brakingSignal) *
       Math.min(1.0, Math.max(s.smoothTrigger, distEnergy));
@@ -183,10 +180,10 @@ export function createLiquidSpringEngine(): LiquidSpringEngine {
       s.deformVel,
       targetDeform,
       dt,
-      0.165,
-      0.52
+      isDragging ? 0.24 : 0.21,
+      isDragging ? 0.88 : 0.72
     );
-    s.deform = Math.max(-0.62, Math.min(1.0, nextDeform));
+    s.deform = Math.max(-0.35, Math.min(0.75, nextDeform));
     s.deformVel = nextDeformVel;
 
     if (
@@ -198,17 +195,18 @@ export function createLiquidSpringEngine(): LiquidSpringEngine {
       s.deformVel = 0;
     }
 
-    // Signed hydrodynamic flow skew drives asymmetric teardrop trailing taper in GLSL.
-    const targetSkew = Math.tanh(s.dropletVelX / 250) * Math.min(1.0, Math.max(s.smoothTrigger, velEnergy));
+    const targetSkew =
+      Math.tanh(s.dropletVelX / (isDragging ? 720 : 420)) *
+      Math.min(1.0, Math.max(s.smoothTrigger, velEnergy));
     const [nextSkew, nextSkewVel] = stepDampedSpring(
       s.flowSkew,
       s.flowSkewVel,
       targetSkew,
       dt,
-      0.2,
-      0.66
+      0.24,
+      0.86
     );
-    s.flowSkew = Math.max(-1.0, Math.min(1.0, nextSkew));
+    s.flowSkew = Math.max(-0.85, Math.min(0.85, nextSkew));
     s.flowSkewVel = nextSkewVel;
     if (Math.abs(targetSkew) < 0.001 && Math.abs(s.flowSkew) < 0.002 && Math.abs(s.flowSkewVel) < 0.02) {
       s.flowSkew = 0;
@@ -221,8 +219,8 @@ export function createLiquidSpringEngine(): LiquidSpringEngine {
       s.dockOffsetVel,
       pushTarget,
       dt,
-      isDragging ? 0.14 : 0.28,
-      0.76
+      isDragging ? 0.2 : 0.28,
+      0.88
     );
     s.dockOffsetX = nextDockOff;
     s.dockOffsetVel = nextDockOffVel;
@@ -230,25 +228,25 @@ export function createLiquidSpringEngine(): LiquidSpringEngine {
       s.dockOffsetX = 0;
       s.dockOffsetVel = 0;
     }
-    const dockScale = 1.0 + Math.min(0.015, Math.abs(s.dockOffsetX) * 0.0038);
+    const dockScale = 1.0 + Math.min(0.008, Math.abs(s.dockOffsetX) * 0.0025);
 
     const baseHalfH = Math.round(dockH * 0.435 * 2) / 2;
     const baseHalfW = Math.max(36, Math.min(54, colW * 0.5 - 2));
     const baseDropR = baseHalfH;
 
     const clampedTrigger = Math.min(1.0, s.smoothTrigger);
-    const stretchX = s.deform >= 0 ? s.deform * 24.0 : s.deform * 15.0;
-    const narrowY = s.deform >= 0 ? s.deform * 14.5 : s.deform * 9.5;
+    const stretchX = s.deform >= 0 ? s.deform * 10.0 : s.deform * 7.0;
+    const narrowY = s.deform >= 0 ? s.deform * 5.5 : s.deform * 4.0;
 
-    const minLiftedHalfH = 21.0;
+    const minLiftedHalfH = 21.5;
     const dropHalfH = Math.min(
-      40.5,
-      Math.max(minLiftedHalfH, baseHalfH + s.smoothTrigger * 13.0 - narrowY)
+      36.5,
+      Math.max(minLiftedHalfH, baseHalfH + s.smoothTrigger * 8.0 - narrowY)
     );
-    const dropHalfW = Math.max(baseHalfW * 0.78, baseHalfW + s.smoothTrigger * 14.5 + stretchX);
+    const dropHalfW = Math.max(baseHalfW * 0.86, baseHalfW + s.smoothTrigger * 9.0 + stretchX);
     const dropR =
       clampedTrigger > 0.02
-        ? baseDropR + (dropHalfH * 0.88 - baseDropR) * clampedTrigger
+        ? baseDropR + (dropHalfH * 0.9 - baseDropR) * clampedTrigger
         : baseDropR;
 
     return {
@@ -277,10 +275,7 @@ export function createLiquidSpringEngine(): LiquidSpringEngine {
       return;
     }
     s.dragTargetX = x;
-    s.edgePushTarget = Math.max(-4.0, Math.min(4.0, edgePushX));
-    s.dropletVelX =
-      s.dropletVelX * 0.35 +
-      Math.max(-2200, Math.min(2200, velocityX)) * 0.65;
+    s.edgePushTarget = Math.max(-2.0, Math.min(2.0, edgePushX));
   };
 
   const resetTarget = (targetX: number) => {

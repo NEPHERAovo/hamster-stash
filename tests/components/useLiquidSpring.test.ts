@@ -139,7 +139,7 @@ describe('useLiquidSpring', () => {
     expect(peakExpand).toBeGreaterThan(0.5);
     expect(peakDeform).toBeGreaterThan(0.55);
     expect(peakSkew).toBeGreaterThan(0.45);
-    expect(minGlideHalfH).toBeLessThan(27);
+    expect(minGlideHalfH).toBeLessThan(29);
     expect(minDeform).toBeLessThan(-0.15);
     expect(Math.abs(latest.dropletX - 280)).toBeLessThan(1.0);
   });

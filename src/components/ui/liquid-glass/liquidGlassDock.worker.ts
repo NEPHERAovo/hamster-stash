@@ -28,8 +28,9 @@ export type DockWorkerInMessage =
     }
   | {
       type: 'scrollUv';
-      scaleY: number;
-      offsetY: number;
+      bandId: number;
+      currentScrollTop: number;
+      canvasH: number;
       scrolling: boolean;
     }
   | {
@@ -41,8 +42,11 @@ export type DockWorkerInMessage =
       type: 'backdrop';
       bitmap: ImageBitmap;
       luma: number;
-      scaleY: number;
-      offsetY: number;
+      bandId: number;
+      capturedScrollTop: number;
+      overscanTop: number;
+      bandHeight: number;
+      canvasH: number;
     }
   | { type: 'visibility'; hidden: boolean }
   | { type: 'dispose' };
@@ -63,6 +67,14 @@ let isHidden = false;
 let lastBoost = false;
 let lastTabCount = 0;
 let disposed = false;
+
+let activeBand: {
+  bandId: number;
+  capturedScrollTop: number;
+  overscanTop: number;
+  bandHeight: number;
+  canvasH: number;
+} | null = null;
 
 const state = {
   dockW: 0,
@@ -233,8 +245,12 @@ self.onmessage = (e: MessageEvent<DockWorkerInMessage>) => {
   }
 
   if (msg.type === 'scrollUv') {
-    state.backdropUvScaleY = msg.scaleY;
-    state.backdropUvOffsetY = msg.offsetY;
+    if (activeBand && activeBand.bandId === msg.bandId) {
+      const liveDelta = msg.currentScrollTop - activeBand.capturedScrollTop;
+      state.backdropUvScaleY = msg.canvasH / Math.max(1, activeBand.bandHeight);
+      state.backdropUvOffsetY =
+        (activeBand.overscanTop + liveDelta) / Math.max(1, activeBand.bandHeight);
+    }
     if (msg.scrolling) {
       state.scrollingUntil = performance.now() + 260;
     }
@@ -255,8 +271,15 @@ self.onmessage = (e: MessageEvent<DockWorkerInMessage>) => {
 
   if (msg.type === 'backdrop') {
     state.backdropLuma = msg.luma;
-    state.backdropUvScaleY = msg.scaleY;
-    state.backdropUvOffsetY = msg.offsetY;
+    activeBand = {
+      bandId: msg.bandId,
+      capturedScrollTop: msg.capturedScrollTop,
+      overscanTop: msg.overscanTop,
+      bandHeight: msg.bandHeight,
+      canvasH: msg.canvasH,
+    };
+    state.backdropUvScaleY = msg.canvasH / Math.max(1, msg.bandHeight);
+    state.backdropUvOffsetY = msg.overscanTop / Math.max(1, msg.bandHeight);
     if (renderer) {
       renderer.uploadBackdropCanvas(msg.bitmap);
     }
