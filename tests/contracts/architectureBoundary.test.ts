@@ -73,7 +73,7 @@ describe('Architecture & Language Boundary Contracts', () => {
             relToSrc.startsWith('stores') ||
             relToSrc.startsWith('core') ||
             relToSrc.startsWith('domain') ||
-            relToSrc.startsWith('components/ledger')
+            relToSrc.startsWith('components')
           ) {
             violations.push({ file: path.relative(process.cwd(), filePath), line: line.trim() });
           }
@@ -189,6 +189,26 @@ describe('Architecture & Language Boundary Contracts', () => {
     }
 
     expect([...importViolations, ...concreteRepoViolations]).toEqual([]);
+  });
+
+  it('contract: only RootErrorBoundary may directly import idb inside src/components/**', () => {
+    const componentsDir = path.resolve(process.cwd(), 'src/components');
+    const files = getFilesRecursively(componentsDir, ['.ts', '.tsx']);
+    const allowed = new Set(['src/components/ui/RootErrorBoundary.tsx']);
+    const violations: { file: string; line: string }[] = [];
+
+    for (const filePath of files) {
+      const rel = path.relative(process.cwd(), filePath).replace(/\\/g, '/');
+      if (allowed.has(rel)) continue;
+      const lines = fs.readFileSync(filePath, 'utf-8').split('\n');
+      for (const line of lines) {
+        if (/from\s+['"]idb['"]|\bimport\(\s*['"]idb['"]\s*\)/.test(line)) {
+          violations.push({ file: rel, line: line.trim() });
+        }
+      }
+    }
+
+    expect(violations).toEqual([]);
   });
 
   it('contract: index.css must NOT contain !important outside prefers-reduced-motion', () => {

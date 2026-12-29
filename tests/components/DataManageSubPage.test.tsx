@@ -2,7 +2,7 @@ import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { DataManageSubPage } from '../../src/components/settings/DataManageSubPage';
-import { dataLifecycleService } from '../../src/domain/data/dataLifecycleService';
+import { core } from '../../src/core';
 
 vi.mock('../../src/components/settings/WebDavSyncSection', () => ({
   WebDavSyncSection: () => <div data-testid="mock-cloud-sync">云端同步组件</div>,
@@ -29,7 +29,7 @@ describe('DataManageSubPage', () => {
   });
 
   it('exports json backup directly without intermediate confirmation modal', async () => {
-    const exportSpy = vi.spyOn(dataLifecycleService, 'exportData').mockResolvedValue({
+    const exportSpy = vi.spyOn(core.dataLifecycleService, 'exportData').mockResolvedValue({
       version: '4.0.0',
       exportedAt: '2026-11-30T10:00:00.000Z',
       transactions: [],

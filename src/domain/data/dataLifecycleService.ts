@@ -74,10 +74,6 @@ export class DataLifecycleService {
     }
   }
 
-  configure(deps: DataLifecycleDeps): void {
-    this.deps = { ...this.deps, ...deps };
-  }
-
   private get adapter(): DataAdapter {
     const resolved =
       typeof this.deps.adapterResolver === 'function'
@@ -447,5 +443,3 @@ export class DataLifecycleService {
     }
   }
 }
-
-export const dataLifecycleService = new DataLifecycleService();

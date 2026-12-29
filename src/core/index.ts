@@ -11,12 +11,9 @@ import { CreditAutoRepayService } from '../domain/account/creditAutoRepayService
 import { CategoryService } from '../domain/category/categoryService';
 import { SettingsService } from '../domain/settings/settingsService';
 import { SeedService } from '../domain/bootstrap/seedService';
-import {
-  DataLifecycleService,
-  dataLifecycleService as globalDataLifecycleService,
-} from '../domain/data/dataLifecycleService';
+import { DataLifecycleService } from '../domain/data/dataLifecycleService';
 import { ImportService } from '../domain/import-export/importService';
-import { SyncService, syncService as globalSyncService } from '../domain/sync/syncService';
+import { SyncService } from '../domain/sync/syncService';
 import { pluginManager } from './plugin/PluginManager';
 import { usePluginUIStore } from './plugin/SlotStore';
 import { AttachmentStore, attachmentStore } from './attachments/attachmentStore';
@@ -133,29 +130,17 @@ export class CoreContext {
       resetActivePlugins,
     };
 
-    const syncDeps = {
+    this.dataLifecycleService = new DataLifecycleService(lifecycleDeps);
+    this.syncService = new SyncService({
       ensureReady: () => this.init(),
       settingsService: this.settingsService,
-      dataLifecycleService: globalDataLifecycleService,
+      dataLifecycleService: this.dataLifecycleService,
       attachmentStore: scopedAttachmentStore,
       rollbackSnapshotRepo: this.rollbackSnapshotRepo,
       onDataImported,
-    };
+    });
 
-    if (customAdapter) {
-      this.dataLifecycleService = new DataLifecycleService(lifecycleDeps);
-      this.syncService = new SyncService({
-        ...syncDeps,
-        dataLifecycleService: this.dataLifecycleService,
-      });
-    } else {
-      globalDataLifecycleService.configure?.(lifecycleDeps);
-      this.dataLifecycleService = globalDataLifecycleService;
-      globalSyncService.configure?.({
-        ...syncDeps,
-        dataLifecycleService: this.dataLifecycleService,
-      });
-      this.syncService = globalSyncService;
+    if (!customAdapter) {
       pluginManager.bindAdapter(resolveAdapter, () => this.init());
       attachmentStore.bindAdapter(resolveAdapter, () => this.init());
     }

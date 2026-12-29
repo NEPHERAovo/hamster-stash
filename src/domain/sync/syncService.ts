@@ -1,4 +1,4 @@
-import type { AttachmentRecord, AttachmentStore } from '../../core/attachments/attachmentStore';
+import type { AttachmentStore } from '../../core/attachments/attachmentStore';
 import type { RollbackSnapshotRepository } from '../../core/repositories/RollbackSnapshotRepository';
 import type { SettingsService } from '../settings/settingsService';
 import {
@@ -44,6 +44,11 @@ import {
   saveRollbackSnapshotEntry,
   type SyncRollbackSnapshotSummary,
 } from './syncRollbackStore';
+import {
+  backupMissingAttachments,
+  ensureDecryptHtmlUploaded,
+  fetchAttachmentFromWebDav as fetchRemoteAttachment,
+} from './syncAttachments';
 import type { ExportData, StoredEntity } from '../../types/adapter';
 import type { Transaction } from '../../types/transaction';
 import { getLogicalSyncDay, type ConfigType } from '../../utils/date';
@@ -55,11 +60,11 @@ export {
   SYNC_SETTINGS_FILE,
 } from './syncShards';
 export { MAX_ROLLBACK_SNAPSHOTS, type SyncRollbackSnapshotSummary } from './syncRollbackStore';
+export { SYNC_DECRYPT_TOOL_FILE } from './syncAttachments';
 
 export const SYNC_DAY_CUTOFF_HOUR = 6;
 export const SYNC_BASE_SETTING_ID = 'webdav_sync_base';
 export const SYNC_ROLLBACK_SNAPSHOTS_SETTING_ID = 'webdav_sync_rollback_snapshots';
-export const SYNC_DECRYPT_TOOL_FILE = 'decrypt.html';
 
 export interface WebDavSettingRecord extends StoredEntity {
   id: 'webdav_config';
@@ -178,10 +183,6 @@ export class SyncService {
 
   constructor(deps: SyncServiceDeps = {}) {
     this.deps = deps;
-  }
-
-  configure(deps: SyncServiceDeps): void {
-    this.deps = { ...this.deps, ...deps };
   }
 
   private get settingsService(): SettingsService {
@@ -421,23 +422,7 @@ export class SyncService {
     config: WebDavConfig,
     alreadyUploaded: boolean
   ): Promise<boolean> {
-    if (alreadyUploaded) return true;
-    try {
-      if (await webdavClient.fileExists(config, SYNC_DECRYPT_TOOL_FILE)) {
-        return true;
-      }
-      if (typeof fetch !== 'function' || typeof window === 'undefined') {
-        return false;
-      }
-      const resp = await fetch(`/${SYNC_DECRYPT_TOOL_FILE}`);
-      if (!resp.ok) return false;
-      const html = await resp.text();
-      if (!html.includes('HamsterStash')) return false;
-      await webdavClient.putFile(config, SYNC_DECRYPT_TOOL_FILE, html);
-      return true;
-    } catch {
-      return false;
-    }
+    return ensureDecryptHtmlUploaded(config, alreadyUploaded);
   }
 
   private async savePreSyncRollbackSnapshot(localSnapshot: ExportData, nowIso: string): Promise<void> {
@@ -578,41 +563,14 @@ export class SyncService {
     encryptKey: CryptoKey | null,
     forceReupload: boolean = false
   ): Promise<{ uploadedCount: number; nextUploadedIds: string[] }> {
-    const uploadedSet = new Set(alreadyUploaded);
-    const store = this.deps.attachmentStore;
-    if (!store) return { uploadedCount: 0, nextUploadedIds: Array.from(uploadedSet) };
-
-    const referencedIds = new Set<string>();
-    for (const tx of transactions) {
-      if (tx.voucher?.attachmentId && !(tx as StoredEntity).deletedAt) {
-        referencedIds.add(tx.voucher.attachmentId);
-      }
-    }
-
-    let uploadedCount = 0;
-    for (const attId of referencedIds) {
-      if (!forceReupload && uploadedSet.has(attId)) continue;
-      const local = await store.getAttachment(attId);
-      if (!local?.dataUrl) continue;
-      const remotePath = `attachments/${attId}.json`;
-      if (forceReupload || !(await webdavClient.fileExists(config, remotePath))) {
-        const rawJson = JSON.stringify({
-          id: local.id,
-          name: local.name,
-          mimeType: local.mimeType,
-          size: local.size,
-          dataUrl: local.dataUrl,
-        });
-        const payload = encryptKey
-          ? JSON.stringify(await encryptTextWithKey(rawJson, encryptKey))
-          : rawJson;
-        await webdavClient.putFile(config, remotePath, payload);
-        uploadedCount++;
-      }
-      uploadedSet.add(attId);
-    }
-
-    return { uploadedCount, nextUploadedIds: Array.from(uploadedSet) };
+    return backupMissingAttachments(
+      this.deps.attachmentStore,
+      config,
+      transactions,
+      alreadyUploaded,
+      encryptKey,
+      forceReupload
+    );
   }
 
   private async finalizeSyncState(params: {
@@ -667,36 +625,13 @@ export class SyncService {
 
   async fetchAttachmentFromWebDav(attachmentId: string): Promise<string | null> {
     const { config, encryptionEnabled, encryptionPassphrase } = await this.getWebDavConfig();
-    const store = this.deps.attachmentStore;
-    if (!config?.url || !config.username || !config.password || !store) return null;
-
-    try {
-      const content = await webdavClient.fetchFile(config, `attachments/${attachmentId}.json`);
-      if (!content) return null;
-      let parsedUnknown: unknown = JSON.parse(content);
-      if (isEncryptedEnvelope(parsedUnknown)) {
-        if (!encryptionEnabled || !encryptionPassphrase) return null;
-        const manifestRaw = await webdavClient.fetchFile(config, SYNC_MANIFEST_FILE);
-        if (!manifestRaw) return null;
-        const manifest: unknown = JSON.parse(manifestRaw);
-        if (!isValidSyncManifest(manifest) || !manifest.encryption) return null;
-        const key = await verifyAndDeriveSyncKey(encryptionPassphrase, manifest.encryption);
-        const plaintext = await decryptEnvelopeWithKey(parsedUnknown, key);
-        parsedUnknown = JSON.parse(plaintext);
-      }
-      const parsed = parsedUnknown as Partial<AttachmentRecord>;
-      if (!parsed.dataUrl) return null;
-      await store.saveAttachment({
-        id: attachmentId,
-        name: parsed.name || attachmentId,
-        mimeType: parsed.mimeType || 'image/jpeg',
-        size: parsed.size || '',
-        dataUrl: parsed.dataUrl,
-      });
-      return parsed.dataUrl;
-    } catch {
-      return null;
-    }
+    return fetchRemoteAttachment({
+      attachmentId,
+      config,
+      store: this.deps.attachmentStore,
+      encryptionEnabled,
+      encryptionPassphrase,
+    });
   }
 
   private resolveValidatedConfig(customConfig?: WebDavConfig): WebDavConfig {
@@ -1058,5 +993,3 @@ export class SyncService {
     };
   }
 }
-
-export const syncService = new SyncService();

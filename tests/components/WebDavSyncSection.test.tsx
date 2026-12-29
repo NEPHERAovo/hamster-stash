@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import React from 'react';
 import { WebDavSyncSection } from '../../src/components/settings/WebDavSyncSection';
-import { syncService } from '../../src/domain/sync/syncService';
+import { core } from '../../src/core';
 import * as credentialVault from '../../src/utils/credentialVault';
 import { confirmAction } from '../../src/stores/useConfirmStore';
 
@@ -21,26 +21,6 @@ vi.mock('../../src/stores/useConfirmStore', () => ({
   confirmAction: vi.fn().mockResolvedValue(true),
 }));
 
-vi.mock('../../src/domain/sync/syncService', () => ({
-  syncService: {
-    getWebDavConfig: vi.fn(),
-    saveWebDavConfig: vi.fn().mockResolvedValue(undefined),
-    setEncryptionConfig: vi.fn().mockResolvedValue(undefined),
-    clearStoredSecrets: vi.fn().mockResolvedValue(undefined),
-    testConnection: vi.fn(),
-    sync: vi.fn(),
-    prepareWebDavSync: vi.fn(),
-    commitWebDavSync: vi.fn(),
-    getPendingReview: vi.fn(),
-    clearPendingReview: vi.fn(),
-    listRollbackSnapshots: vi.fn().mockResolvedValue([]),
-    restoreRollbackSnapshot: vi.fn().mockResolvedValue({
-      restoredAt: '2026-11-30T10:00:00.000Z',
-      transactionCount: 12,
-    }),
-  },
-}));
-
 vi.mock('../../src/stores/appCoordinator', () => ({
   reloadAllDomainStores: vi.fn().mockResolvedValue(undefined),
 }));
@@ -53,9 +33,24 @@ vi.mock('../../src/stores/useToastStore', () => ({
   },
 }));
 
+const syncService = core.syncService;
+
 describe('WebDavSyncSection', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.spyOn(syncService, 'getWebDavConfig');
+    vi.spyOn(syncService, 'saveWebDavConfig').mockResolvedValue(undefined);
+    vi.spyOn(syncService, 'setEncryptionConfig').mockResolvedValue(undefined);
+    vi.spyOn(syncService, 'clearStoredSecrets').mockResolvedValue(undefined);
+    vi.spyOn(syncService, 'prepareWebDavSync');
+    vi.spyOn(syncService, 'commitWebDavSync');
+    vi.spyOn(syncService, 'getPendingReview');
+    vi.spyOn(syncService, 'clearPendingReview');
+    vi.spyOn(syncService, 'listRollbackSnapshots').mockResolvedValue([]);
+    vi.spyOn(syncService, 'restoreRollbackSnapshot').mockResolvedValue({
+      restoredAt: '2026-11-30T10:00:00.000Z',
+      transactionCount: 12,
+    });
     vi.mocked(credentialVault.isPlatformAuthenticatorSupported).mockResolvedValue(true);
     vi.mocked(credentialVault.registerSystemKeyGate).mockResolvedValue(true);
     vi.mocked(credentialVault.disableSystemKeyGate).mockResolvedValue(undefined);
