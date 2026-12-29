@@ -641,6 +641,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
 
         <TransactionGroup
           transactions={periodTransactions}
+          offsetSourceTransactions={allTransactions}
           categories={categories}
           accounts={accounts}
           onSelectTransaction={handleSelectTx}
@@ -668,6 +669,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
         {liveInternalDrilldown && (
           <CategoryDetailSubPage
             data={liveInternalDrilldown}
+            allTransactions={allTransactions}
             categories={categories}
             accounts={accounts}
             onSelectTransaction={handleSelectTx}

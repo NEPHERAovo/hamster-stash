@@ -11,6 +11,7 @@ import type { CategoryDrilldownData } from './StatsView';
 
 export interface CategoryDetailSubPageProps {
   data: CategoryDrilldownData;
+  allTransactions?: Transaction[];
   categories: Category[];
   accounts: Account[];
   onSelectTransaction?: (tx: Transaction) => void;
@@ -41,6 +42,7 @@ function getPeriodDiffLabel(mode?: PeriodMode): string {
 
 export const CategoryDetailSubPage: React.FC<CategoryDetailSubPageProps> = ({
   data,
+  allTransactions,
   categories,
   accounts,
   onSelectTransaction,
@@ -118,6 +120,7 @@ export const CategoryDetailSubPage: React.FC<CategoryDetailSubPageProps> = ({
 
         <TransactionGroup
           transactions={transactions}
+          offsetSourceTransactions={allTransactions}
           categories={categories}
           accounts={accounts}
           onSelectTransaction={onSelectTransaction}

@@ -41,12 +41,11 @@ export function useTabSwipeGesture(options: UseTabSwipeGestureOptions): void {
           return true;
         }
 
-        const style = window.getComputedStyle(node);
-        if (
-          (style.overflowX === 'auto' || style.overflowX === 'scroll') &&
-          node.scrollWidth > node.clientWidth + 1
-        ) {
-          return true;
+        if (node.scrollWidth > node.clientWidth + 1) {
+          const style = window.getComputedStyle(node);
+          if (style.overflowX === 'auto' || style.overflowX === 'scroll') {
+            return true;
+          }
         }
         node = node.parentElement;
       }

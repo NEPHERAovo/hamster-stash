@@ -137,6 +137,7 @@ export const LedgerTabView: React.FC<LedgerTabViewProps> = ({ active }) => {
             <TransactionGroup
               transactions={currentMonthTransactions}
               searchTransactions={transactions}
+              offsetSourceTransactions={transactions}
               categories={categories}
               accounts={accounts}
               pageSize={15}

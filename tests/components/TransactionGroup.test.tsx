@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import React from 'react';
 import { TransactionGroup } from '../../src/components/ledger/TransactionGroup';
+import { useLedgerStore } from '../../src/stores/useLedgerStore';
 import { useThemeStore } from '../../src/stores/useThemeStore';
 import type { Transaction } from '../../src/types/transaction';
 import type { Category } from '../../src/types/category';
@@ -322,5 +323,56 @@ describe('TransactionGroup component', () => {
     fireEvent.change(input, { target: { value: '11月12日 待报销' } });
     expect(screen.getByText('客户拜访高铁票')).toBeInTheDocument();
     expect(screen.queryByText('耶加雪菲手冲咖啡')).toBeNull();
+  });
+
+  it('derives offsets strictly from props instead of reading global ledger store', () => {
+    const expenseTx: Transaction = {
+      id: 'tx_exp_only',
+      type: 'expense',
+      amount: 10000,
+      categoryId: 'cat_food',
+      accountId: 'acct_1',
+      date: '2026-11-15',
+      createdAt: '2026-11-15T12:00:00Z',
+      updatedAt: '2026-11-15T12:00:00Z',
+      note: '聚餐',
+    };
+    const storeOffsetTx: Transaction = {
+      id: 'tx_store_offset',
+      type: 'income',
+      amount: 4000,
+      categoryId: 'cat_food',
+      accountId: 'acct_1',
+      date: '2026-11-16',
+      offsetTransactionId: 'tx_exp_only',
+      createdAt: '2026-11-16T12:00:00Z',
+      updatedAt: '2026-11-16T12:00:00Z',
+      note: 'AA',
+    };
+    const prevTxs = useLedgerStore.getState().transactions;
+    useLedgerStore.setState({ transactions: [expenseTx, storeOffsetTx] });
+
+    try {
+      const { rerender } = render(
+        <TransactionGroup
+          transactions={[expenseTx]}
+          categories={mockCategories}
+          accounts={mockAccounts}
+        />
+      );
+      expect(screen.queryByText('抵扣·¥40.00')).toBeNull();
+
+      rerender(
+        <TransactionGroup
+          transactions={[expenseTx]}
+          offsetSourceTransactions={[expenseTx, storeOffsetTx]}
+          categories={mockCategories}
+          accounts={mockAccounts}
+        />
+      );
+      expect(screen.getByText('抵扣·¥40.00')).toBeInTheDocument();
+    } finally {
+      useLedgerStore.setState({ transactions: prevTxs });
+    }
   });
 });

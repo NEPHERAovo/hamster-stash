@@ -23,6 +23,7 @@ import { cn } from '../../utils/cn';
 export interface TransactionGroupProps {
   transactions: Transaction[];
   searchTransactions?: Transaction[];
+  offsetSourceTransactions?: Transaction[];
   categories: Category[];
   accounts: Account[];
   onSelectTransaction?: (tx: Transaction) => void;
@@ -40,6 +41,7 @@ export interface TransactionGroupProps {
 export const TransactionGroup: React.FC<TransactionGroupProps> = ({
   transactions,
   searchTransactions,
+  offsetSourceTransactions,
   categories,
   accounts,
   onSelectTransaction,
@@ -61,8 +63,7 @@ export const TransactionGroup: React.FC<TransactionGroupProps> = ({
   const catMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
   const acctMap = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
 
-  const storeTransactions = useLedgerStore((s) => s.transactions);
-  const dataSource = storeTransactions.length > 0 ? storeTransactions : transactions;
+  const dataSource = offsetSourceTransactions ?? searchTransactions ?? transactions;
 
   const { offsetMap, expenseNoteMap } = useMemo(() => {
     const categoryNames = new Map(categories.map((c) => [c.id, c.name]));

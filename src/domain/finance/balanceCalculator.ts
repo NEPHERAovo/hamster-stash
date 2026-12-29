@@ -74,20 +74,26 @@ export function buildExpenseNoteMap(
 }
 
 export function sortTransactionsChronologicallyDesc(transactions: Transaction[]): Transaction[] {
-  return [...transactions].sort((a, b) => {
-    const dateCmp = b.date.localeCompare(a.date);
-    if (dateCmp !== 0) return dateCmp;
-    const timeA = a.createdAt || `${a.date}T00:00:00.000Z`;
-    const timeB = b.createdAt || `${b.date}T00:00:00.000Z`;
-    const msA = new Date(timeA).getTime();
-    const msB = new Date(timeB).getTime();
-    if (!Number.isNaN(msA) && !Number.isNaN(msB) && msA !== msB) {
-      return msB - msA;
-    }
-    const cmp = timeB.localeCompare(timeA);
-    if (cmp !== 0) return cmp;
-    return b.id.localeCompare(a.id);
+  const keyed = transactions.map((tx) => {
+    const time = tx.createdAt || `${tx.date}T00:00:00.000Z`;
+    const parsedMs = new Date(time).getTime();
+    return {
+      tx,
+      time,
+      ms: Number.isNaN(parsedMs) ? NaN : parsedMs,
+    };
   });
+  keyed.sort((a, b) => {
+    const dateCmp = b.tx.date.localeCompare(a.tx.date);
+    if (dateCmp !== 0) return dateCmp;
+    if (!Number.isNaN(a.ms) && !Number.isNaN(b.ms) && a.ms !== b.ms) {
+      return b.ms - a.ms;
+    }
+    const cmp = b.time.localeCompare(a.time);
+    if (cmp !== 0) return cmp;
+    return b.tx.id.localeCompare(a.tx.id);
+  });
+  return keyed.map((entry) => entry.tx);
 }
 
 export interface AccountCashflowSummary {

@@ -44,7 +44,7 @@ export const ModernTransactionGroup: React.FC<SkinTransactionGroupProps> = (prop
               )}
             </div>
 
-            <div className="overflow-hidden rounded-[22px] border-none bg-(--paper-sheet) shadow-sm backdrop-blur-xl">
+            <div className="overflow-hidden rounded-[22px] border-none bg-(--paper-sheet) shadow-sm">
               {renderDayTransactionItems(txList, props)}
             </div>
           </div>
