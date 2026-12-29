@@ -47,9 +47,11 @@ export const LoanChainModal: React.FC<LoanChainModalProps> = ({
   onClose,
   onSelectTransaction,
 }) => {
-  const { settlementSummary, settleLoanOrigin, settleReimbursement } = useLedgerStore();
+  const settlementSummary = useLedgerStore((s) => s.settlementSummary);
+  const settleLoanOrigin = useLedgerStore((s) => s.settleLoanOrigin);
+  const settleReimbursement = useLedgerStore((s) => s.settleReimbursement);
   const accounts = useAccountStore((s) => s.accounts);
-  const { isReimbursementEnabled } = usePreferenceStore();
+  const isReimbursementEnabled = usePreferenceStore((s) => s.isReimbursementEnabled);
 
   const [filterKind, setFilterKind] = useState<'all' | 'loan' | 'reimb' | 'installment'>('all');
   const [settlingId, setSettlingId] = useState<string | null>(null);

@@ -29,7 +29,7 @@ import {
   PaperIconPickerModal,
 } from '../../../plugin-sdk';
 import { getOwnedItemExt, type Item, type ItemStatus, type ItemKind, type SubscriptionCycle } from '../types';
-import { usePluginItemStore } from '../store/usePluginItemStore';
+import { getPluginItemById, usePluginItemStore } from '../store/usePluginItemStore';
 import { resolveItemTransactionCategoryId } from '../domain/itemCategoryResolver';
 
 export interface ItemFormModalProps {
@@ -64,15 +64,14 @@ function calculateNextRenewalDate(startDate: string, cycle: SubscriptionCycle): 
 export const ItemFormModal: React.FC<ItemFormModalProps> = ({ onClose, params }) => {
   const nameInputId = useId();
   const noteInputId = useId();
-  const storeItems = usePluginItemStore((s) => s.items);
-  const editingItem = params?.itemId
-    ? storeItems.find((i) => i.id === params.itemId) ?? params?.item
-    : params?.item;
+  const storeItem = usePluginItemStore((s) => getPluginItemById(s.items, params?.itemId));
+  const editingItem = storeItem ?? params?.item;
   const accounts = useHostAccounts();
   const categories = useHostCategories();
   const transactions = useHostTransactions();
   const { recordTransaction, updateTransaction } = useHostTransactionActions();
-  const { createItem, updateItem } = usePluginItemStore();
+  const createItem = usePluginItemStore((s) => s.createItem);
+  const updateItem = usePluginItemStore((s) => s.updateItem);
 
   const [kind, setKind] = useState<ItemKind>('physical');
   const [name, setName] = useState('');

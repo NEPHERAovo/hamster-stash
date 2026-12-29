@@ -23,18 +23,21 @@ export interface TransactionItemProps {
   offsetAmount?: number;
   offsetTargetNote?: string;
   onClick?: () => void;
+  onSelect?: (tx: Transaction) => void;
   isExpanded?: boolean;
   onToggleExpand?: () => void;
   onSaved?: (tx: Transaction) => void;
   onDeleted?: (id: string) => void;
 }
 
-export const TransactionItemBase: React.FC<TransactionItemProps> = (props) => {
-  const { transaction, onClick, onToggleExpand } = props;
+export const TransactionItemBase: React.FC<TransactionItemProps> = React.memo((props) => {
+  const { transaction, onClick, onSelect, onToggleExpand } = props;
 
   const handleClick = () => {
     if (onClick) {
       onClick();
+    } else if (onSelect) {
+      onSelect(transaction);
     } else if (onToggleExpand) {
       onToggleExpand();
     }
@@ -52,9 +55,9 @@ export const TransactionItemBase: React.FC<TransactionItemProps> = (props) => {
     default:
       return <StandardTxRow {...props} onClick={handleClick} />;
   }
-};
+});
 
-export const TransactionItem: React.FC<TransactionItemProps> = (props) => {
+export const TransactionItem: React.FC<TransactionItemProps> = React.memo((props) => {
   const rowCtx = useTxRowContext();
   if (rowCtx) {
     if (rowCtx.itemOverride) {
@@ -72,6 +75,6 @@ export const TransactionItem: React.FC<TransactionItemProps> = (props) => {
   return (
     <PluginOverride point="tx.row.item" fallback={TransactionItemBase} props={props} />
   );
-};
+});
 
 export default TransactionItem;

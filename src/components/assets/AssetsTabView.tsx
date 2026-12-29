@@ -314,7 +314,21 @@ const AssetsTabContent = React.memo<AssetsTabContentProps>(
     </div>
   );
   },
-  (prev, next) => !prev.active && !next.active
+  (prev, next) => {
+    if (!prev.active && !next.active) return true;
+    return (
+      prev.active === next.active &&
+      prev.createAccountTrigger === next.createAccountTrigger &&
+      prev.accounts === next.accounts &&
+      prev.categories === next.categories &&
+      prev.transactions === next.transactions &&
+      prev.settlementSummary === next.settlementSummary &&
+      prev.pendingSyncReviewCount === next.pendingSyncReviewCount &&
+      prev.openTransaction === next.openTransaction &&
+      prev.openTransferForAccount === next.openTransferForAccount &&
+      prev.openReconcileModal === next.openReconcileModal
+    );
+  }
 );
 
 export const AssetsTabView: React.FC<AssetsTabViewProps> = ({

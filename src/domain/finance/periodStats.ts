@@ -428,49 +428,37 @@ export function computePeriodTrends(
   const scopedTransactions =
     precomputed?.scopedAll ?? getScopedPostedTransactions(allTransactions, includedAccountIds);
   const offsetMap = precomputed?.offsetMap ?? buildOffsetMap(scopedTransactions);
-  const rawTrends: TrendItem[] = [];
 
-  const pushPoint = (
-    key: string,
-    label: string,
-    periodLabel: string,
-    flow: { income: number; expense: number }
-  ) => {
-    rawTrends.push({
-      key,
-      label,
-      periodLabel,
-      amount: selectDimensionAmount(dimension, flow.income, flow.expense),
-      percentage: 0,
-      income: flow.income,
-      expense: flow.expense,
-    });
-  };
+  interface TrendBucket {
+    key: string;
+    label: string;
+    periodLabel: string;
+    start?: string;
+    end?: string;
+    income: number;
+    expense: number;
+  }
+
+  const buckets: TrendBucket[] = [];
 
   if (mode === 'month') {
     for (let i = count; i >= 0; i--) {
       const ym = stepYearMonth(currentKey, -i);
       const parsed = dayjs(`${ym}-01`, 'YYYY-MM-DD', true);
       const monthNum = parsed.month() + 1;
-      const flow = computeFlowForDatePrefix(
-        scopedTransactions,
-        offsetMap,
-        ym,
-        isAmortizationEnabled ? 'month' : null
-      );
-      pushPoint(ym, `${monthNum}月`, `${parsed.year()}年${monthNum}月`, flow);
+      buckets.push({
+        key: ym,
+        label: `${monthNum}月`,
+        periodLabel: `${parsed.year()}年${monthNum}月`,
+        income: 0,
+        expense: 0,
+      });
     }
   } else if (mode === 'year') {
     const curY = parseInt(currentKey, 10);
     for (let i = count; i >= 0; i--) {
       const y = (curY - i).toString();
-      const flow = computeFlowForDatePrefix(
-        scopedTransactions,
-        offsetMap,
-        y,
-        isAmortizationEnabled ? 'year' : null
-      );
-      pushPoint(y, `${y}年`, `${y}年`, flow);
+      buckets.push({ key: y, label: `${y}年`, periodLabel: `${y}年`, income: 0, expense: 0 });
     }
   } else if (mode === 'custom') {
     const [sStr = '', eStr = ''] = currentKey.split('_');
@@ -482,13 +470,15 @@ export function computePeriodTrends(
       for (let i = 0; i < spanDays; i++) {
         const d = start.add(i, 'day');
         const dStr = d.format('YYYY-MM-DD');
-        const flow = computeFlowForDateRange(scopedTransactions, offsetMap, dStr, dStr);
-        pushPoint(
-          dStr,
-          `${d.month() + 1}.${d.date()}`,
-          `${d.year()}年${d.month() + 1}月${d.date()}日`,
-          flow
-        );
+        buckets.push({
+          key: dStr,
+          label: `${d.month() + 1}.${d.date()}`,
+          periodLabel: `${d.year()}年${d.month() + 1}月${d.date()}日`,
+          start: dStr,
+          end: dStr,
+          income: 0,
+          expense: 0,
+        });
       }
     } else {
       const sliceCount = Math.min(count, spanDays);
@@ -502,18 +492,15 @@ export function computePeriodTrends(
         const sliceEndStr = sliceEnd.format('YYYY-MM-DD');
         const shortLabel = `${sliceStart.month() + 1}.${sliceStart.date()}`;
         const endShortLabel = `${sliceEnd.month() + 1}.${sliceEnd.date()}`;
-        const flow = computeFlowForDateRange(
-          scopedTransactions,
-          offsetMap,
-          sliceStartStr,
-          sliceEndStr
-        );
-        pushPoint(
-          `${sliceStartStr}_${sliceEndStr}`,
-          shortLabel,
-          shortLabel === endShortLabel ? shortLabel : `${shortLabel}–${endShortLabel}`,
-          flow
-        );
+        buckets.push({
+          key: `${sliceStartStr}_${sliceEndStr}`,
+          label: shortLabel,
+          periodLabel: shortLabel === endShortLabel ? shortLabel : `${shortLabel}–${endShortLabel}`,
+          start: sliceStartStr,
+          end: sliceEndStr,
+          income: 0,
+          expense: 0,
+        });
       }
     }
   } else {
@@ -524,10 +511,84 @@ export function computePeriodTrends(
       const weekEnd = parseLocalDate(week.end);
       const startShort = `${weekStart.month() + 1}.${weekStart.date()}`;
       const endShort = `${weekEnd.month() + 1}.${weekEnd.date()}`;
-      const flow = computeFlowForDateRange(scopedTransactions, offsetMap, week.start, week.end);
-      pushPoint(week.start, startShort, `${startShort}–${endShort}`, flow);
+      buckets.push({
+        key: week.start,
+        label: startShort,
+        periodLabel: `${startShort}–${endShort}`,
+        start: week.start,
+        end: week.end,
+        income: 0,
+        expense: 0,
+      });
     }
   }
+
+  if (mode === 'month' || mode === 'year') {
+    const prefixLen = mode === 'month' ? 7 : 4;
+    const keyToIdx = new Map<string, number>();
+    for (let i = 0; i < buckets.length; i++) {
+      keyToIdx.set(buckets[i].key, i);
+    }
+    for (const t of scopedTransactions) {
+      if (t.type === 'expense') {
+        if (isAmortizationEnabled && getAmortizeConfig(t)) {
+          for (let i = 0; i < buckets.length; i++) {
+            buckets[i].expense +=
+              mode === 'month'
+                ? computeAmortizedMonthlyAmount(t, buckets[i].key, offsetMap)
+                : computeAmortizedYearlyAmount(t, buckets[i].key, offsetMap);
+          }
+        } else {
+          const idx = keyToIdx.get(t.date.slice(0, prefixLen));
+          if (idx !== undefined) {
+            buckets[idx].expense += computeEffectiveExpenseAmount(t, offsetMap);
+          }
+        }
+      } else if (t.type === 'income' && !t.offsetTransactionId) {
+        const idx = keyToIdx.get(t.date.slice(0, prefixLen));
+        if (idx !== undefined) {
+          buckets[idx].income += t.amount;
+        }
+      }
+    }
+  } else if (buckets.length > 0) {
+    const minStart = buckets[0].start!;
+    const maxEnd = buckets[buckets.length - 1].end!;
+    for (const t of scopedTransactions) {
+      if (t.date < minStart || t.date > maxEnd) continue;
+      let lo = 0;
+      let hi = buckets.length - 1;
+      let matchIdx = -1;
+      while (lo <= hi) {
+        const mid = (lo + hi) >>> 1;
+        const b = buckets[mid];
+        if (t.date < b.start!) {
+          hi = mid - 1;
+        } else if (t.date > b.end!) {
+          lo = mid + 1;
+        } else {
+          matchIdx = mid;
+          break;
+        }
+      }
+      if (matchIdx < 0) continue;
+      if (t.type === 'expense') {
+        buckets[matchIdx].expense += computeEffectiveExpenseAmount(t, offsetMap);
+      } else if (t.type === 'income' && !t.offsetTransactionId) {
+        buckets[matchIdx].income += t.amount;
+      }
+    }
+  }
+
+  const rawTrends: TrendItem[] = buckets.map((b) => ({
+    key: b.key,
+    label: b.label,
+    periodLabel: b.periodLabel,
+    amount: selectDimensionAmount(dimension, b.income, b.expense),
+    percentage: 0,
+    income: b.income,
+    expense: b.expense,
+  }));
 
   const hasBaseline = mode !== 'custom' && rawTrends.length > 1;
   const visibleTrends = hasBaseline ? rawTrends.slice(1) : rawTrends;

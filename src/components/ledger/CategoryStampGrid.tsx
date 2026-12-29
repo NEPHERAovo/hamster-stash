@@ -17,7 +17,7 @@ export interface CategoryStampGridProps {
   onSelectCategory: (id: string) => void;
 }
 
-export const CategoryStampGrid: React.FC<CategoryStampGridProps> = ({
+export const CategoryStampGrid: React.FC<CategoryStampGridProps> = React.memo(({
   txType,
   categories,
   selectedCatId,
@@ -183,4 +183,4 @@ export const CategoryStampGrid: React.FC<CategoryStampGridProps> = ({
       )}
     </div>
   );
-};
+});

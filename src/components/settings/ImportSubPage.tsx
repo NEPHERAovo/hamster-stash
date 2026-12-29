@@ -92,9 +92,14 @@ export const ImportSubPage: React.FC<ImportSubPageProps> = ({
     }
   };
 
-  const { accounts, createAccount, loadAccounts } = useAccountStore();
-  const { categories, createCategory, loadCategories } = useCategoryStore();
-  const { transactions, importTransactions } = useLedgerStore();
+  const accounts = useAccountStore((s) => s.accounts);
+  const createAccount = useAccountStore((s) => s.createAccount);
+  const loadAccounts = useAccountStore((s) => s.loadAccounts);
+  const categories = useCategoryStore((s) => s.categories);
+  const createCategory = useCategoryStore((s) => s.createCategory);
+  const loadCategories = useCategoryStore((s) => s.loadCategories);
+  const transactions = useLedgerStore((s) => s.transactions);
+  const importTransactions = useLedgerStore((s) => s.importTransactions);
   const isReimbursementEnabled = usePreferenceStore((s) => s.isReimbursementEnabled);
 
   const [currentStep, setCurrentStep] = useState<WizardStep>(1);

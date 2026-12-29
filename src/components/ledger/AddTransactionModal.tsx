@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useState, useEffect, useRef, useMemo } from 'react';
+import React, { Suspense, lazy, useCallback, useState, useEffect, useRef, useMemo } from 'react';
 import { XIcon as X, TrashIcon as Trash2 } from '@phosphor-icons/react';
 import { useLedgerStore } from '../../stores/useLedgerStore';
 import { useCategoryStore } from '../../stores/useCategoryStore';
@@ -45,6 +45,12 @@ export interface AddTransactionModalProps {
   onSuccess?: (txId: string, txDate?: string) => void;
 }
 
+const TX_TYPE_OPTIONS: Array<{ value: 'expense' | 'income' | 'loan'; label: string }> = [
+  { value: 'expense', label: '支出' },
+  { value: 'income', label: '收入' },
+  { value: 'loan', label: '借贷' },
+];
+
 export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
   isOpen,
   onClose,
@@ -52,10 +58,13 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
   initialExt,
   onSuccess,
 }) => {
-  const { recordTransaction, updateTransaction, deleteTransaction, settlementSummary } = useLedgerStore();
+  const recordTransaction = useLedgerStore((s) => s.recordTransaction);
+  const updateTransaction = useLedgerStore((s) => s.updateTransaction);
+  const deleteTransaction = useLedgerStore((s) => s.deleteTransaction);
+  const settlementSummary = useLedgerStore((s) => s.settlementSummary);
   const allTransactions = useLedgerStore((s) => s.transactions);
-  const { categories } = useCategoryStore();
-  const { accounts } = useAccountStore();
+  const categories = useCategoryStore((s) => s.categories);
+  const accounts = useAccountStore((s) => s.accounts);
 
   const [txType, setTxType] = useState<'expense' | 'income' | 'loan'>('expense');
   const {
@@ -157,6 +166,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
 
   const offsetSummaryMap = useMemo(() => {
     const map = new Map<string, number>();
+    if (!isOpen || txType !== 'income') return map;
     for (const t of allTransactions) {
       if (t.type === 'income' && t.offsetTransactionId) {
         if (editingTransaction && t.id === editingTransaction.id) continue;
@@ -165,10 +175,10 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
       }
     }
     return map;
-  }, [allTransactions, editingTransaction]);
+  }, [isOpen, txType, allTransactions, editingTransaction]);
 
   const candidateExpenses = useMemo(() => {
-    if (txType !== 'income') return [];
+    if (!isOpen || txType !== 'income') return [];
 
     const baseDate = dateStr || todayDate();
     const startDate = addDaysToDate(baseDate, -30);
@@ -200,7 +210,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
 
         return (b.date || '').localeCompare(a.date || '');
       });
-  }, [allTransactions, txType, dateStr, offsetTransactionId, offsetSummaryMap]);
+  }, [isOpen, allTransactions, txType, dateStr, offsetTransactionId, offsetSummaryMap]);
 
   const selectedOffsetTx = useMemo(() => {
     if (!offsetTransactionId) return null;
@@ -343,6 +353,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
   }, [accounts, editingTransaction]);
 
   useEffect(() => {
+    if (!isOpen) return;
     if (txType === 'loan') {
       const isValidLoan = LOAN_FLOW_OPTIONS.some((item) => item.id === selectedCatId);
       if (!isValidLoan) {
@@ -363,7 +374,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
         setSelectedCatId(predictedCatId || currentCategories[0].id);
       }
     }
-  }, [txType, currentCategories, selectedCatId, editingTransaction, allTransactions, timeStr]);
+  }, [isOpen, txType, currentCategories, selectedCatId, editingTransaction, allTransactions, timeStr]);
 
   useEffect(() => {
     setActiveTray('none');
@@ -554,6 +565,50 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
     }
   };
 
+  const setExtKey = useCallback((key: string, value: unknown) => {
+    setExt((prev) => ({ ...prev, [key]: value }));
+  }, []);
+
+  const closeOtherTrays = useCallback(() => {
+    setActiveTray('none');
+  }, []);
+
+  const amountCentsForContext = evaluatedVal > 0 ? yuanToCents(evaluatedVal) : 0;
+
+  const modalContext = useMemo(
+    () => ({
+      txType,
+      dateStr,
+      timeStr,
+      amountCents: amountCentsForContext,
+      ext,
+      setExt,
+      setExtKey,
+      accounts,
+      categories,
+      selectedAcctId,
+      selectedCatId,
+      closeOtherTrays,
+      isOpen,
+      editingTransaction,
+    }),
+    [
+      txType,
+      dateStr,
+      timeStr,
+      amountCentsForContext,
+      ext,
+      setExtKey,
+      accounts,
+      categories,
+      selectedAcctId,
+      selectedCatId,
+      closeOtherTrays,
+      isOpen,
+      editingTransaction,
+    ]
+  );
+
   if (!shouldRender) return null;
 
   const currentYear = todayDate().slice(0, 4);
@@ -566,30 +621,6 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
   const isAnyTrayOpen =
     activeTray !== 'none' ||
     Boolean((ext?.['owned-items'] as { isTrayOpen?: boolean } | undefined)?.isTrayOpen);
-
-  const modalContext = {
-    txType,
-    dateStr,
-    timeStr,
-    amountCents: (() => {
-      const evalResult = evaluateArithmetic(expr);
-      return typeof evalResult === 'number' && evalResult > 0 ? yuanToCents(evalResult) : 0;
-    })(),
-    ext,
-    setExt,
-    setExtKey: (key: string, value: unknown) => {
-      setExt((prev) => ({ ...prev, [key]: value }));
-    },
-    accounts,
-    categories,
-    selectedAcctId,
-    selectedCatId,
-    closeOtherTrays: () => {
-      setActiveTray('none');
-    },
-    isOpen,
-    editingTransaction,
-  };
 
   return (
     <div
@@ -629,11 +660,7 @@ export const AddTransactionModal: React.FC<AddTransactionModalProps> = ({
           <div className="flex items-center justify-between gap-2 border-b border-(--rule-hairline)/60 px-3.5 pt-3 pb-1">
             <div className="shrink-0">
               <SegToggle
-                options={[
-                  { value: 'expense', label: '支出' },
-                  { value: 'income', label: '收入' },
-                  { value: 'loan', label: '借贷' },
-                ]}
+                options={TX_TYPE_OPTIONS}
                 value={txType}
                 onChange={setTxType}
                 size="sm"

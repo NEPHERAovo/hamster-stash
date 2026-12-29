@@ -17,35 +17,70 @@ export interface NetWorthTrendPoint {
   diffFromPrev: number | null;
 }
 
+function findLargestPassedMonthEndIndex(date: string, monthEnds: string[]): number {
+  let lo = 0;
+  let hi = monthEnds.length - 1;
+  let best = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    if (date > monthEnds[mid]) {
+      best = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return best;
+}
+
 export function computeAccountMonthlyBalanceTrends(
   account: Account,
   allTransactions: Transaction[],
   targetEndMonth: string,
   count: number = 6
 ): TrendItem[] {
-  const rawTrends: TrendItem[] = [];
+  const bucketCount = count + 1;
+  const monthMeta: Array<{ ym: string; label: string; periodLabel: string; monthEnd: string }> = [];
+  const monthEnds: string[] = [];
 
   for (let i = count; i >= 0; i--) {
     const ym = stepYearMonth(targetEndMonth, -i);
     const parsed = dayjs(`${ym}-01`, 'YYYY-MM-DD', true);
     const monthNum = parsed.month() + 1;
     const monthEnd = parsed.endOf('month').format('YYYY-MM-DD');
-
-    let postMonthDelta = 0;
-    for (const tx of allTransactions) {
-      if (tx.date > monthEnd) {
-        postMonthDelta += computeAccountTransactionDelta(tx, account.id);
-      }
-    }
-
-    rawTrends.push({
-      key: ym,
+    monthMeta.push({
+      ym,
       label: `${monthNum}月`,
       periodLabel: `${parsed.year()}年${monthNum}月`,
-      amount: account.balance - postMonthDelta,
-      percentage: 0,
+      monthEnd,
     });
+    monthEnds.push(monthEnd);
   }
+
+  const suffixDelta = new Array<number>(bucketCount).fill(0);
+  const firstMonthEnd = monthEnds[0];
+  for (const tx of allTransactions) {
+    if (tx.date <= firstMonthEnd) continue;
+    if (tx.accountId !== account.id && tx.toAccountId !== account.id) continue;
+    const delta = computeAccountTransactionDelta(tx, account.id);
+    if (delta === 0) continue;
+    const idx = findLargestPassedMonthEndIndex(tx.date, monthEnds);
+    if (idx >= 0) {
+      suffixDelta[idx] += delta;
+    }
+  }
+
+  for (let b = bucketCount - 2; b >= 0; b--) {
+    suffixDelta[b] += suffixDelta[b + 1];
+  }
+
+  const rawTrends: TrendItem[] = monthMeta.map((m, idx) => ({
+    key: m.ym,
+    label: m.label,
+    periodLabel: m.periodLabel,
+    amount: account.balance - suffixDelta[idx],
+    percentage: 0,
+  }));
 
   const trends = rawTrends.slice(1).map((t, idx) => ({
     ...t,
@@ -60,7 +95,7 @@ export function computeAccountMonthlyBalanceTrends(
 }
 
 function computeHistoricalLoanNetBalance(
-  allTransactions: Transaction[],
+  loanTransactions: Transaction[],
   monthEnd: string,
   includedAccountIds?: Set<string>
 ): number {
@@ -73,8 +108,8 @@ function computeHistoricalLoanNetBalance(
   const repaidByOriginId = new Map<string, number>();
   let unlinkedDelta = 0;
 
-  for (const tx of allTransactions) {
-    if (tx.type !== 'loan' || isPlannedTransaction(tx) || tx.date > monthEnd) continue;
+  for (const tx of loanTransactions) {
+    if (tx.date > monthEnd) continue;
     if (tx.loanRole === 'origin' && (tx.loanDirection === 'lend' || tx.loanDirection === 'borrow')) {
       originById.set(tx.id, {
         direction: tx.loanDirection,
@@ -84,13 +119,8 @@ function computeHistoricalLoanNetBalance(
     }
   }
 
-  for (const tx of allTransactions) {
-    if (
-      tx.type !== 'loan' ||
-      isPlannedTransaction(tx) ||
-      tx.date > monthEnd ||
-      tx.loanRole !== 'repayment'
-    ) {
+  for (const tx of loanTransactions) {
+    if (tx.date > monthEnd || tx.loanRole !== 'repayment') {
       continue;
     }
     if (tx.relatedLoanId && originById.has(tx.relatedLoanId)) {
@@ -120,37 +150,70 @@ export function computeNetWorthMonthlyTrends(
   count: number = 6
 ): NetWorthTrendPoint[] {
   const includedIds = getIncludedNetWorthAccountIds(accounts);
-  const currentAccountsSum = accounts
-    .filter((a) => includedIds.has(a.id))
-    .reduce((sum, a) => sum + a.balance, 0);
+  let currentAccountsSum = 0;
+  for (const a of accounts) {
+    if (includedIds.has(a.id)) currentAccountsSum += a.balance;
+  }
 
-  const rawPoints: Omit<NetWorthTrendPoint, 'diffFromPrev'>[] = [];
+  const bucketCount = count + 1;
+  const monthMeta: Array<{ ym: string; label: string; monthEnd: string }> = [];
+  const monthEnds: string[] = [];
   for (let i = count; i >= 0; i--) {
     const ym = stepYearMonth(targetEndMonth, -i);
     const baseDate = dayjs(`${ym}-01`, 'YYYY-MM-DD', true);
     const monthEnd = baseDate.endOf('month').format('YYYY-MM-DD');
-
-    let postMonthDelta = 0;
-    for (const tx of allTransactions) {
-      if (isPlannedTransaction(tx) || tx.date <= monthEnd) continue;
-      if (includedIds.has(tx.accountId)) {
-        postMonthDelta += computeAccountTransactionDelta(tx, tx.accountId);
-      }
-      if (tx.toAccountId && tx.toAccountId !== tx.accountId && includedIds.has(tx.toAccountId)) {
-        postMonthDelta += computeAccountTransactionDelta(tx, tx.toAccountId);
-      }
-    }
-
-    const accountsBalance = currentAccountsSum - postMonthDelta;
-    const loanNetBalance = computeHistoricalLoanNetBalance(allTransactions, monthEnd, includedIds);
-    rawPoints.push({
-      yearMonth: ym,
+    monthMeta.push({
+      ym,
       label: `${baseDate.month() + 1}月`,
+      monthEnd,
+    });
+    monthEnds.push(monthEnd);
+  }
+
+  const suffixDelta = new Array<number>(bucketCount).fill(0);
+  const loanTransactions: Transaction[] = [];
+  const firstMonthEnd = monthEnds[0];
+
+  for (const tx of allTransactions) {
+    if (isPlannedTransaction(tx)) continue;
+    if (tx.type === 'loan') {
+      loanTransactions.push(tx);
+    }
+    if (tx.date <= firstMonthEnd) continue;
+
+    let delta = 0;
+    if (includedIds.has(tx.accountId)) {
+      delta += computeAccountTransactionDelta(tx, tx.accountId);
+    }
+    if (tx.toAccountId && tx.toAccountId !== tx.accountId && includedIds.has(tx.toAccountId)) {
+      delta += computeAccountTransactionDelta(tx, tx.toAccountId);
+    }
+    if (delta === 0) continue;
+
+    const idx = findLargestPassedMonthEndIndex(tx.date, monthEnds);
+    if (idx >= 0) {
+      suffixDelta[idx] += delta;
+    }
+  }
+
+  for (let b = bucketCount - 2; b >= 0; b--) {
+    suffixDelta[b] += suffixDelta[b + 1];
+  }
+
+  const rawPoints: Omit<NetWorthTrendPoint, 'diffFromPrev'>[] = monthMeta.map((m, idx) => {
+    const accountsBalance = currentAccountsSum - suffixDelta[idx];
+    const loanNetBalance =
+      loanTransactions.length > 0
+        ? computeHistoricalLoanNetBalance(loanTransactions, m.monthEnd, includedIds)
+        : 0;
+    return {
+      yearMonth: m.ym,
+      label: m.label,
       accountsBalance,
       loanNetBalance,
       amount: accountsBalance + loanNetBalance,
-    });
-  }
+    };
+  });
 
   return rawPoints.slice(1).map((point, idx) => ({
     ...point,

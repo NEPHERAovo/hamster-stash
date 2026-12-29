@@ -55,6 +55,20 @@ function getRecencyWeight(diffDays: number): number {
   return 0.6;
 }
 
+const DAY_MS = 86_400_000;
+
+function parseDateToLocalMidnightMs(dateStr: string): number {
+  if (dateStr.length >= 10 && dateStr.charCodeAt(4) === 45 && dateStr.charCodeAt(7) === 45) {
+    const y = Number(dateStr.slice(0, 4));
+    const m = Number(dateStr.slice(5, 7));
+    const d = Number(dateStr.slice(8, 10));
+    if (Number.isFinite(y) && Number.isFinite(m) && Number.isFinite(d)) {
+      return new Date(y, m - 1, d).getTime();
+    }
+  }
+  return Date.parse(dateStr);
+}
+
 export function predictFrequentCategory(options: CategoryPredictOptions): string | null {
   const { transactions, categories, targetTime, txType, lookbackDays = 180 } = options;
 
@@ -68,6 +82,8 @@ export function predictFrequentCategory(options: CategoryPredictOptions): string
   const validCatIds = new Set(validCategories.map((c) => c.id));
   const targetHour = extractHourDecimal(targetTime);
   const now = dayjs();
+  const nowMs = now.valueOf();
+  const cutoffDateStr = now.subtract(lookbackDays + 1, 'day').format('YYYY-MM-DD');
 
   const slotScores = new Map<string, number>();
   const overallScores = new Map<string, number>();
@@ -78,8 +94,18 @@ export function predictFrequentCategory(options: CategoryPredictOptions): string
       continue;
     }
 
-    const txDate = tx.date ? dayjs(tx.date) : dayjs(tx.createdAt);
-    const diffDays = Math.max(0, now.diff(txDate, 'day'));
+    if (tx.date && tx.date < cutoffDateStr) {
+      continue;
+    }
+
+    const parsedCreated = tx.createdAt ? new Date(tx.createdAt) : null;
+    const createdMs = parsedCreated ? parsedCreated.getTime() : NaN;
+    const txDateMs = tx.date ? parseDateToLocalMidnightMs(tx.date) : createdMs;
+    if (Number.isNaN(txDateMs)) {
+      continue;
+    }
+
+    const diffDays = Math.max(0, Math.trunc((nowMs - txDateMs) / DAY_MS));
     if (diffDays > lookbackDays) {
       continue;
     }
@@ -88,22 +114,19 @@ export function predictFrequentCategory(options: CategoryPredictOptions): string
     const currentOverall = overallScores.get(tx.categoryId) ?? 0;
     overallScores.set(tx.categoryId, currentOverall + recencyWeight);
 
-    const txTimeValue = tx.createdAt ? dayjs(tx.createdAt).valueOf() : txDate.valueOf();
+    const txTimeValue = !Number.isNaN(createdMs) ? createdMs : txDateMs;
     const prevLatest = latestTxTimes.get(tx.categoryId) ?? 0;
     if (txTimeValue > prevLatest) {
       latestTxTimes.set(tx.categoryId, txTimeValue);
     }
 
-    if (tx.createdAt) {
-      const parsedCreated = dayjs(tx.createdAt);
-      if (parsedCreated.isValid()) {
-        const txHour = parsedCreated.hour() + parsedCreated.minute() / 60;
-        const delta = getCircularHourDiff(txHour, targetHour);
-        const timeWeight = getTimeSlotWeight(delta);
-        if (timeWeight > 0) {
-          const currentSlot = slotScores.get(tx.categoryId) ?? 0;
-          slotScores.set(tx.categoryId, currentSlot + timeWeight * recencyWeight);
-        }
+    if (parsedCreated && !Number.isNaN(createdMs)) {
+      const txHour = parsedCreated.getHours() + parsedCreated.getMinutes() / 60;
+      const delta = getCircularHourDiff(txHour, targetHour);
+      const timeWeight = getTimeSlotWeight(delta);
+      if (timeWeight > 0) {
+        const currentSlot = slotScores.get(tx.categoryId) ?? 0;
+        slotScores.set(tx.categoryId, currentSlot + timeWeight * recencyWeight);
       }
     }
   }

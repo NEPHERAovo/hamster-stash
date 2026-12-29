@@ -4,7 +4,11 @@ import { usePwaStore } from '../../stores/usePwaStore';
 import { PaperCard } from './PaperCard';
 
 export const PwaUpdateBanner: React.FC = () => {
-  const { needRefresh, dismissed, isUpdating, applyUpdate, dismissPrompt } = usePwaStore();
+  const needRefresh = usePwaStore((s) => s.needRefresh);
+  const dismissed = usePwaStore((s) => s.dismissed);
+  const isUpdating = usePwaStore((s) => s.isUpdating);
+  const applyUpdate = usePwaStore((s) => s.applyUpdate);
+  const dismissPrompt = usePwaStore((s) => s.dismissPrompt);
 
   if (!needRefresh || dismissed) return null;
 

@@ -139,9 +139,17 @@ const SwipeableCategoryRow: React.FC<SwipeableCategoryRowProps> = ({
   );
 };
 
+const CATEGORY_TYPE_OPTIONS: Array<{ value: 'expense' | 'income'; label: string }> = [
+  { value: 'expense', label: '支出' },
+  { value: 'income', label: '收入' },
+];
+
 export const CategoryManageSubPage: React.FC = () => {
-  const { categories, createCategory, updateCategory, removeCategory, reorderCategories } =
-    useCategoryStore();
+  const categories = useCategoryStore((s) => s.categories);
+  const createCategory = useCategoryStore((s) => s.createCategory);
+  const updateCategory = useCategoryStore((s) => s.updateCategory);
+  const removeCategory = useCategoryStore((s) => s.removeCategory);
+  const reorderCategories = useCategoryStore((s) => s.reorderCategories);
   const [activeType, setActiveType] = useState<'expense' | 'income'>('expense');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingCat, setEditingCat] = useState<Category | null>(null);
@@ -509,10 +517,7 @@ export const CategoryManageSubPage: React.FC = () => {
     <div className="w-full space-y-4 px-4 pt-2 pb-28 select-none">
       <div className="w-full">
         <SegToggle
-          options={[
-            { value: 'expense', label: '支出' },
-            { value: 'income', label: '收入' },
-          ]}
+          options={CATEGORY_TYPE_OPTIONS}
           value={activeType}
           onChange={setActiveType}
           size="sm"

@@ -60,7 +60,7 @@ export function renderDayTransactionItems(
       showDate={props.isSearching}
       offsetAmount={props.offsetMap.get(tx.id)}
       offsetTargetNote={tx.offsetTransactionId ? props.expenseNoteMap.get(tx.offsetTransactionId) : undefined}
-      onClick={() => props.onSelectTransaction?.(tx)}
+      onSelect={props.onSelectTransaction}
     />
   ));
 }

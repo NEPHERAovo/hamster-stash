@@ -31,7 +31,8 @@ export const PwaInstallGuideModal: React.FC<PwaInstallGuideModalProps> = ({
   isOpen,
   onClose,
 }) => {
-  const { installPrompt, promptInstall } = usePwaStore();
+  const installPrompt = usePwaStore((s) => s.installPrompt);
+  const promptInstall = usePwaStore((s) => s.promptInstall);
   const [detectedFamily] = useState<BrowserFamily>(() => detectBrowserFamily());
   const [selectedFamily, setSelectedFamily] = useState<BrowserFamily>(() =>
     detectedFamily === 'other' ? 'chrome' : detectedFamily

@@ -46,7 +46,7 @@ function isPointInsideElement(el: HTMLElement, clientX: number, clientY: number)
   );
 }
 
-export const TransactionKeypad: React.FC<TransactionKeypadProps> = ({
+export const TransactionKeypad: React.FC<TransactionKeypadProps> = React.memo(({
   onDigit,
   onOperator,
   onBackspace,
@@ -403,6 +403,6 @@ export const TransactionKeypad: React.FC<TransactionKeypadProps> = ({
       )}
     </div>
   );
-};
+});
 
 export default TransactionKeypad;

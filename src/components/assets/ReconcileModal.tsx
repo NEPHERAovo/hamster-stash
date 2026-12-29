@@ -22,7 +22,7 @@ const ReconcileForm: React.FC<{
   account: Account;
   onClose: () => void;
 }> = ({ account, onClose }) => {
-  const { reconcileAccount } = useLedgerStore();
+  const reconcileAccount = useLedgerStore((s) => s.reconcileAccount);
   const isCredit = isCreditAccount(account);
   const currentCents = account.balance;
   const showSignToggle = isCredit || currentCents < 0;

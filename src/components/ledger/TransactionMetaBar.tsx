@@ -151,7 +151,7 @@ export const TransactionMetaBar: React.FC<TransactionMetaBarProps> = ({
     voucher,
     selectedOffsetTx,
     isPlannedDate,
-    modalContext,
+    modalContext.ext,
   ]);
 
   return (

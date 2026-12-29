@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useState, useEffect, useMemo, useRef } from 'react';
+import React, { Suspense, lazy, useDeferredValue, useState, useEffect, useMemo, useRef } from 'react';
 import { MagnifyingGlassIcon as Search } from '@phosphor-icons/react';
 import type { Transaction, VoucherAttachment } from '../../types/transaction';
 import type { Category } from '../../types/category';
@@ -82,6 +82,7 @@ export const TransactionGroup: React.FC<TransactionGroupProps> = ({
     active: false,
   });
   const [searchQuery, setSearchQuery] = useState('');
+  const deferredSearchQuery = useDeferredValue(searchQuery);
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [previewVoucher, setPreviewVoucher] = useState<VoucherAttachment | null>(null);
   const [dismissedFreshId, setDismissedFreshId] = useState<string | null>(null);
@@ -133,7 +134,7 @@ export const TransactionGroup: React.FC<TransactionGroupProps> = ({
   }, [isReimbursementEnabled]);
 
   const filteredTransactions = useMemo(() => {
-    const trimmedQuery = searchQuery.trim();
+    const trimmedQuery = deferredSearchQuery.trim();
     let list = trimmedQuery && searchTransactions ? searchTransactions : transactions;
     if (effectiveFilter === 'reimbursable') {
       list = list.filter((t) => t.isReimbursable);
@@ -147,7 +148,7 @@ export const TransactionGroup: React.FC<TransactionGroupProps> = ({
     }
 
     return list;
-  }, [transactions, searchTransactions, effectiveFilter, searchQuery, catMap, acctMap, majorThresholdYuan]);
+  }, [transactions, searchTransactions, effectiveFilter, deferredSearchQuery, catMap, acctMap, majorThresholdYuan]);
 
   const groups = useMemo(() => {
     const acc: Record<string, Transaction[]> = {};

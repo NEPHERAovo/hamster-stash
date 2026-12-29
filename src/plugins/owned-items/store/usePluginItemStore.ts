@@ -15,6 +15,21 @@ let itemCollection: PluginCollection<Item> | null = null;
 let pluginSettings: PluginContext['settings'] | null = null;
 let itemsLoadSeq = 0;
 
+const itemLookupCache = new WeakMap<Item[], Map<string, Item>>();
+
+export function getPluginItemById(items: Item[], id: string | undefined): Item | undefined {
+  if (!id || items.length === 0) return undefined;
+  let map = itemLookupCache.get(items);
+  if (!map) {
+    map = new Map<string, Item>();
+    for (let i = 0; i < items.length; i++) {
+      map.set(items[i].id, items[i]);
+    }
+    itemLookupCache.set(items, map);
+  }
+  return map.get(id);
+}
+
 interface PluginItemState {
   items: Item[];
   loading: boolean;

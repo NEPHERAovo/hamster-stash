@@ -25,7 +25,7 @@ import {
 } from '../../../plugin-sdk';
 import { getOwnedItemExt } from '../types';
 import type { Transaction } from '../../../plugin-sdk';
-import { usePluginItemStore } from '../store/usePluginItemStore';
+import { getPluginItemById, usePluginItemStore } from '../store/usePluginItemStore';
 import { computeItemMetrics, isItemDisposed } from '../domain/itemCalculator';
 import { resolveItemTransactionCategoryId } from '../domain/itemCategoryResolver';
 import { ItemSummaryStub } from './ItemSummaryStub';
@@ -58,8 +58,10 @@ export interface ItemDetailSubPageProps {
 
 export const ItemDetailSubPage: React.FC<ItemDetailSubPageProps> = ({ onClose, params }) => {
   const itemId = params?.itemId;
-  const item = usePluginItemStore((s) => s.items.find((i) => i.id === itemId));
-  const { deleteItem, changeStatus, updateItem } = usePluginItemStore();
+  const item = usePluginItemStore((s) => getPluginItemById(s.items, itemId));
+  const deleteItem = usePluginItemStore((s) => s.deleteItem);
+  const changeStatus = usePluginItemStore((s) => s.changeStatus);
+  const updateItem = usePluginItemStore((s) => s.updateItem);
   const transactions = useHostTransactions();
   const accounts = useHostAccounts();
   const hostCategories = useHostCategories();

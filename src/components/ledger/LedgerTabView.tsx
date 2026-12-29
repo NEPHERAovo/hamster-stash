@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PageHeader } from '../layout';
 import { BalanceSummaryCard } from './BalanceSummaryCard';
 import { TransactionGroup } from './TransactionGroup';
@@ -110,6 +110,12 @@ const LedgerTabContent = React.memo<LedgerTabContentProps>(
       [accounts, transactions, currentMonth]
     );
 
+    const handleClearFreshTx = useCallback(() => setFreshTxId(null), [setFreshTxId]);
+    const handleSelectTransaction = useCallback(
+      (tx: Transaction) => openTransaction(tx, transactions),
+      [openTransaction, transactions]
+    );
+
     return (
       <div
         data-tab-panel-active={active ? 'true' : 'false'}
@@ -168,8 +174,8 @@ const LedgerTabContent = React.memo<LedgerTabContentProps>(
                 accounts={accounts}
                 pageSize={15}
                 freshTxId={freshTxId}
-                onClearFreshTx={() => setFreshTxId(null)}
-                onSelectTransaction={(tx) => openTransaction(tx, transactions)}
+                onClearFreshTx={handleClearFreshTx}
+                onSelectTransaction={handleSelectTransaction}
                 onSearchStateChange={setIsSearching}
                 periodKey={currentMonth}
                 periodDirection={monthDir}
@@ -190,7 +196,25 @@ const LedgerTabContent = React.memo<LedgerTabContentProps>(
       </div>
     );
   },
-  (prev, next) => !prev.active && !next.active
+  (prev, next) => {
+    if (!prev.active && !next.active) return true;
+    return (
+      prev.active === next.active &&
+      prev.currentMonth === next.currentMonth &&
+      prev.setCurrentMonth === next.setCurrentMonth &&
+      prev.transactions === next.transactions &&
+      prev.accounts === next.accounts &&
+      prev.categories === next.categories &&
+      prev.freshTxId === next.freshTxId &&
+      prev.setFreshTxId === next.setFreshTxId &&
+      prev.openTransaction === next.openTransaction &&
+      prev.openBudgetModal === next.openBudgetModal &&
+      prev.isAmortizationEnabled === next.isAmortizationEnabled &&
+      prev.isBudgetEnabled === next.isBudgetEnabled &&
+      prev.monthlyBudgetCents === next.monthlyBudgetCents &&
+      prev.monthlyBudgetOverrides === next.monthlyBudgetOverrides
+    );
+  }
 );
 
 export const LedgerTabView: React.FC<LedgerTabViewProps> = ({ active }) => {

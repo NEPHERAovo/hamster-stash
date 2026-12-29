@@ -122,16 +122,75 @@ export function buildTransactionSearchFields(
   return fields;
 }
 
+interface CachedSearchIndex {
+  sig: string;
+  lowerFields: string[];
+  cleanFields: string[];
+}
+
+const txSearchCache = new WeakMap<Transaction, CachedSearchIndex>();
+
+function getTransactionSearchIndex(
+  tx: Transaction,
+  catMap: Map<string, Category>,
+  acctMap: Map<string, Account>
+): CachedSearchIndex {
+  const catName = catMap.get(tx.categoryId)?.name ?? '';
+  const acctName = acctMap.get(tx.accountId)?.name ?? '';
+  const toAcctName = tx.toAccountId ? acctMap.get(tx.toAccountId)?.name ?? '' : '';
+  const sig = `${catName}\0${acctName}\0${toAcctName}`;
+  const cached = txSearchCache.get(tx);
+  if (cached && cached.sig === sig) {
+    return cached;
+  }
+
+  const fields = buildTransactionSearchFields(tx, catMap, acctMap);
+  const lowerFields: string[] = [];
+  const cleanFields: string[] = [];
+  for (let i = 0; i < fields.length; i++) {
+    const low = fields[i].trim().toLowerCase();
+    if (!low) continue;
+    lowerFields.push(low);
+    cleanFields.push(normalizeText(low));
+  }
+
+  const next: CachedSearchIndex = { sig, lowerFields, cleanFields };
+  txSearchCache.set(tx, next);
+  return next;
+}
+
 export function fuzzyMatchTransaction(
   tx: Transaction,
   query: string,
   catMap: Map<string, Category>,
   acctMap: Map<string, Account>
 ): boolean {
-  const tokens = query.trim().split(/\s+/).filter(Boolean);
-  if (tokens.length === 0) return true;
+  const rawTokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (rawTokens.length === 0) return true;
 
-  const fields = buildTransactionSearchFields(tx, catMap, acctMap);
+  const { lowerFields, cleanFields } = getTransactionSearchIndex(tx, catMap, acctMap);
 
-  return tokens.every((token) => fields.some((field) => fuzzyMatchField(field, token)));
+  for (let ti = 0; ti < rawTokens.length; ti++) {
+    const token = rawTokens[ti];
+    const cleanToken = normalizeText(token);
+    const allowSubseq = Boolean(cleanToken) && cleanToken.length >= 2 && !/\d/.test(cleanToken);
+    let matched = false;
+    for (let fi = 0; fi < lowerFields.length; fi++) {
+      if (lowerFields[fi].includes(token)) {
+        matched = true;
+        break;
+      }
+      if (!cleanToken || cleanFields[fi].includes(cleanToken)) {
+        matched = true;
+        break;
+      }
+      if (allowSubseq && isOrderedSubsequence(cleanToken, cleanFields[fi])) {
+        matched = true;
+        break;
+      }
+    }
+    if (!matched) return false;
+  }
+
+  return true;
 }

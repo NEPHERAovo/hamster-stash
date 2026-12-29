@@ -164,12 +164,19 @@ export function computePendingInstallments(
   };
 }
 
+function compareProjectedDesc(a: Transaction, b: Transaction): number {
+  if (a.date !== b.date) return b.date > a.date ? 1 : -1;
+  if (a.id !== b.id) return b.id > a.id ? 1 : -1;
+  return 0;
+}
+
 export function projectTransactionsForMonth(
   allTransactions: Transaction[],
   targetYearMonth: string,
   offsetMap?: Map<string, number>
 ): Transaction[] {
   const result: Transaction[] = [];
+  const daysInTargetMonth = dayjs(`${targetYearMonth}-01`).daysInMonth();
 
   for (const tx of allTransactions) {
     if (tx.type !== 'expense') {
@@ -194,7 +201,6 @@ export function projectTransactionsForMonth(
       const periodIndex = monthDelta + 1;
 
       const origDay = tx.date.slice(8, 10);
-      const daysInTargetMonth = dayjs(`${targetYearMonth}-01`).daysInMonth();
       const targetDay = String(Math.min(parseInt(origDay, 10) || 1, daysInTargetMonth)).padStart(2, '0');
       const projectedDate = `${targetYearMonth}-${targetDay}`;
 
@@ -224,7 +230,7 @@ export function projectTransactionsForMonth(
     }
   }
 
-  result.sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
+  result.sort(compareProjectedDesc);
   return result;
 }
 
@@ -308,6 +314,6 @@ export function projectTransactionsForYear(
     });
   }
 
-  result.sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
+  result.sort(compareProjectedDesc);
   return result;
 }

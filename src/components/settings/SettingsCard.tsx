@@ -50,35 +50,45 @@ export interface SettingsCardProps {
   onOpenDataManage?: () => void;
 }
 
+const UI_STYLE_OPTIONS: Array<{ value: 'modern' | 'paper'; label: string }> = [
+  { value: 'modern', label: '液态玻璃' },
+  { value: 'paper', label: '手帐拟物' },
+];
+
+const COLOR_MODE_OPTIONS: Array<{ value: 'light' | 'dark' | 'auto'; label: string }> = [
+  { value: 'light', label: '浅色' },
+  { value: 'dark', label: '深色' },
+  { value: 'auto', label: '跟随系统' },
+];
+
 export const SettingsCard: React.FC<SettingsCardProps> = ({
   onOpenCategories,
   onOpenDataManage,
 }) => {
-  const { accounts } = useAccountStore();
-  const { transactions } = useLedgerStore();
-  const { uiStyle, setUiStyle, colorMode, setColorMode } = useThemeStore();
-  const {
-    majorThresholdYuan,
-    setMajorThresholdYuan,
-    isReimbursementEnabled,
-    setReimbursementEnabled,
-    isAmortizationEnabled,
-    setAmortizationEnabled,
-    isBudgetEnabled,
-    setBudgetEnabled,
-    monthlyBudgetCents,
-    monthlyBudgetOverrides,
-    saveBudgetConfig,
-  } = usePreferenceStore();
-  const {
-    needRefresh,
-    isChecking,
-    isInstalled,
-    installPrompt,
-    applyUpdate,
-    checkForUpdates,
-    promptInstall,
-  } = usePwaStore();
+  const accountCount = useAccountStore((s) => s.accounts.length);
+  const transactionCount = useLedgerStore((s) => s.transactions.length);
+  const uiStyle = useThemeStore((s) => s.uiStyle);
+  const setUiStyle = useThemeStore((s) => s.setUiStyle);
+  const colorMode = useThemeStore((s) => s.colorMode);
+  const setColorMode = useThemeStore((s) => s.setColorMode);
+  const majorThresholdYuan = usePreferenceStore((s) => s.majorThresholdYuan);
+  const setMajorThresholdYuan = usePreferenceStore((s) => s.setMajorThresholdYuan);
+  const isReimbursementEnabled = usePreferenceStore((s) => s.isReimbursementEnabled);
+  const setReimbursementEnabled = usePreferenceStore((s) => s.setReimbursementEnabled);
+  const isAmortizationEnabled = usePreferenceStore((s) => s.isAmortizationEnabled);
+  const setAmortizationEnabled = usePreferenceStore((s) => s.setAmortizationEnabled);
+  const isBudgetEnabled = usePreferenceStore((s) => s.isBudgetEnabled);
+  const setBudgetEnabled = usePreferenceStore((s) => s.setBudgetEnabled);
+  const monthlyBudgetCents = usePreferenceStore((s) => s.monthlyBudgetCents);
+  const monthlyBudgetOverrides = usePreferenceStore((s) => s.monthlyBudgetOverrides);
+  const saveBudgetConfig = usePreferenceStore((s) => s.saveBudgetConfig);
+  const needRefresh = usePwaStore((s) => s.needRefresh);
+  const isChecking = usePwaStore((s) => s.isChecking);
+  const isInstalled = usePwaStore((s) => s.isInstalled);
+  const installPrompt = usePwaStore((s) => s.installPrompt);
+  const applyUpdate = usePwaStore((s) => s.applyUpdate);
+  const checkForUpdates = usePwaStore((s) => s.checkForUpdates);
+  const promptInstall = usePwaStore((s) => s.promptInstall);
 
   const [isMajorModalOpen, setIsMajorModalOpen] = useState(false);
   const [majorInput, setMajorInput] = useState(String(majorThresholdYuan));
@@ -149,10 +159,7 @@ export const SettingsCard: React.FC<SettingsCardProps> = ({
         <div className="space-y-2 py-2.5">
           <div className="text-[13px] font-medium text-(--ink-primary)">外观风格</div>
           <SegToggle
-            options={[
-              { value: 'modern', label: '液态玻璃' },
-              { value: 'paper', label: '手帐拟物' },
-            ]}
+            options={UI_STYLE_OPTIONS}
             value={uiStyle}
             onChange={setUiStyle}
             size="sm"
@@ -162,11 +169,7 @@ export const SettingsCard: React.FC<SettingsCardProps> = ({
         <div className="space-y-2 py-2.5">
           <div className="text-[13px] font-medium text-(--ink-primary)">色彩模式</div>
           <SegToggle
-            options={[
-              { value: 'light', label: '浅色' },
-              { value: 'dark', label: '深色' },
-              { value: 'auto', label: '跟随系统' },
-            ]}
+            options={COLOR_MODE_OPTIONS}
             value={colorMode}
             onChange={setColorMode}
             size="sm"
@@ -484,8 +487,8 @@ export const SettingsCard: React.FC<SettingsCardProps> = ({
 
       <ClearAllDataModal
         isOpen={isClearAllOpen}
-        transactionCount={transactions.length}
-        accountCount={accounts.length}
+        transactionCount={transactionCount}
+        accountCount={accountCount}
         onClose={() => setIsClearAllOpen(false)}
         onRequestBackup={() => {
           setIsClearAllOpen(false);

@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, startTransition, useEffect, useState, useRef, useMemo } from 'react';
+import React, { Suspense, lazy, startTransition, useCallback, useEffect, useState, useRef, useMemo } from 'react';
 import { AppShell, PageHeader, BottomNav, type NavTab } from './components/layout';
 import { LedgerTabView } from './components/ledger/LedgerTabView';
 import { TransactionModalHost } from './components/ledger/TransactionModalHost';
@@ -60,8 +60,68 @@ const StatsTabPanel = React.memo<StatsTabPanelProps>(
       </Suspense>
     </div>
   ),
-  (prev, next) => !prev.active && !next.active
+  (prev, next) => {
+    if (!prev.active && !next.active) return true;
+    return (
+      prev.active === next.active &&
+      prev.transactions === next.transactions &&
+      prev.categories === next.categories &&
+      prev.accounts === next.accounts
+    );
+  }
 );
+
+const TabSwipeGate: React.FC<{
+  currentTab: NavTab;
+  tabs: string[];
+  onTabChange: (tab: NavTab) => void;
+  targetRef: React.RefObject<HTMLDivElement | null>;
+}> = ({ currentTab, tabs, onTabChange, targetRef }) => {
+  const isSwipeBlocked = useOverlayStore((s) => s.openSubPageCount > 0 || s.openModalCount > 0);
+  const hasPluginOverlay = usePluginUIStore((s) => Boolean(s.activeSubPage || s.activeModal));
+
+  useTabSwipeGesture({
+    currentTab,
+    tabs,
+    onTabChange: (tab) => onTabChange(tab as NavTab),
+    disabled: isSwipeBlocked || hasPluginOverlay,
+    targetRef,
+  });
+
+  return null;
+};
+
+interface AppBottomNavHostProps {
+  currentTab: NavTab;
+  showAddButton: boolean;
+  addButtonTitle?: string;
+  onTabChange: (tab: NavTab) => void;
+  onAddClick: () => void;
+}
+
+const AppBottomNavHost: React.FC<AppBottomNavHostProps> = ({
+  currentTab,
+  showAddButton,
+  addButtonTitle,
+  onTabChange,
+  onAddClick,
+}) => {
+  const hasOpenSubPage = useOverlayStore((s) => s.openSubPageCount > 0);
+  const isTransactionModalOpen = useOverlayStore((s) => s.isAddTxOpen || Boolean(s.editingTxId));
+  const hasPluginSubPage = usePluginUIStore((s) => Boolean(s.activeSubPage));
+
+  return (
+    <BottomNav
+      hidden={hasOpenSubPage || hasPluginSubPage}
+      currentTab={currentTab}
+      showAddButton={showAddButton}
+      addButtonTitle={addButtonTitle}
+      isAddOpen={isTransactionModalOpen}
+      onTabChange={onTabChange}
+      onAddClick={onAddClick}
+    />
+  );
+};
 
 const StatsTabHost: React.FC<{ active: boolean }> = ({ active }) => {
   const transactions = useLedgerStore((s) => s.transactions);
@@ -83,29 +143,7 @@ export function App() {
   const [createAccountTrigger, setCreateAccountTrigger] = useState(0);
   const mainScrollRef = useRef<HTMLDivElement>(null);
 
-  const currentMonth = useLedgerStore((s) => s.currentMonth);
-  const setCurrentMonth = useLedgerStore((s) => s.setCurrentMonth);
-  const openSubPageCount = useOverlayStore((s) => s.openSubPageCount);
-  const openModalCount = useOverlayStore((s) => s.openModalCount);
-  const isAddTxOpen = useOverlayStore((s) => s.isAddTxOpen);
-  const editingTxId = useOverlayStore((s) => s.editingTxId);
-  const freshTxId = useOverlayStore((s) => s.freshTxId);
-  const setFreshTxId = useOverlayStore((s) => s.setFreshTxId);
-  const toggleAddTransaction = useOverlayStore((s) => s.toggleAddTransaction);
-
   const pluginNavTabs = usePluginUIStore((s) => s.navTabs);
-  const hasPluginSubPage = usePluginUIStore((s) => Boolean(s.activeSubPage));
-  const hasPluginModal = usePluginUIStore((s) => Boolean(s.activeModal));
-
-  useEffect(() => {
-    if (!freshTxId) return;
-    const timer = window.setTimeout(() => setFreshTxId(null), 2600);
-    return () => window.clearTimeout(timer);
-  }, [freshTxId, setFreshTxId]);
-
-  useEffect(() => {
-    if (currentTab !== 'ledger') setFreshTxId(null);
-  }, [currentTab, setFreshTxId]);
 
   useEffect(() => {
     const triggerDailySync = () => {
@@ -180,28 +218,19 @@ export function App() {
       .map((t) => t.id);
   }, [pluginNavTabs]);
 
-  const hasActiveSubPage = openSubPageCount > 0 || hasPluginSubPage;
-  const isSwipeBlocked = hasActiveSubPage || openModalCount > 0 || hasPluginModal;
-  const isTransactionModalOpen = isAddTxOpen || Boolean(editingTxId);
-
-  const switchToTab = (tab: NavTab) => {
+  const switchToTab = useCallback((tab: NavTab) => {
+    if (tab !== 'ledger') {
+      useOverlayStore.getState().setFreshTxId(null);
+    }
     startTransition(() => {
       setVisitedTabs((prev) => (prev.includes(tab) ? prev : [...prev, tab]));
       setCurrentTab(tab);
     });
-  };
-
-  useTabSwipeGesture({
-    currentTab,
-    tabs: allTabs,
-    onTabChange: (tab) => switchToTab(tab as NavTab),
-    disabled: isSwipeBlocked,
-    targetRef: mainScrollRef,
-  });
+  }, []);
 
   const activeNavTab = pluginNavTabs.find((t) => t.id === currentTab);
 
-  const scrollActiveTabToTop = (behavior: ScrollBehavior = 'smooth') => {
+  const scrollActiveTabToTop = useCallback((behavior: ScrollBehavior = 'smooth') => {
     const activePanel = mainScrollRef.current?.querySelector<HTMLElement>(
       '[data-tab-panel-active="true"]'
     );
@@ -209,7 +238,19 @@ export function App() {
       ? activePanel
       : activePanel?.querySelector<HTMLElement>('.main-scroll-content');
     scrollTarget?.scrollTo({ top: 0, behavior });
-  };
+  }, []);
+
+  const handleTransactionCreated = useCallback(
+    (_txId: string, txDate?: string) => {
+      const txMonth = txDate?.slice(0, 7);
+      const ledgerState = useLedgerStore.getState();
+      if (txMonth && txMonth !== ledgerState.currentMonth) {
+        ledgerState.setCurrentMonth(txMonth);
+      }
+      scrollActiveTabToTop('smooth');
+    },
+    [scrollActiveTabToTop]
+  );
 
   return (
     <AppShell>
@@ -268,8 +309,14 @@ export function App() {
         )}
       </main>
 
-      <BottomNav
-        hidden={hasActiveSubPage}
+      <TabSwipeGate
+        currentTab={currentTab}
+        tabs={allTabs}
+        onTabChange={switchToTab}
+        targetRef={mainScrollRef}
+      />
+
+      <AppBottomNavHost
         currentTab={currentTab}
         showAddButton={
           currentTab === 'ledger' ||
@@ -277,7 +324,6 @@ export function App() {
           Boolean(activeNavTab?.addAction)
         }
         addButtonTitle={activeNavTab?.addAction?.title}
-        isAddOpen={isTransactionModalOpen}
         onTabChange={(tab) => {
           if (tab === currentTab) {
             scrollActiveTabToTop('smooth');
@@ -287,7 +333,7 @@ export function App() {
         }}
         onAddClick={() => {
           if (currentTab === 'ledger') {
-            toggleAddTransaction();
+            useOverlayStore.getState().toggleAddTransaction();
           } else if (activeNavTab?.addAction) {
             usePluginUIStore.getState().openModal(activeNavTab.addAction.modalId);
           } else if (currentTab === 'assets') {
@@ -296,15 +342,7 @@ export function App() {
         }}
       />
 
-      <TransactionModalHost
-        onTransactionCreated={(_txId, txDate) => {
-          const txMonth = txDate?.slice(0, 7);
-          if (txMonth && txMonth !== currentMonth) {
-            setCurrentMonth(txMonth);
-          }
-          scrollActiveTabToTop('smooth');
-        }}
-      />
+      <TransactionModalHost onTransactionCreated={handleTransactionCreated} />
 
       <PluginSubPageOutlet />
       <PluginModalOutlet />

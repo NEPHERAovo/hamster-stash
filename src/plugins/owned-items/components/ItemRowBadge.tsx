@@ -1,7 +1,7 @@
 import React from 'react';
 import type { Transaction } from '../../../plugin-sdk';
 import { cn } from '../../../plugin-sdk';
-import { usePluginItemStore } from '../store/usePluginItemStore';
+import { getPluginItemById, usePluginItemStore } from '../store/usePluginItemStore';
 import { getOwnedItemExt } from '../types';
 
 export interface ItemRowBadgeProps {
@@ -10,17 +10,13 @@ export interface ItemRowBadgeProps {
   };
 }
 
-export const ItemRowBadge: React.FC<ItemRowBadgeProps> = ({ context }) => {
-  const tx = context.transaction;
-  const extItem = getOwnedItemExt(tx.ext);
-  const itemId = extItem?.itemId;
-  const itemRole = extItem?.itemRole;
+const LinkedItemRowBadge: React.FC<{
+  itemId: string;
+  itemRole?: string;
+}> = React.memo(({ itemId, itemRole }) => {
+  const item = usePluginItemStore((s) => getPluginItemById(s.items, itemId));
 
-  const item = usePluginItemStore((s) =>
-    itemId ? s.items.find((i) => i.id === itemId) : undefined
-  );
-
-  if (!itemId || !item) return null;
+  if (!item) return null;
 
   const getRoleLabel = () => {
     const isSub = item.kind === 'subscription';
@@ -45,4 +41,11 @@ export const ItemRowBadge: React.FC<ItemRowBadgeProps> = ({ context }) => {
       {`${getRoleLabel()}·${truncated}`}
     </span>
   );
-};
+});
+
+export const ItemRowBadge: React.FC<ItemRowBadgeProps> = React.memo(({ context }) => {
+  const extItem = getOwnedItemExt(context.transaction.ext);
+  const itemId = extItem?.itemId;
+  if (!itemId) return null;
+  return <LinkedItemRowBadge itemId={itemId} itemRole={extItem.itemRole} />;
+});

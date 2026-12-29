@@ -8,7 +8,11 @@ export interface ThemeSelectorProps {
 }
 
 export const ThemeSelector: React.FC<ThemeSelectorProps> = ({ className }) => {
-  const { isDark, colorMode, lightThemeId, darkThemeId, setTheme } = useThemeStore();
+  const isDark = useThemeStore((s) => s.isDark);
+  const colorMode = useThemeStore((s) => s.colorMode);
+  const lightThemeId = useThemeStore((s) => s.lightThemeId);
+  const darkThemeId = useThemeStore((s) => s.darkThemeId);
+  const setTheme = useThemeStore((s) => s.setTheme);
 
   const lightThemes = THEME_OPTIONS.filter((t) => !t.isDark);
   const darkThemes = THEME_OPTIONS.filter((t) => t.isDark);
