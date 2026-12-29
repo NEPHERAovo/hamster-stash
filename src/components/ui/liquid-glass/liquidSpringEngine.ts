@@ -33,7 +33,6 @@ export function createLiquidSpringEngine(): LiquidSpringEngine {
   const s = {
     dropletX: null as number | null,
     dropletVelX: 0,
-    prevVelX: 0,
     dragTargetX: null as number | null,
     pressAmount: 0,
     smoothTrigger: 0,
@@ -103,10 +102,9 @@ export function createLiquidSpringEngine(): LiquidSpringEngine {
     }
 
     const accelX = (s.dropletVelX - prevVelX) / Math.max(0.001, dt);
-    s.prevVelX = s.dropletVelX;
 
     const pressRate = pressTarget > s.pressAmount ? 30 : 22;
-    s.pressAmount += (pressTarget - s.pressAmount) * Math.min(1, dt * pressRate);
+    s.pressAmount += (pressTarget - s.pressAmount) * (1 - Math.exp(-pressRate * dt));
 
     const distToTarget = isDragging
       ? Math.abs((s.dragTargetX ?? s.dropletX) - s.dropletX)
@@ -281,7 +279,6 @@ export function createLiquidSpringEngine(): LiquidSpringEngine {
   const resetTarget = (targetX: number) => {
     s.dropletX = targetX;
     s.dropletVelX = 0;
-    s.prevVelX = 0;
     s.dragTargetX = null;
     s.deform = 0;
     s.deformVel = 0;

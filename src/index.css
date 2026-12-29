@@ -683,8 +683,8 @@ button, a, svg, img { -webkit-touch-callout: none; -webkit-user-drag: none; }
 @keyframes modernPickerFadeIn { from { opacity: 0; transform: translateY(-5px) scale(0.97); filter: blur(3px); } to { opacity: 1; transform: translateY(0) scale(1); filter: none; } }
 
 @keyframes liquidGlassRefreshBoost { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(0, -1px, 0); } }
-.liquid-glass-refresh-booster { position: absolute; top: 0; left: 0; width: 1px; height: 1px; opacity: 0.001; pointer-events: none; animation: liquidGlassRefreshBoost 1s linear infinite; animation-play-state: paused; }
-.liquid-glass-refresh-booster[data-active="true"] { animation-play-state: running; }
+.liquid-glass-refresh-booster { position: fixed; top: 0; left: 0; width: 1px; height: 1px; opacity: 0.001; pointer-events: none; contain: strict; }
+.liquid-glass-refresh-booster[data-active="true"] { will-change: transform; animation: liquidGlassRefreshBoost 1s linear infinite; }
 
 @media (prefers-reduced-motion: reduce) {
   .tab-header-enter, .tab-page-enter, [data-ui-style="modern"] .tab-header-enter,

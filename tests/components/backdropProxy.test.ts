@@ -143,14 +143,17 @@ describe('paintBackdropStrip', () => {
 
     const backdropCanvas = document.createElement('canvas');
     const backdropCtx = createMockCanvasContext();
-    const scratchCanvas = document.createElement('canvas');
-    const scratchCtx = createMockCanvasContext();
+    const sliceCanvas = document.createElement('canvas');
+    const sliceCtx = createMockCanvasContext();
+    const sliceWrapCanvas = document.createElement('canvas');
+    const sliceWrapCtx = createMockCanvasContext();
     const band = createDockBackdropBandState();
     const timing = {
       dirty: true,
       trackUntil: 0,
       scrollTrackUntil: 1000,
       pauseUntil: 0,
+      settleCaptureAt: 0,
       lastPassiveCapture: 0,
       luma: 0.92,
     };
@@ -165,16 +168,20 @@ describe('paintBackdropStrip', () => {
       dockShell,
       backdropCanvas,
       backdropCtx,
-      scratchCanvas,
-      scratchCtx,
+      sliceCanvas,
+      sliceCtx,
+      sliceWrapCanvas,
+      sliceWrapCtx,
       band,
       timing,
       canCapture: true,
     });
     expect(first.captured).toBe(true);
-    expect(first.bandHeight).toBe(98 + 540);
+    expect(first.fullUpload).toBe(true);
     const scale = getBackdropProxyScale();
-    expect(backdropCanvas.height).toBe(Math.round(first.bandHeight * scale));
+    const expectedPixelH = Math.round((98 + 720) * scale);
+    expect(first.bandHeight).toBeCloseTo(expectedPixelH / scale, 2);
+    expect(backdropCanvas.height).toBe(expectedPixelH);
 
     scrollRoot.scrollTop = 155;
     const fastSecond = sampleDockBackdropFrame({
@@ -186,8 +193,10 @@ describe('paintBackdropStrip', () => {
       dockShell,
       backdropCanvas,
       backdropCtx,
-      scratchCanvas,
-      scratchCtx,
+      sliceCanvas,
+      sliceCtx,
+      sliceWrapCanvas,
+      sliceWrapCtx,
       band,
       timing,
       canCapture: true,
@@ -205,17 +214,19 @@ describe('paintBackdropStrip', () => {
       dockShell,
       backdropCanvas,
       backdropCtx,
-      scratchCanvas,
-      scratchCtx,
+      sliceCanvas,
+      sliceCtx,
+      sliceWrapCanvas,
+      sliceWrapCtx,
       band,
       timing,
       canCapture: true,
     });
     expect(reband.captured).toBe(true);
+    expect(reband.fullUpload).toBe(false);
+    expect(reband.sliceUploads.length).toBeGreaterThanOrEqual(1);
     expect(reband.bandHeight).toBe(first.bandHeight);
-    expect(scratchCtx.drawImage).toHaveBeenCalledTimes(1);
-    expect(backdropCtx.drawImage).toHaveBeenCalledTimes(1);
-    expect(backdropCtx.clip).toHaveBeenCalledTimes(1);
+    expect(sliceCtx.fillRect).toHaveBeenCalled();
   });
 
   it('holds previous scaleY and offsetY when tab switch pauses capture', () => {
@@ -253,6 +264,7 @@ describe('paintBackdropStrip', () => {
       trackUntil: 0,
       scrollTrackUntil: 0,
       pauseUntil: 0,
+      settleCaptureAt: 0,
       lastPassiveCapture: 0,
       luma: 0.92,
     };

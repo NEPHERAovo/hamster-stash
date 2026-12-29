@@ -14,15 +14,18 @@ export interface BackdropSampleResult {
 export interface BackdropPaintOptions {
   dirtyViewportTop?: number;
   dirtyViewportBottom?: number;
+  skipTextRange?: boolean;
 }
 
 const MAX_TRAVERSE_NODES = 360;
 const MAX_RAW_WALK = 900;
 
 export function getBackdropProxyScale(): number {
-  if (typeof window === 'undefined') return 1.25;
-  return Math.max(1, Math.min(1.25, window.devicePixelRatio || 1));
+  if (typeof window === 'undefined') return 1.5;
+  const dpr = window.devicePixelRatio || 1;
+  return Math.max(1.25, Math.min(1.5, dpr));
 }
+
 let sharedTextRange: Range | null = null;
 
 function parseCssAlpha(color: string): number {
@@ -80,13 +83,13 @@ function paintModernViewportBackground(
 
   const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(1, outerRadius));
   if (isDark) {
-    grad.addColorStop(0, '#161B30');
+    grad.addColorStop(0, '#121522');
     grad.addColorStop(0.55, '#090A0D');
     grad.addColorStop(1, '#090A0D');
   } else {
-    grad.addColorStop(0, '#E4ECFF');
-    grad.addColorStop(0.55, '#F4F3F8');
-    grad.addColorStop(1, '#F4F3F8');
+    grad.addColorStop(0, '#EDF1FA');
+    grad.addColorStop(0.55, '#F3F4F6');
+    grad.addColorStop(1, '#F3F4F6');
   }
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, strip.width, strip.height);
@@ -197,7 +200,9 @@ function paintTextNode(
   parentRect: DOMRect,
   style: CSSStyleDeclaration,
   strip: StripRect,
-  isDark: boolean
+  isDark: boolean,
+  skipTextRange: boolean,
+  isSoleChild: boolean
 ): void {
   const value = textNode.nodeValue?.trim();
   if (!value) return;
@@ -208,7 +213,7 @@ function paintTextNode(
   ctx.font = `${fontWeight} ${fontSize}px -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif`;
   ctx.textBaseline = 'middle';
 
-  if (range) {
+  if (range && !skipTextRange && !isSoleChild) {
     try {
       range.selectNodeContents(textNode);
       const tRect = range.getBoundingClientRect();
@@ -235,12 +240,13 @@ function paintTextNode(
   const padLeft = parseFloat(style.paddingLeft) || 0;
   const padRight = parseFloat(style.paddingRight) || 0;
   const textAlign = style.textAlign;
+  const justify = style.display.includes('flex') ? style.justifyContent : '';
 
   let textX = x + padLeft;
-  if (textAlign === 'right' || textAlign === 'end') {
+  if (textAlign === 'right' || textAlign === 'end' || justify === 'flex-end' || justify === 'end') {
     ctx.textAlign = 'right';
     textX = x + parentRect.width - padRight;
-  } else if (textAlign === 'center') {
+  } else if (textAlign === 'center' || justify === 'center') {
     ctx.textAlign = 'center';
     textX = x + parentRect.width * 0.5;
   } else {
@@ -260,6 +266,7 @@ export function paintBackdropStrip(
   const proxyScale = getBackdropProxyScale();
   const pixelW = Math.max(2, Math.round(strip.width * proxyScale));
   const pixelH = Math.max(2, Math.round(strip.height * proxyScale));
+  const skipTextRange = Boolean(opts?.skipTextRange);
 
   const isIncremental =
     opts?.dirtyViewportTop !== undefined &&
@@ -355,12 +362,16 @@ export function paintBackdropStrip(
 
         const x = rect.left - strip.left;
         const y = rect.top - strip.top;
-        const bgAlpha = parseCssAlpha(style.backgroundColor);
+        const bgColor = style.backgroundColor;
+        const bgAlpha =
+          bgColor === 'rgba(0, 0, 0, 0)' || bgColor === 'transparent' ? 0 : parseCssAlpha(bgColor);
         const isImg = el instanceof HTMLImageElement && el.complete && el.naturalWidth > 0;
         const hasChildren = el.childElementCount > 0;
-        const borderBottomW = hasChildren ? parseFloat(style.borderBottomWidth) || 0 : 0;
+        const rawBorderBottomW = hasChildren ? style.borderBottomWidth : '0px';
+        const borderBottomW = rawBorderBottomW !== '0px' ? parseFloat(rawBorderBottomW) || 0 : 0;
         const hasVisibleBorder =
           borderBottomW > 0 && parseCssAlpha(style.borderBottomColor) > 0.02;
+        const isSoleTextChild = !hasChildren && el.childNodes.length === 1;
         let hasDirectText = false;
         for (let n = el.firstChild; n; n = n.nextSibling) {
           if (n.nodeType === Node.TEXT_NODE && n.nodeValue?.trim()) {
@@ -385,18 +396,18 @@ export function paintBackdropStrip(
         if (shouldClip) {
           drawRoundedRectPath(ctx, x, y, rect.width, rect.height, radius);
           if (bgAlpha > 0.02) {
-            ctx.fillStyle = style.backgroundColor;
+            ctx.fillStyle = bgColor;
             ctx.fill();
           }
           if (typeof ctx.clip === 'function') {
             ctx.clip();
           }
         } else if (bgAlpha > 0.02) {
-          ctx.fillStyle = style.backgroundColor;
+          ctx.fillStyle = bgColor;
           drawRoundedRectPath(ctx, x, y, rect.width, rect.height, radius);
           ctx.fill();
           if (hasChildren && rect.width > 120 && style.boxShadow && style.boxShadow !== 'none') {
-            ctx.strokeStyle = isDark ? 'rgba(255, 255, 255, 0.07)' : 'rgba(17, 19, 24, 0.06)';
+            ctx.strokeStyle = isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(17, 19, 24, 0.07)';
             ctx.lineWidth = 1;
             ctx.stroke();
           }
@@ -417,7 +428,17 @@ export function paintBackdropStrip(
 
         for (let node = el.firstChild; node; node = node.nextSibling) {
           if (node.nodeType === Node.TEXT_NODE) {
-            paintTextNode(ctx, textRange, node as Text, rect, style, strip, isDark);
+            paintTextNode(
+              ctx,
+              textRange,
+              node as Text,
+              rect,
+              style,
+              strip,
+              isDark,
+              skipTextRange,
+              isSoleTextChild
+            );
           } else if (node instanceof Element) {
             walk(node);
             if (visited >= MAX_TRAVERSE_NODES || walked >= MAX_RAW_WALK) break;
@@ -440,8 +461,5 @@ export function paintBackdropStrip(
   }
 
   ctx.restore();
-
-  // Avoid getImageData() GPU-to-CPU stalls during 60/120Hz scrolling;
-  // backdrop luminance is sampled directly on the GPU inside the fragment shader.
   return { luma: isDark ? 0.1 : 0.92 };
 }

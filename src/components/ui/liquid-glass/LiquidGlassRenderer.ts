@@ -1,7 +1,6 @@
 import {
   VERTEX_SHADER_SOURCE,
   FRAGMENT_SHADER_SOURCE,
-  SEPARABLE_BLUR_FRAGMENT_SHADER_SOURCE,
   createLiquidProgram,
 } from './liquidGlassShader';
 import { createConfiguredTexture } from './drawDockTexture';
@@ -31,6 +30,7 @@ export interface LiquidGlassFrameUniforms {
   dockShiftX: number;
   backdropUvScaleY?: number;
   backdropUvOffsetY?: number;
+  ringWrap?: boolean;
   refraction: number;
   dispersion: number;
   rimStrength: number;
@@ -54,35 +54,16 @@ const UNIFORM_NAMES = [
   'uBackdropLuma',
   'uDockShiftX',
   'uBackdropUvTransform',
-  'uBlurUvTransform',
+  'uRingWrap',
   'uRefraction',
   'uDispersion',
   'uRimStrength',
   'uInactiveTex',
   'uActiveTex',
   'uBackdropTex',
-  'uMidBlurTex',
-  'uWideBlurTex',
 ] as const;
 
 type UniformName = (typeof UNIFORM_NAMES)[number];
-
-interface BlurPipeline {
-  program: WebGLProgram;
-  aPos: number;
-  uSourceTex: WebGLUniformLocation | null;
-  uResolution: WebGLUniformLocation | null;
-  uDirection: WebGLUniformLocation | null;
-  uSourceUvTransform: WebGLUniformLocation | null;
-  fboA: WebGLFramebuffer;
-  fboB: WebGLFramebuffer;
-  fboC: WebGLFramebuffer;
-  texA: WebGLTexture;
-  texB: WebGLTexture;
-  texC: WebGLTexture;
-  width: number;
-  height: number;
-}
 
 export type LiquidCanvasLike = HTMLCanvasElement | OffscreenCanvas;
 export type LiquidTextureSource = HTMLCanvasElement | ImageBitmap;
@@ -92,27 +73,25 @@ export class LiquidGlassRenderer {
   public readonly inactiveTex: WebGLTexture;
   public readonly activeTex: WebGLTexture;
   public readonly backdropTex: WebGLTexture;
+  public readonly isWebGL2: boolean;
   private readonly canvas: LiquidCanvasLike;
   private readonly program: WebGLProgram;
   private readonly mainAPos: number;
   private readonly buffer: WebGLBuffer | null;
   private readonly uniforms: Record<UniformName, WebGLUniformLocation | null>;
-  private blur: BlurPipeline | null = null;
-  private hasBlurredBackdrop = false;
-  private backdropBlurDirty = false;
-  private lastBlurWinScaleY = -1;
-  private lastBlurWinOffsetY = -1;
   private backdropTexW = 0;
   private backdropTexH = 0;
 
   private constructor(
     canvas: LiquidCanvasLike,
     gl: WebGLRenderingContext,
-    program: WebGLProgram
+    program: WebGLProgram,
+    isWebGL2: boolean
   ) {
     this.canvas = canvas;
     this.gl = gl;
     this.program = program;
+    this.isWebGL2 = isWebGL2;
 
     gl.useProgram(program);
 
@@ -138,158 +117,14 @@ export class LiquidGlassRenderer {
     this.inactiveTex = createConfiguredTexture(gl);
     this.activeTex = createConfiguredTexture(gl);
     this.backdropTex = createConfiguredTexture(gl);
-
-    this.blur = this.initBlurPipeline(gl);
-  }
-
-  private initBlurPipeline(gl: WebGLRenderingContext): BlurPipeline | null {
-    if (
-      typeof gl.createFramebuffer !== 'function' ||
-      typeof gl.bindFramebuffer !== 'function' ||
-      typeof gl.framebufferTexture2D !== 'function' ||
-      typeof gl.checkFramebufferStatus !== 'function'
-    ) {
-      return null;
+    if (isWebGL2) {
+      // WebGL2 permits GL_REPEAT on NPOT textures for seamless ring-buffer vertical wrapping.
+      gl.bindTexture(gl.TEXTURE_2D, this.backdropTex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
     }
-
-    try {
-      const program = createLiquidProgram(
-        gl,
-        VERTEX_SHADER_SOURCE,
-        SEPARABLE_BLUR_FRAGMENT_SHADER_SOURCE
-      );
-      const fboA = gl.createFramebuffer();
-      const fboB = gl.createFramebuffer();
-      const fboC = gl.createFramebuffer();
-      if (!fboA || !fboB || !fboC) {
-        gl.deleteProgram(program);
-        if (fboA) gl.deleteFramebuffer(fboA);
-        if (fboB) gl.deleteFramebuffer(fboB);
-        if (fboC) gl.deleteFramebuffer(fboC);
-        return null;
-      }
-
-      const texA = createConfiguredTexture(gl);
-      const texB = createConfiguredTexture(gl);
-      const texC = createConfiguredTexture(gl);
-
-      return {
-        program,
-        aPos: gl.getAttribLocation(program, 'aPos'),
-        uSourceTex: gl.getUniformLocation(program, 'uSourceTex'),
-        uResolution: gl.getUniformLocation(program, 'uResolution'),
-        uDirection: gl.getUniformLocation(program, 'uDirection'),
-        uSourceUvTransform: gl.getUniformLocation(program, 'uSourceUvTransform'),
-        fboA,
-        fboB,
-        fboC,
-        texA,
-        texB,
-        texC,
-        width: 0,
-        height: 0,
-      };
-    } catch {
-      return null;
-    }
-  }
-
-  private ensureBlurSize(blur: BlurPipeline, w: number, h: number): boolean {
-    const gl = this.gl;
-    if (blur.width === w && blur.height === h) return true;
-
-    const alloc = (fbo: WebGLFramebuffer, tex: WebGLTexture): boolean => {
-      gl.bindTexture(gl.TEXTURE_2D, tex);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
-      return gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
-    };
-
-    const ok =
-      alloc(blur.fboA, blur.texA) &&
-      alloc(blur.fboB, blur.texB) &&
-      alloc(blur.fboC, blur.texC);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    if (!ok) return false;
-    blur.width = w;
-    blur.height = h;
-    return true;
-  }
-
-  private runSeparableBlur(
-    blur: BlurPipeline,
-    srcW: number,
-    srcH: number,
-    winScaleY: number,
-    winOffsetY: number
-  ): void {
-    const gl = this.gl;
-    // Blur only the active dock window (+ bleed) at half-res to avoid wasting ~80% of GPU fill on offscreen overscan.
-    const w = Math.max(2, Math.round(srcW * 0.5));
-    const h = Math.max(2, Math.round(srcH * winScaleY * 0.5));
-    if (!this.ensureBlurSize(blur, w, h)) {
-      this.hasBlurredBackdrop = false;
-      return;
-    }
-
-    gl.useProgram(blur.program);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
-    if (blur.aPos >= 0) {
-      gl.enableVertexAttribArray(blur.aPos);
-      gl.vertexAttribPointer(blur.aPos, 2, gl.FLOAT, false, 0, 0);
-    }
-
-    gl.viewport(0, 0, w, h);
-    gl.uniform2f(blur.uResolution, w, h);
-
-    // Unbind blur textures before writing FBO attachments to prevent Metal/WebKit feedback-loop flicker.
-    gl.activeTexture(gl.TEXTURE3);
-    gl.bindTexture(gl.TEXTURE_2D, null);
-    gl.activeTexture(gl.TEXTURE4);
-    gl.bindTexture(gl.TEXTURE_2D, null);
-
-    gl.bindFramebuffer(gl.FRAMEBUFFER, blur.fboA);
-    gl.activeTexture(gl.TEXTURE2);
-    gl.bindTexture(gl.TEXTURE_2D, this.backdropTex);
-    gl.uniform1i(blur.uSourceTex, 2);
-    gl.uniform2f(blur.uSourceUvTransform, winScaleY, winOffsetY);
-    gl.uniform2f(blur.uDirection, 1.15, 0.0);
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-
-    gl.activeTexture(gl.TEXTURE2);
-    gl.bindTexture(gl.TEXTURE_2D, null);
-    gl.uniform2f(blur.uSourceUvTransform, 1.0, 0.0);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, blur.fboB);
-    gl.activeTexture(gl.TEXTURE3);
-    gl.bindTexture(gl.TEXTURE_2D, blur.texA);
-    gl.uniform1i(blur.uSourceTex, 3);
-    gl.uniform2f(blur.uDirection, 0.0, 1.15);
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-
-    gl.bindFramebuffer(gl.FRAMEBUFFER, blur.fboA);
-    gl.bindTexture(gl.TEXTURE_2D, blur.texB);
-    gl.uniform1i(blur.uSourceTex, 3);
-    gl.uniform2f(blur.uDirection, 2.45, 0.0);
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-
-    gl.bindFramebuffer(gl.FRAMEBUFFER, blur.fboC);
-    gl.bindTexture(gl.TEXTURE_2D, blur.texA);
-    gl.uniform1i(blur.uSourceTex, 3);
-    gl.uniform2f(blur.uDirection, 0.0, 2.45);
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
-    this.hasBlurredBackdrop = true;
-    this.backdropBlurDirty = false;
-    this.lastBlurWinScaleY = winScaleY;
-    this.lastBlurWinOffsetY = winOffsetY;
   }
 
   public static create(canvas: LiquidCanvasLike): LiquidGlassRenderer | null {
-    // Analytical SDF anti-aliasing renders on a full-screen quad; disable hardware MSAA/depth/stencil
-    // to eliminate 4x MSAA resolve bandwidth overhead on mobile GPUs.
     const attrs: WebGLContextAttributes = {
       alpha: true,
       antialias: false,
@@ -300,10 +135,15 @@ export class LiquidGlassRenderer {
     };
 
     let gl: WebGLRenderingContext | null;
+    let isWebGL2 = false;
     try {
-      gl =
-        (canvas.getContext('webgl2', attrs) as WebGLRenderingContext | null) ||
-        (canvas.getContext('webgl', attrs) as WebGLRenderingContext | null);
+      const gl2 = canvas.getContext('webgl2', attrs) as WebGLRenderingContext | null;
+      if (gl2) {
+        gl = gl2;
+        isWebGL2 = true;
+      } else {
+        gl = canvas.getContext('webgl', attrs) as WebGLRenderingContext | null;
+      }
     } catch {
       gl = null;
     }
@@ -314,7 +154,7 @@ export class LiquidGlassRenderer {
 
     try {
       const program = createLiquidProgram(gl, VERTEX_SHADER_SOURCE, FRAGMENT_SHADER_SOURCE);
-      return new LiquidGlassRenderer(canvas, gl, program);
+      return new LiquidGlassRenderer(canvas, gl, program, isWebGL2);
     } catch (e) {
       console.error('Failed to create LiquidGlassRenderer program:', e);
       return null;
@@ -357,10 +197,24 @@ export class LiquidGlassRenderer {
       this.backdropTexW = backdropSource.width;
       this.backdropTexH = backdropSource.height;
     }
+  }
 
-    if (this.blur && backdropSource.width > 1 && backdropSource.height > 1) {
-      this.backdropBlurDirty = true;
+  public uploadBackdropSlice(dstY: number, sliceSource: LiquidTextureSource): boolean {
+    const gl = this.gl;
+    if (gl.isContextLost()) return false;
+    if (
+      typeof gl.texSubImage2D !== 'function' ||
+      this.backdropTexW !== sliceSource.width ||
+      dstY < 0 ||
+      dstY + sliceSource.height > this.backdropTexH
+    ) {
+      return false;
     }
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, this.backdropTex);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, dstY, gl.RGBA, gl.UNSIGNED_BYTE, sliceSource);
+    return true;
   }
 
   public draw(u: LiquidGlassFrameUniforms): void {
@@ -369,23 +223,6 @@ export class LiquidGlassRenderer {
 
     const uvScaleY = u.backdropUvScaleY ?? 1.0;
     const uvOffsetY = u.backdropUvOffsetY ?? 0.0;
-    const winScaleY = Math.min(1.0, uvScaleY * 1.55);
-    const desiredPad = (winScaleY - uvScaleY) * 0.5;
-    const winOffsetY = Math.max(0, Math.min(1 - winScaleY, uvOffsetY - desiredPad));
-
-    if (this.blur && this.backdropTexW > 1 && this.backdropTexH > 1) {
-      const offsetEps = 0.5 / this.backdropTexH;
-      const scaleChanged = Math.abs(winScaleY - this.lastBlurWinScaleY) > 0.0005;
-      const offsetChanged = Math.abs(winOffsetY - this.lastBlurWinOffsetY) > offsetEps;
-      if (this.backdropBlurDirty || !this.hasBlurredBackdrop || scaleChanged || offsetChanged) {
-        this.runSeparableBlur(this.blur, this.backdropTexW, this.backdropTexH, winScaleY, winOffsetY);
-      }
-    }
-
-    const blurScaleY = this.hasBlurredBackdrop ? uvScaleY / Math.max(0.001, winScaleY) : uvScaleY;
-    const blurOffsetY = this.hasBlurredBackdrop
-      ? (uvOffsetY - winOffsetY) / Math.max(0.001, winScaleY)
-      : uvOffsetY;
 
     gl.useProgram(this.program);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
@@ -412,7 +249,7 @@ export class LiquidGlassRenderer {
     gl.uniform1f(this.uniforms.uBackdropLuma, u.backdropLuma);
     gl.uniform1f(this.uniforms.uDockShiftX, u.dockShiftX);
     gl.uniform2f(this.uniforms.uBackdropUvTransform, uvScaleY, uvOffsetY);
-    gl.uniform2f(this.uniforms.uBlurUvTransform, blurScaleY, blurOffsetY);
+    gl.uniform1f(this.uniforms.uRingWrap, u.ringWrap ? 1.0 : 0.0);
 
     gl.uniform1f(this.uniforms.uRefraction, u.refraction);
     gl.uniform1f(this.uniforms.uDispersion, u.dispersion);
@@ -430,16 +267,6 @@ export class LiquidGlassRenderer {
     gl.bindTexture(gl.TEXTURE_2D, this.backdropTex);
     gl.uniform1i(this.uniforms.uBackdropTex, 2);
 
-    gl.activeTexture(gl.TEXTURE3);
-    const midBlurTex = this.hasBlurredBackdrop && this.blur ? this.blur.texB : this.backdropTex;
-    gl.bindTexture(gl.TEXTURE_2D, midBlurTex);
-    gl.uniform1i(this.uniforms.uMidBlurTex, 3);
-
-    gl.activeTexture(gl.TEXTURE4);
-    const wideBlurTex = this.hasBlurredBackdrop && this.blur ? this.blur.texC : this.backdropTex;
-    gl.bindTexture(gl.TEXTURE_2D, wideBlurTex);
-    gl.uniform1i(this.uniforms.uWideBlurTex, 4);
-
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -448,16 +275,6 @@ export class LiquidGlassRenderer {
   public dispose(releaseContext: boolean): void {
     const gl = this.gl;
     if (gl.isContextLost()) return;
-    if (this.blur) {
-      gl.deleteFramebuffer(this.blur.fboA);
-      gl.deleteFramebuffer(this.blur.fboB);
-      gl.deleteFramebuffer(this.blur.fboC);
-      gl.deleteTexture(this.blur.texA);
-      gl.deleteTexture(this.blur.texB);
-      gl.deleteTexture(this.blur.texC);
-      gl.deleteProgram(this.blur.program);
-      this.blur = null;
-    }
     gl.deleteTexture(this.inactiveTex);
     gl.deleteTexture(this.activeTex);
     gl.deleteTexture(this.backdropTex);

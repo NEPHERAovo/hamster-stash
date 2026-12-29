@@ -24,6 +24,7 @@ import { VelocityTracker, rubberBand } from '../../../utils/gesturePhysics';
 import { shouldUseIosSwitchOverlay, triggerHaptic } from '../../../utils/haptics';
 import { IosHapticSwitchOverlay } from '../IosHapticSwitchOverlay';
 import { cn } from '../../../utils/cn';
+import { acquireRefreshBoost } from '../../../utils/refreshBoost';
 import { isPerfEnabled, recordPerfSpan } from '../../../utils/perfMonitor';
 
 export interface LiquidGlassDockProps {
@@ -57,7 +58,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
   const useIosOverlay = shouldUseIosSwitchOverlay();
   const dockShellRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const boosterRef = useRef<HTMLDivElement>(null);
+  const releaseBoostRef = useRef<(() => void) | null>(null);
   const inactiveSvgRef = useRef<HTMLDivElement>(null);
   const activeSvgRef = useRef<HTMLDivElement>(null);
   const [isGlFallback, setIsGlFallback] = useState(false);
@@ -87,6 +88,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
     trackUntil: 0,
     scrollTrackUntil: 0,
     pauseUntil: 0,
+    settleCaptureAt: 0,
     lastPassiveCapture: 0,
     luma: isDark ? 0.1 : 0.92,
   });
@@ -106,11 +108,12 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
     return tab ? { idx, tab, id: tab.id || tab.path || '' } : null;
   };
 
-  const pauseBackdropForSwitch = (trackDurationMs = 460) => {
+  const pauseBackdropForSwitch = (settleDelayMs = 390) => {
     const now = performance.now();
     backdropTimingRef.current.pauseUntil = now + 60;
     backdropTimingRef.current.dirty = true;
-    backdropTimingRef.current.trackUntil = now + trackDurationMs;
+    backdropTimingRef.current.settleCaptureAt = now + settleDelayMs;
+    backdropTimingRef.current.trackUntil = now + settleDelayMs + 20;
   };
 
   const visualActiveTabRef = useRef(activeTab);
@@ -132,14 +135,14 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
   useEffect(() => {
     texturesDirtyRef.current = true;
     backdropTimingRef.current.dirty = true;
-    backdropTimingRef.current.trackUntil = performance.now() + 260;
+    backdropTimingRef.current.settleCaptureAt = performance.now() + 260;
     scheduleRenderRef.current?.();
   }, [tabs, isDark]);
 
   useEffect(() => {
     if (!isOverlayOpen) {
       backdropTimingRef.current.dirty = true;
-      backdropTimingRef.current.trackUntil = performance.now() + 220;
+      backdropTimingRef.current.settleCaptureAt = performance.now() + 240;
       scheduleRenderRef.current?.();
     }
   }, [isOverlayOpen]);
@@ -209,8 +212,10 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
     const offCtx = offCanvas.getContext('2d');
     const backdropCanvas = document.createElement('canvas');
     const backdropCtx = backdropCanvas.getContext('2d');
-    const scratchCanvas = document.createElement('canvas');
-    const scratchCtx = scratchCanvas.getContext('2d');
+    const sliceCanvas = document.createElement('canvas');
+    const sliceCtx = sliceCanvas.getContext('2d');
+    const sliceWrapCanvas = document.createElement('canvas');
+    const sliceWrapCtx = sliceWrapCanvas.getContext('2d');
 
     let lastTime = 0;
     let lastCanvasW = 0;
@@ -312,6 +317,8 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
       const sampledBackdrop = isOverlayOpenRef.current
         ? {
             captured: false,
+            fullUpload: false,
+            sliceUploads: [],
             valid: backdropBandRef.current.valid,
             luma: backdropTimingRef.current.luma,
             scaleY: backdropBandRef.current.valid
@@ -330,14 +337,30 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
             dockShell,
             backdropCanvas,
             backdropCtx,
-            scratchCanvas,
-            scratchCtx,
+            sliceCanvas,
+            sliceCtx,
+            sliceWrapCanvas,
+            sliceWrapCtx,
             band: backdropBandRef.current,
             timing: backdropTimingRef.current,
             canCapture: true,
+            supportsRingUpload: renderer.isWebGL2,
           });
       if (sampledBackdrop.captured) {
-        renderer.uploadBackdropCanvas(backdropCanvas);
+        if (sampledBackdrop.fullUpload) {
+          renderer.uploadBackdropCanvas(backdropCanvas);
+        } else {
+          let sliceOk = sampledBackdrop.sliceUploads.length > 0;
+          for (const seg of sampledBackdrop.sliceUploads) {
+            if (!renderer.uploadBackdropSlice(seg.dstY, seg.canvas)) {
+              sliceOk = false;
+              break;
+            }
+          }
+          if (!sliceOk) {
+            backdropTimingRef.current.dirty = true;
+          }
+        }
         if (perfOn) {
           recordPerfSpan('dock.backdropCapture', performance.now() - backdropStart);
         }
@@ -399,9 +422,10 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
         dockShiftX: spring.dockOffsetX,
         backdropUvScaleY,
         backdropUvOffsetY,
-        refraction: 1.48,
-        dispersion: 1.25,
-        rimStrength: 0.92,
+        ringWrap: renderer.isWebGL2,
+        refraction: 1.5,
+        dispersion: 1.32,
+        rimStrength: 1.0,
       });
       if (perfOn) {
         recordPerfSpan('dock.webglDraw', performance.now() - drawStart);
@@ -423,18 +447,24 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
         Math.abs(spring.deform) >= 0.002 ||
         Math.abs(spring.flowSkew) >= 0.002;
 
-      if (boosterRef.current) {
-        const boost =
-          isPointerDownRef.current ||
-          isDraggingRef.current ||
-          isScrollingBackdrop ||
-          Math.abs(spring.dropletVelX) >= 0.5 ||
-          spring.smoothTrigger >= 0.002;
-        boosterRef.current.dataset.active = boost ? 'true' : 'false';
+      const boost =
+        isPointerDownRef.current ||
+        isDraggingRef.current ||
+        isScrollingBackdrop ||
+        Math.abs(spring.dropletVelX) >= 0.5 ||
+        spring.smoothTrigger >= 0.002;
+      if (boost && !releaseBoostRef.current) {
+        releaseBoostRef.current = acquireRefreshBoost();
+      } else if (!boost && releaseBoostRef.current) {
+        releaseBoostRef.current();
+        releaseBoostRef.current = null;
       }
 
       if (!isDestroyed && isAnimating) {
         animationFrameId = requestAnimationFrame(render);
+      } else if (releaseBoostRef.current) {
+        releaseBoostRef.current();
+        releaseBoostRef.current = null;
       }
     };
 
@@ -470,6 +500,8 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
 
     return () => {
       isDestroyed = true;
+      releaseBoostRef.current?.();
+      releaseBoostRef.current = null;
       window.clearTimeout(warmupTimer);
       scheduleRenderRef.current = null;
       detachEnvListeners();
@@ -621,12 +653,6 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
       )}
       style={{ touchAction: 'none', WebkitTouchCallout: 'none', WebkitUserSelect: 'none' }}
     >
-      <div
-        ref={boosterRef}
-        className="liquid-glass-refresh-booster"
-        data-active="false"
-        aria-hidden="true"
-      />
       <div ref={inactiveSvgRef} className="hidden" aria-hidden="true">
         {tabs.map((tab, idx) => {
           const tabType = resolveTabType(tab);
