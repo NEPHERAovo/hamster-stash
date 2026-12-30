@@ -128,6 +128,8 @@ function paintSvgElement(
   if (rect.width <= 0 || rect.height <= 0) return;
 
   const style = window.getComputedStyle(svg);
+  const svgOpacity = style.opacity === '' ? 1 : Number(style.opacity);
+  if (style.visibility === 'hidden' || style.display === 'none' || svgOpacity <= 0.02) return;
   const inkColor = style.color || style.stroke || '#111318';
 
   if (rect.width <= 44 && rect.height <= 44) {
@@ -138,6 +140,7 @@ function paintSvgElement(
       const vbW = vbParts[2] > 0 ? vbParts[2] : 256;
       const vbH = vbParts[3] > 0 ? vbParts[3] : 256;
       ctx.save();
+      if (svgOpacity < 0.995) ctx.globalAlpha *= svgOpacity;
       ctx.translate(rect.left - strip.left, rect.top - strip.top);
       ctx.scale(rect.width / vbW, rect.height / vbH);
       ctx.fillStyle = inkColor;
@@ -151,17 +154,176 @@ function paintSvgElement(
 
     const cx = rect.left - strip.left + rect.width * 0.5;
     const cy = rect.top - strip.top + rect.height * 0.5;
+    ctx.save();
+    if (svgOpacity < 0.995) ctx.globalAlpha *= svgOpacity;
     ctx.fillStyle = inkColor;
     ctx.beginPath();
     ctx.arc(cx, cy, Math.min(rect.width, rect.height) * 0.34, 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
+    return;
+  }
+
+  const viewBoxAttr = svg.getAttribute('viewBox');
+  const vbParts = viewBoxAttr ? viewBoxAttr.trim().split(/[\s,]+/).map(Number) : null;
+  const hasViewBox = Boolean(vbParts && vbParts.length === 4 && vbParts[2] > 0 && vbParts[3] > 0);
+
+  if (hasViewBox && vbParts) {
+    const [vbX, vbY, vbW, vbH] = vbParts;
+    const scaleX = rect.width / vbW;
+    const scaleY = rect.height / vbH;
+    const scale = Math.min(scaleX, scaleY);
+    const offsetX = (rect.width - vbW * scale) * 0.5;
+    const offsetY = (rect.height - vbH * scale) * 0.5;
+
+    ctx.save();
+    if (svgOpacity < 0.995) ctx.globalAlpha *= svgOpacity;
+    ctx.translate(rect.left - strip.left + offsetX, rect.top - strip.top + offsetY);
+    ctx.scale(scale, scale);
+    ctx.translate(-vbX, -vbY);
+
+    const nodes = svg.querySelectorAll<SVGElement>('rect, circle, line, polyline, polygon, path, text');
+    let painted = 0;
+    for (const node of nodes) {
+      if (painted >= 64) break;
+      const nodeStyle = window.getComputedStyle(node);
+      const opacity = nodeStyle.opacity === '' ? 1 : Number(nodeStyle.opacity);
+      if (nodeStyle.visibility === 'hidden' || nodeStyle.display === 'none' || opacity <= 0.02) {
+        continue;
+      }
+
+      const tag = node.tagName.toLowerCase();
+      const fill = nodeStyle.fill;
+      const stroke = nodeStyle.stroke;
+      const fillOpacity = nodeStyle.fillOpacity === '' ? 1 : Number(nodeStyle.fillOpacity);
+      const strokeOpacity = nodeStyle.strokeOpacity === '' ? 1 : Number(nodeStyle.strokeOpacity);
+      const hasFill = Boolean(fill && fill !== 'none' && parseCssAlpha(fill) * fillOpacity > 0.02);
+      const hasStroke = Boolean(stroke && stroke !== 'none' && parseCssAlpha(stroke) * strokeOpacity > 0.02);
+      if (!hasFill && !hasStroke) continue;
+
+      painted++;
+      const baseAlpha = ctx.globalAlpha;
+      const strokeW = parseFloat(nodeStyle.strokeWidth) || 1;
+      const dashAttr = node.getAttribute('stroke-dasharray') || nodeStyle.strokeDasharray;
+
+      const applyStroke = () => {
+        if (!hasStroke) return;
+        ctx.globalAlpha = baseAlpha * opacity * strokeOpacity;
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = strokeW;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        if (dashAttr && dashAttr !== 'none' && typeof ctx.setLineDash === 'function') {
+          const dashes = dashAttr.trim().split(/[\s,]+/).map(Number).filter((n) => Number.isFinite(n) && n >= 0);
+          ctx.setLineDash(dashes);
+        }
+        ctx.stroke();
+        if (typeof ctx.setLineDash === 'function') {
+          ctx.setLineDash([]);
+        }
+      };
+
+      if (tag === 'rect') {
+        const x = Number(node.getAttribute('x')) || 0;
+        const y = Number(node.getAttribute('y')) || 0;
+        const w = Number(node.getAttribute('width')) || 0;
+        const h = Number(node.getAttribute('height')) || 0;
+        if (w <= 0 || h <= 0) continue;
+        const rx = Number(node.getAttribute('rx')) || 0;
+        drawRoundedRectPath(ctx, x, y, w, h, rx);
+        if (hasFill) {
+          ctx.globalAlpha = baseAlpha * opacity * fillOpacity;
+          ctx.fillStyle = fill;
+          ctx.fill();
+        }
+        applyStroke();
+      } else if (tag === 'circle') {
+        const cx = Number(node.getAttribute('cx')) || 0;
+        const cy = Number(node.getAttribute('cy')) || 0;
+        const r = Number(node.getAttribute('r')) || 0;
+        if (r <= 0) continue;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        if (hasFill) {
+          ctx.globalAlpha = baseAlpha * opacity * fillOpacity;
+          ctx.fillStyle = fill;
+          ctx.fill();
+        }
+        applyStroke();
+      } else if (tag === 'line') {
+        const x1 = Number(node.getAttribute('x1')) || 0;
+        const y1 = Number(node.getAttribute('y1')) || 0;
+        const x2 = Number(node.getAttribute('x2')) || 0;
+        const y2 = Number(node.getAttribute('y2')) || 0;
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        applyStroke();
+      } else if (tag === 'polyline' || tag === 'polygon') {
+        const rawPts = node.getAttribute('points')?.trim();
+        if (!rawPts) continue;
+        const nums = rawPts.split(/[\s,]+/).map(Number).filter(Number.isFinite);
+        if (nums.length < 4) continue;
+        ctx.beginPath();
+        ctx.moveTo(nums[0], nums[1]);
+        for (let i = 2; i + 1 < nums.length; i += 2) {
+          ctx.lineTo(nums[i], nums[i + 1]);
+        }
+        if (tag === 'polygon') ctx.closePath();
+        if (hasFill) {
+          ctx.globalAlpha = baseAlpha * opacity * fillOpacity;
+          ctx.fillStyle = fill;
+          ctx.fill();
+        }
+        applyStroke();
+      } else if (tag === 'path' && typeof Path2D !== 'undefined') {
+        const d = node.getAttribute('d');
+        if (!d) continue;
+        const pathObj = getCachedPath2D(d);
+        if (hasFill) {
+          ctx.globalAlpha = baseAlpha * opacity * fillOpacity;
+          ctx.fillStyle = fill;
+          ctx.fill(pathObj);
+        }
+        if (hasStroke) {
+          ctx.globalAlpha = baseAlpha * opacity * strokeOpacity;
+          ctx.strokeStyle = stroke;
+          ctx.lineWidth = strokeW;
+          ctx.stroke(pathObj);
+        }
+      } else if (tag === 'text') {
+        const label = node.textContent?.trim();
+        if (!label || !hasFill) continue;
+        const x = Number(node.getAttribute('x')) || 0;
+        const y = Number(node.getAttribute('y')) || 0;
+        const fontSize = parseFloat(nodeStyle.fontSize) || 10;
+        const fontWeight = nodeStyle.fontWeight || '500';
+        const anchor = node.getAttribute('text-anchor') || nodeStyle.textAnchor;
+        ctx.globalAlpha = baseAlpha * opacity * fillOpacity;
+        ctx.fillStyle = fill;
+        ctx.font = `${fontWeight} ${fontSize}px -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif`;
+        ctx.textBaseline = 'alphabetic';
+        if (anchor === 'middle') {
+          ctx.textAlign = 'center';
+        } else if (anchor === 'end') {
+          ctx.textAlign = 'right';
+        } else {
+          ctx.textAlign = 'left';
+        }
+        ctx.fillText(label, x, y);
+      }
+
+      ctx.globalAlpha = baseAlpha;
+    }
+
+    ctx.restore();
     return;
   }
 
   const shapes = svg.querySelectorAll<SVGGeometryElement>('rect, circle, path');
   let count = 0;
   for (const shape of shapes) {
-    if (count++ > 32) break;
+    if (count >= 40) break;
     const sRect = shape.getBoundingClientRect();
     if (
       sRect.width <= 0 ||
@@ -174,12 +336,17 @@ function paintSvgElement(
       continue;
     }
     const shapeStyle = window.getComputedStyle(shape);
+    const shapeOpacity = shapeStyle.opacity === '' ? 1 : Number(shapeStyle.opacity);
+    if (shapeOpacity <= 0.02) continue;
     const fill = shapeStyle.fill;
     const stroke = shapeStyle.stroke;
     const hasFill = fill && fill !== 'none' && parseCssAlpha(fill) > 0.05;
     const hasStroke = stroke && stroke !== 'none' && parseCssAlpha(stroke) > 0.05;
     if (!hasFill && !hasStroke) continue;
 
+    count++;
+    ctx.save();
+    ctx.globalAlpha *= svgOpacity * shapeOpacity;
     ctx.fillStyle = hasFill ? fill : stroke;
     drawRoundedRectPath(
       ctx,
@@ -190,6 +357,7 @@ function paintSvgElement(
       Math.min(sRect.width, sRect.height) * 0.25
     );
     ctx.fill();
+    ctx.restore();
   }
 }
 

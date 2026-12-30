@@ -182,8 +182,13 @@ export function App() {
         });
     };
 
+    let prefetchTimer: number | null = null;
     void bootstrapApp().then(() => {
       triggerDailySync();
+      prefetchTimer = window.setTimeout(() => {
+        void import('./components/stats/StatsView');
+        void import('./components/assets/AssetsTabView');
+      }, 1200);
     });
 
     const handleVisibilityChange = () => {
@@ -193,7 +198,12 @@ export function App() {
       }
     };
     document.addEventListener('visibilitychange', handleVisibilityChange);
-    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      if (prefetchTimer !== null) {
+        window.clearTimeout(prefetchTimer);
+      }
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
   }, []);
 
   useEffect(() => {

@@ -7,6 +7,10 @@ import {
 const BAND_EXTRA_PAD = 720;
 const SCROLL_WAKE_MS = 380;
 const MAX_SLICE_CSS_PER_FRAME = 200;
+const TRANSITION_STRIP_INTERVAL_MS = 48;
+const SWITCH_FADE_OUT_MS = 45;
+const SWITCH_FADE_IN_MS = 140;
+const MAX_AWAIT_NEW_ROOT_MS = 130;
 
 function positiveMod(val: number, mod: number): number {
   if (mod <= 0) return 0;
@@ -32,6 +36,7 @@ export interface DockBackdropBandState {
   pixelH: number;
   isDark: boolean;
   valid: boolean;
+  stripOnlyMode?: boolean;
 }
 
 export interface DockBackdropTimingState {
@@ -42,6 +47,11 @@ export interface DockBackdropTimingState {
   settleCaptureAt: number;
   lastPassiveCapture: number;
   luma: number;
+  switchStartAt?: number;
+  transitionUntil?: number;
+  lastTransitionCapture?: number;
+  transitionFadeStart?: number;
+  awaitingNewRoot?: HTMLElement | null;
 }
 
 export function createDockBackdropBandState(): DockBackdropBandState {
@@ -64,6 +74,7 @@ export function createDockBackdropBandState(): DockBackdropBandState {
     pixelH: 2,
     isDark: false,
     valid: false,
+    stripOnlyMode: false,
   };
 }
 
@@ -102,10 +113,31 @@ export interface SampleDockBackdropResult {
   overscanTop: number;
   bandHeight: number;
   luma: number;
+  backdropMix: number;
   scaleY: number;
   offsetY: number;
   isScrollingBackdrop: boolean;
   trackingBackdrop: boolean;
+}
+
+function computeBackdropMix(timing: DockBackdropTimingState, now: number): number {
+  const switchStart = timing.switchStartAt ?? 0;
+  if (switchStart <= 0) return 1.0;
+
+  const fadeStart = timing.transitionFadeStart ?? 0;
+  if (fadeStart > 0) {
+    const progress = (now - fadeStart) / SWITCH_FADE_IN_MS;
+    if (progress >= 1.0) {
+      timing.switchStartAt = 0;
+      timing.transitionFadeStart = 0;
+      return 1.0;
+    }
+    const clamped = Math.max(0, Math.min(1, progress));
+    return clamped * clamped * (3 - 2 * clamped);
+  }
+
+  const outProgress = (now - switchStart) / SWITCH_FADE_OUT_MS;
+  return Math.max(0, 1.0 - Math.min(1, outProgress));
 }
 
 export function sampleDockBackdropFrame(
@@ -134,7 +166,11 @@ export function sampleDockBackdropFrame(
   const canvasH = rect.height + padY * 2;
   const isScrollingBackdrop = now < timing.scrollTrackUntil;
   const hasPendingSettle = timing.settleCaptureAt > 0;
-  const trackingBackdrop = isScrollingBackdrop || hasPendingSettle || now < timing.trackUntil;
+  const settleDue = hasPendingSettle && now >= timing.settleCaptureAt;
+  const inTransition = !isScrollingBackdrop && !settleDue && (timing.transitionUntil ?? 0) > now;
+  const isFadingBackdrop = (timing.switchStartAt ?? 0) > 0;
+  const trackingBackdrop =
+    isScrollingBackdrop || inTransition || hasPendingSettle || isFadingBackdrop || now < timing.trackUntil;
   const backdropReady = isScrollingBackdrop || now >= timing.pauseUntil;
 
   const stripRect = {
@@ -144,7 +180,7 @@ export function sampleDockBackdropFrame(
     height: canvasH,
   };
   const activeScrollRoot =
-    !timing.dirty && band.scrollRoot && band.scrollRoot.isConnected
+    !timing.dirty && !inTransition && band.scrollRoot && band.scrollRoot.isConnected
       ? band.scrollRoot
       : findVisibleScrollRoot(stripRect, dockShell);
   const currentScrollTop = activeScrollRoot ? activeScrollRoot.scrollTop : 0;
@@ -160,6 +196,7 @@ export function sampleDockBackdropFrame(
   const proxyScale = getBackdropProxyScale();
   const bandMatches =
     band.valid &&
+    !band.stripOnlyMode &&
     band.scrollRoot === activeScrollRoot &&
     band.stripW === canvasW &&
     band.stripH === canvasH &&
@@ -188,7 +225,138 @@ export function sampleDockBackdropFrame(
     bandOutOfBounds = needExtendBottom || needExtendTop;
   }
 
-  const settleDue = hasPendingSettle && now >= timing.settleCaptureAt;
+  // During a tab switch transition, wait until the new tab's scroll root is mounted (avoiding
+  // stale old-tab or Suspense blank captures), then track the landing cards with cheap 98px strip
+  // slices instead of freezing a mid-flight 818px snapshot and hard-snapping 420ms later.
+  if (inTransition && backdropCtx && canCapture && backdropReady) {
+    const awaitingRoot = timing.awaitingNewRoot ?? null;
+    const waitExpired = now >= timing.pauseUntil + MAX_AWAIT_NEW_ROOT_MS;
+    const stillOnOldRoot = Boolean(awaitingRoot && activeScrollRoot === awaitingRoot);
+    const awaitingScrollPanel = Boolean(
+      awaitingRoot &&
+      awaitingRoot.classList.contains('main-scroll-content') &&
+      (!activeScrollRoot || !activeScrollRoot.classList.contains('main-scroll-content'))
+    );
+
+    if (!waitExpired && (stillOnOldRoot || awaitingScrollPanel)) {
+      const holdScaleY = band.valid ? band.stripH / Math.max(1, band.bandHeight) : 1.0;
+      const holdOffsetY = band.valid ? band.lastOffsetY : 0.0;
+      return {
+        captured: false,
+        fullUpload: false,
+        sliceUploads: [],
+        valid: false,
+        bandId: band.bandId,
+        currentScrollTop,
+        capturedScrollTop: band.capturedScrollTop,
+        overscanTop: band.overscanTop,
+        bandHeight: band.bandHeight,
+        luma: timing.luma,
+        backdropMix: computeBackdropMix(timing, now),
+        scaleY: holdScaleY,
+        offsetY: holdOffsetY,
+        isScrollingBackdrop,
+        trackingBackdrop,
+      };
+    }
+
+    timing.awaitingNewRoot = null;
+    const lastTransCap = timing.lastTransitionCapture ?? 0;
+    const sinceLastTrans = lastTransCap > 0 ? now - lastTransCap : Infinity;
+    const shouldCaptureTransitionStrip =
+      lastTransCap === 0 ||
+      sinceLastTrans >= TRANSITION_STRIP_INTERVAL_MS ||
+      (timing.dirty && sinceLastTrans >= 32);
+
+    if (shouldCaptureTransitionStrip) {
+      const bandHeightRaw = canvasH + BAND_EXTRA_PAD;
+      const pixelW = Math.max(2, Math.round(canvasW * proxyScale));
+      const pixelH = Math.max(2, Math.round(bandHeightRaw * proxyScale));
+      const alignedBandHeight = pixelH / proxyScale;
+      const stripPixelH = Math.max(2, Math.min(pixelH, Math.round(canvasH * proxyScale)));
+      const alignedStripH = stripPixelH / proxyScale;
+      const canUseStripSlice =
+        supportsRingUpload &&
+        Boolean(sliceCanvas && sliceCtx) &&
+        backdropCanvas.width === pixelW &&
+        backdropCanvas.height === pixelH &&
+        band.valid;
+
+      if (canUseStripSlice && sliceCanvas && sliceCtx) {
+        if (sliceCanvas.width !== pixelW || sliceCanvas.height !== stripPixelH) {
+          sliceCanvas.width = pixelW;
+          sliceCanvas.height = stripPixelH;
+        }
+        const sample = paintBackdropStrip(
+          sliceCanvas,
+          sliceCtx,
+          {
+            left: stripRect.left,
+            top: stripRect.top,
+            width: canvasW,
+            height: alignedStripH,
+          },
+          isDark,
+          dockShell
+        );
+        timing.luma = sample.luma;
+        timing.dirty = false;
+        timing.lastTransitionCapture = now;
+        if ((timing.switchStartAt ?? 0) > 0 && (timing.transitionFadeStart ?? 0) === 0) {
+          timing.transitionFadeStart = now;
+        }
+        band.bandId += 1;
+        band.scrollRoot = activeScrollRoot;
+        band.capturedScrollTop = currentScrollTop;
+        band.stripW = canvasW;
+        band.stripH = alignedStripH;
+        band.bandHeight = alignedBandHeight;
+        band.proxyScale = proxyScale;
+        band.pixelH = pixelH;
+        band.isDark = isDark;
+        band.valid = true;
+        band.stripOnlyMode = true;
+        band.lastOffsetY = 0;
+
+        return {
+          captured: true,
+          fullUpload: false,
+          sliceUploads: [{ dstY: 0, canvas: sliceCanvas }],
+          valid: true,
+          bandId: band.bandId,
+          currentScrollTop,
+          capturedScrollTop: currentScrollTop,
+          overscanTop: 0,
+          bandHeight: alignedBandHeight,
+          luma: sample.luma,
+          backdropMix: computeBackdropMix(timing, now),
+          scaleY: alignedStripH / Math.max(1, alignedBandHeight),
+          offsetY: 0,
+          isScrollingBackdrop,
+          trackingBackdrop,
+        };
+      }
+    } else if (band.stripOnlyMode && band.valid) {
+      return {
+        captured: false,
+        fullUpload: false,
+        sliceUploads: [],
+        valid: true,
+        bandId: band.bandId,
+        currentScrollTop,
+        capturedScrollTop: band.capturedScrollTop,
+        overscanTop: 0,
+        bandHeight: band.bandHeight,
+        luma: timing.luma,
+        backdropMix: computeBackdropMix(timing, now),
+        scaleY: band.stripH / Math.max(1, band.bandHeight),
+        offsetY: 0,
+        isScrollingBackdrop,
+        trackingBackdrop,
+      };
+    }
+  }
+
   const needsCapture =
     backdropReady &&
     canCapture &&
@@ -296,6 +464,7 @@ export function sampleDockBackdropFrame(
             overscanTop: band.overscanTop,
             bandHeight: band.bandHeight,
             luma: timing.luma,
+            backdropMix: computeBackdropMix(timing, now),
             scaleY: canvasH / Math.max(1, band.bandHeight),
             offsetY,
             isScrollingBackdrop,
@@ -326,6 +495,7 @@ export function sampleDockBackdropFrame(
           overscanTop: band.overscanTop,
           bandHeight: band.bandHeight,
           luma: timing.luma,
+          backdropMix: computeBackdropMix(timing, now),
           scaleY: canvasH / Math.max(1, band.bandHeight),
           offsetY,
           isScrollingBackdrop,
@@ -377,9 +547,15 @@ export function sampleDockBackdropFrame(
     band.pixelH = pixelH;
     band.isDark = isDark;
     band.valid = true;
+    band.stripOnlyMode = false;
     timing.dirty = false;
+    timing.awaitingNewRoot = null;
+    if ((timing.switchStartAt ?? 0) > 0 && (timing.transitionFadeStart ?? 0) === 0) {
+      timing.transitionFadeStart = now;
+    }
     if (settleDue) {
       timing.settleCaptureAt = 0;
+      timing.transitionUntil = 0;
     }
     timing.lastPassiveCapture = now;
 
@@ -396,6 +572,7 @@ export function sampleDockBackdropFrame(
       overscanTop,
       bandHeight: alignedBandHeight,
       luma: sample.luma,
+      backdropMix: computeBackdropMix(timing, now),
       scaleY: canvasH / Math.max(1, alignedBandHeight),
       offsetY,
       isScrollingBackdrop,
@@ -423,6 +600,7 @@ export function sampleDockBackdropFrame(
     overscanTop: band.overscanTop,
     bandHeight: band.bandHeight,
     luma: timing.luma,
+    backdropMix: computeBackdropMix(timing, now),
     scaleY: bandMatches ? canvasH / Math.max(1, band.bandHeight) : holdScaleY,
     offsetY: nextOffsetY,
     isScrollingBackdrop,

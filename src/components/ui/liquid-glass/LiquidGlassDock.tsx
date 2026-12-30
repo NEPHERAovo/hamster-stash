@@ -91,7 +91,13 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
     settleCaptureAt: 0,
     lastPassiveCapture: 0,
     luma: isDark ? 0.1 : 0.92,
+    switchStartAt: 0,
+    transitionUntil: 0,
+    lastTransitionCapture: 0,
+    transitionFadeStart: 0,
+    awaitingNewRoot: null,
   });
+  const lastSwitchInitiatedRef = useRef<{ tabId: string; at: number }>({ tabId: activeTab, at: 0 });
   const cachedDockRectRef = useRef({ left: 0, top: 0, width: 0, height: 0 });
   const backdropBandRef = useRef(createDockBackdropBandState());
   const scheduleRenderRef = useRef<(() => void) | null>(null);
@@ -108,19 +114,34 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
     return tab ? { idx, tab, id: tab.id || tab.path || '' } : null;
   };
 
-  const pauseBackdropForSwitch = (settleDelayMs = 390) => {
+  const pauseBackdropForSwitch = (targetTabId: string, settleDelayMs = 460) => {
     const now = performance.now();
-    backdropTimingRef.current.pauseUntil = now + 60;
-    backdropTimingRef.current.dirty = true;
-    backdropTimingRef.current.settleCaptureAt = now + settleDelayMs;
-    backdropTimingRef.current.trackUntil = now + settleDelayMs + 20;
+    const last = lastSwitchInitiatedRef.current;
+    if (last.tabId === targetTabId && now - last.at < 140) {
+      return;
+    }
+    lastSwitchInitiatedRef.current = { tabId: targetTabId, at: now };
+
+    const timing = backdropTimingRef.current;
+    timing.switchStartAt = now;
+    timing.transitionFadeStart = 0;
+    timing.awaitingNewRoot = backdropBandRef.current.scrollRoot;
+    timing.pauseUntil = now + 45;
+    timing.transitionUntil = now + settleDelayMs;
+    timing.lastTransitionCapture = 0;
+    timing.dirty = true;
+    timing.settleCaptureAt = now + settleDelayMs;
+    timing.trackUntil = now + settleDelayMs + 40;
   };
 
   const visualActiveTabRef = useRef(activeTab);
   useEffect(() => {
     if (!isPointerDownRef.current) {
+      const switched = visualActiveTabRef.current !== activeTab;
       visualActiveTabRef.current = activeTab;
-      pauseBackdropForSwitch(460);
+      if (switched || lastSwitchInitiatedRef.current.tabId !== activeTab) {
+        pauseBackdropForSwitch(activeTab, 460);
+      }
       scheduleRenderRef.current?.();
     }
   }, [activeTab]);
@@ -321,6 +342,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
             sliceUploads: [],
             valid: backdropBandRef.current.valid,
             luma: backdropTimingRef.current.luma,
+            backdropMix: 1.0,
             scaleY: backdropBandRef.current.valid
               ? backdropBandRef.current.stripH / Math.max(1, backdropBandRef.current.bandHeight)
               : 1,
@@ -371,6 +393,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
         scaleY: backdropUvScaleY,
         offsetY: backdropUvOffsetY,
         luma: backdropLuma,
+        backdropMix,
       } = sampledBackdrop;
 
       const activeIdx = Math.max(
@@ -419,6 +442,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
         flowSkew: spring.flowSkew,
         velocityX: spring.dropletVelX,
         backdropLuma,
+        backdropMix,
         dockShiftX: spring.dockOffsetX,
         backdropUvScaleY,
         backdropUvOffsetY,
@@ -436,6 +460,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
         isDraggingRef.current ||
         pressTargetRef.current > 0 ||
         trackingBackdrop ||
+        backdropMix < 0.999 ||
         backdropTimingRef.current.dirty ||
         Math.abs(spring.dropletX - targetX) >= 0.08 ||
         Math.abs(spring.dropletVelX) >= 0.5 ||
@@ -615,7 +640,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
         activeTabRef.current = hit.id;
         if (isSwitchingTab) {
           if (!wasDragging) triggerHaptic('tap');
-          pauseBackdropForSwitch(480);
+          pauseBackdropForSwitch(hit.id, 460);
         }
         startTransition(() => {
           onTabChangeRef.current(hit.id);

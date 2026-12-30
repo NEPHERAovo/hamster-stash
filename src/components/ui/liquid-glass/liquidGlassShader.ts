@@ -73,6 +73,7 @@ export const FRAGMENT_SHADER_SOURCE = `
   uniform float uFlowSkew;
   uniform float uVelocity;
   uniform float uBackdropLuma;
+  uniform float uBackdropMix;
   uniform float uDockShiftX;
   uniform vec2 uBackdropUvTransform;
   uniform float uRingWrap;
@@ -99,9 +100,24 @@ export const FRAGMENT_SHADER_SOURCE = `
     return amount * t * t;
   }
 
+  // Exact plano-convex Snell ray displacement: bends rays inward (-grad) so the steep
+  // curved bevel passes through a caustic fold (d* ~ 6.5px) and reflects interior content.
+  float computeSnellFoldShift(float inward, float bevelH, float opticalDepth, float maxTilt) {
+    float u = 1.0 - clamp(inward / max(bevelH, 0.001), 0.0, 1.0);
+    float tilt = maxTilt * pow(u, 2.30);
+    float sinT = sin(tilt);
+    float cosT = cos(tilt);
+    float eta = 1.0 / 1.54;
+    float under = max(0.04, 1.0 - eta * eta * sinT * sinT);
+    float k = eta * cosT - sqrt(under);
+    float txy = -k * sinT;
+    float tz = sqrt(under);
+    return opticalDepth * (txy / tz);
+  }
+
   vec3 computeDomeNormal(vec2 grad, float inward, float bevelH) {
     float rimT = 1.0 - clamp(inward / max(bevelH, 0.001), 0.0, 1.0);
-    float tilt = sin(1.18 * pow(rimT, 1.50));
+    float tilt = sin(1.24 * pow(rimT, 1.55));
     vec2 nxy = grad * tilt;
     float nz = sqrt(max(0.05, 1.0 - dot(nxy, nxy)));
     return vec3(nxy, nz);
@@ -124,23 +140,39 @@ export const FRAGMENT_SHADER_SOURCE = `
   }
 
   vec3 sampleSharpBackdrop(vec2 uv) {
-    return texture2D(uBackdropTex, mapBackdropUV(uv)).rgb;
+    vec3 raw = texture2D(uBackdropTex, mapBackdropUV(uv)).rgb;
+    if (uBackdropMix >= 0.999) {
+      return raw;
+    }
+    vec3 neutral = uDark > 0.5 ? vec3(0.055, 0.062, 0.088) : vec3(0.955, 0.962, 0.980);
+    return mix(neutral, raw, clamp(uBackdropMix, 0.0, 1.0));
   }
 
-  vec3 sampleCauchyBackdrop(vec2 centreUV, vec2 aberrOffsetUV) {
+  vec3 sampleCauchyBackdrop(vec2 centreUV, vec2 aberrOffsetUV, float rimFactor) {
     if (dot(aberrOffsetUV, aberrOffsetUV) < 1e-7) {
       return sampleSharpBackdrop(centreUV);
     }
     vec3 sR0 = sampleSharpBackdrop(centreUV - aberrOffsetUV);
-    vec3 sR1 = sampleSharpBackdrop(centreUV - aberrOffsetUV * 0.45);
+    vec3 sR1 = sampleSharpBackdrop(centreUV - aberrOffsetUV * 0.48);
     vec3 sG = sampleSharpBackdrop(centreUV);
-    vec3 sB1 = sampleSharpBackdrop(centreUV + aberrOffsetUV * 0.45);
+    vec3 sB1 = sampleSharpBackdrop(centreUV + aberrOffsetUV * 0.48);
     vec3 sB0 = sampleSharpBackdrop(centreUV + aberrOffsetUV);
 
-    float r = sR0.r * 0.74 + sR1.r * 0.26;
-    float g = sR1.g * 0.14 + sG.g * 0.72 + sB1.g * 0.14;
-    float b = sB1.b * 0.26 + sB0.b * 0.74;
-    return vec3(r, g, b);
+    float r = sR0.r * 0.78 + sR1.r * 0.22;
+    float g = sR1.g * 0.16 + sG.g * 0.68 + sB1.g * 0.16;
+    float b = sB1.b * 0.22 + sB0.b * 0.78;
+    vec3 dispersed = vec3(r, g, b);
+
+    // Keep chromatic dispersion optically pure: amplify chroma subtly strictly where
+    // spectral taps diverge or colored content meets the curved bevel rim, avoiding neon clipping.
+    vec3 specDiff = abs(sR0 - sB0);
+    float splitEnergy = max(specDiff.r, max(specDiff.g, specDiff.b));
+    float maxC = max(dispersed.r, max(dispersed.g, dispersed.b));
+    float minC = min(dispersed.r, min(dispersed.g, dispersed.b));
+    float chromaEnergy = maxC - minC;
+    float prismBoost = rimFactor * smoothstep(0.025, 0.24, max(splitEnergy * 1.15, chromaEnergy));
+    float satGain = 1.0 + prismBoost * (uDark > 0.5 ? 0.42 : 0.34);
+    return clamp(boostSaturation(dispersed, satGain), 0.0, 1.0);
   }
 
   vec3 applyTintedGlassVeil(
@@ -150,33 +182,34 @@ export const FRAGMENT_SHADER_SOURCE = `
     float lensClarity
   ) {
     float glowEase = uDockGlow * uDockGlow * (3.0 - 2.0 * uDockGlow);
-    float edgeClarity = smoothstep(0.0, edgeWindowPx, inward);
-    vec3 vibrant = boostSaturation(transmittedCol, uDark > 0.5 ? 1.30 : 1.22);
+    float edgeClarity = smoothstep(2.5, edgeWindowPx, inward);
+    float satLevel = mix(uDark > 0.5 ? 1.24 : 1.18, uDark > 0.5 ? 1.16 : 1.12, edgeClarity);
+    vec3 vibrant = boostSaturation(transmittedCol, satLevel);
 
     if (uDark > 0.5) {
-      vec3 compressed = mix(vibrant, vec3(0.115, 0.128, 0.168), 0.12 * edgeClarity);
+      vec3 compressed = mix(vibrant, vec3(0.115, 0.128, 0.168), 0.09 * edgeClarity);
       vec3 restTint = vec3(0.100, 0.112, 0.150);
       vec3 activeTint = vec3(0.165, 0.186, 0.244);
       vec3 veilCol = mix(restTint, activeTint, glowEase);
-      float baseAlpha = mix(0.20, 0.66, edgeClarity);
-      float lensAlpha = mix(0.08, 0.26, edgeClarity);
+      float baseAlpha = mix(0.06, 0.54, edgeClarity);
+      float lensAlpha = mix(0.03, 0.22, edgeClarity);
       float veilAlpha = mix(baseAlpha, lensAlpha, lensClarity);
       return clamp(mix(compressed, veilCol, veilAlpha), 0.0, 1.0);
     }
 
-    vec3 compressed = mix(vibrant, vec3(0.968, 0.974, 0.990), 0.11 * edgeClarity);
-    vec3 restVeil = vec3(0.954, 0.962, 0.980);
-    vec3 activeVeil = vec3(0.980, 0.986, 0.998);
+    vec3 compressed = mix(vibrant, vec3(0.968, 0.974, 0.990), 0.08 * edgeClarity);
+    vec3 restVeil = vec3(0.958, 0.966, 0.984);
+    vec3 activeVeil = vec3(0.982, 0.988, 0.998);
     vec3 veilCol = mix(restVeil, activeVeil, glowEase);
-    float baseAlpha = mix(0.18, 0.65, edgeClarity);
-    float lensAlpha = mix(0.06, 0.24, edgeClarity);
+    float baseAlpha = mix(0.04, 0.50, edgeClarity);
+    float lensAlpha = mix(0.02, 0.18, edgeClarity);
     float veilAlpha = mix(baseAlpha, lensAlpha, lensClarity);
     return clamp(mix(compressed, veilCol, veilAlpha), 0.0, 1.0);
   }
 
   vec3 applyGlassReflections(
     vec3 col,
-    vec2 baseUV,
+    vec3 rimTransmittedCol,
     vec2 grad,
     float inward,
     float bevelH,
@@ -189,40 +222,39 @@ export const FRAGMENT_SHADER_SOURCE = `
     vec3 normal = computeDomeNormal(grad, inward, bevelH);
     float fresnel = computeFresnel(normal);
 
-    // Total-internal-reflection bounce along the curved meniscus wall reflects live page content.
-    float rimBounceMask = pow(1.0 - clamp(inward / 9.5, 0.0, 1.0), 1.6);
-    if (rimBounceMask > 0.01 && envBounceStrength > 0.001) {
-      vec2 invSize = 1.0 / max(vec2(1.0), uCanvasSize);
-      vec2 reflUV = baseUV - grad * (5.0 + 9.0 * rimBounceMask) * invSize;
-      vec3 envCol = boostSaturation(sampleSharpBackdrop(reflUV), 1.38);
-      vec3 liftedEnv = uDark > 0.5
-        ? clamp(envCol * 1.55 + vec3(0.08, 0.11, 0.17), 0.0, 1.0)
-        : clamp(envCol * 1.08 + vec3(0.10, 0.11, 0.13), 0.0, 1.0);
-      col = screenBlend(col, liftedEnv, fresnel * rimBounceMask * envBounceStrength);
+    // Chromatic rim internal-reflection caustic picks up live dispersed background color
+    // (cyan/red/mint edges glow with their own refracted color, while white stays crystal silver).
+    float rimCausticMask = pow(1.0 - clamp(inward / 6.2, 0.0, 1.0), 1.65);
+    if (rimCausticMask > 0.01 && envBounceStrength > 0.001) {
+      vec3 rimChroma = boostSaturation(rimTransmittedCol, uDark > 0.5 ? 1.48 : 1.38);
+      vec3 liftedRim = uDark > 0.5
+        ? clamp(rimChroma * 1.42 + vec3(0.10, 0.13, 0.20), 0.0, 1.0)
+        : clamp(rimChroma * 1.08 + vec3(0.14, 0.15, 0.17), 0.0, 1.0);
+      col = screenBlend(col, liftedRim, fresnel * rimCausticMask * envBounceStrength);
     }
 
     // Grazing Fresnel sky sheen + soft upper-dome reflective crescent.
     float skyLobe = pow(max(0.0, dot(grad, normalize(vec2(-0.18, -0.98)))), 1.65);
-    float bottomCaustic = pow(max(0.0, dot(grad, normalize(vec2(0.16, 0.98)))), 2.2);
-    float grazingBand = 1.0 - smoothstep(0.0, 14.5, inward);
-    vec3 sheenTint = uDark > 0.5 ? vec3(0.70, 0.82, 1.0) : vec3(1.0, 1.0, 1.0);
+    float bottomCaustic = pow(max(0.0, dot(grad, normalize(vec2(0.16, 0.98)))), 2.1);
+    float grazingBand = 1.0 - smoothstep(0.0, 13.5, inward);
+    vec3 sheenTint = uDark > 0.5 ? vec3(0.72, 0.84, 1.0) : vec3(1.0, 1.0, 1.0);
     float sheenAlpha =
       fresnel *
       grazingBand *
-      (0.20 + 0.30 * skyLobe + 0.12 * bottomCaustic) *
+      (0.18 + 0.28 * skyLobe + 0.14 * bottomCaustic) *
       fresnelBoost;
     col = screenBlend(col, sheenTint, sheenAlpha);
 
     // Subtle glass meniscus wall thickness shading creates crisp optical contrast behind specular arcs.
-    float wallRamp = 1.0 - smoothstep(0.0, 5.2, inward);
-    col *= 1.0 - wallRamp * wallRamp * (uDark > 0.5 ? 0.18 : 0.082) * specBoost;
+    float wallRamp = 1.0 - smoothstep(0.0, 4.6, inward);
+    col *= 1.0 - wallRamp * wallRamp * (uDark > 0.5 ? 0.16 : 0.068) * specBoost;
 
     // Razor-sharp diagonal Key/Fill specular arcs along Retina shoulders.
-    float specH = max(1.05, 3.3 * px);
+    float specH = max(1.05, 3.2 * px);
     float keyFill = keyFillHighlight(inward, grad, specH, keyDir, 0.38, 1.72) * uRimStrength * specBoost;
-    col = applySpecularBias(col, keyFill, uDark > 0.5 ? 0.96 : 0.68);
-    vec3 gleamTint = uDark > 0.5 ? vec3(0.88, 0.95, 1.0) : vec3(1.0, 1.0, 1.0);
-    col = clamp(col + gleamTint * keyFill * (uDark > 0.5 ? 0.44 : 0.42), 0.0, 1.0);
+    col = applySpecularBias(col, keyFill, uDark > 0.5 ? 0.94 : 0.64);
+    vec3 gleamTint = uDark > 0.5 ? vec3(0.90, 0.96, 1.0) : vec3(1.0, 1.0, 1.0);
+    col = clamp(col + gleamTint * keyFill * (uDark > 0.5 ? 0.44 : 0.40), 0.0, 1.0);
     return col;
   }
 
@@ -234,7 +266,7 @@ export const FRAGMENT_SHADER_SOURCE = `
 
     vec3 pageCol = sampleSharpBackdrop(clampedUV);
     float dockInwardSample = max(0.0, -dDockSample);
-    vec3 dockSurface = applyTintedGlassVeil(pageCol, dockInwardSample, 14.0, 0.85);
+    vec3 dockSurface = applyTintedGlassVeil(pageCol, dockInwardSample, 13.0, 0.85);
 
     float dockEdgeLine = 1.0 - smoothstep(0.12, 1.05, abs(dDockSample));
     vec3 dockEdgeCol = uDark > 0.5 ? vec3(0.74, 0.80, 0.92) : vec3(0.38, 0.42, 0.50);
@@ -246,21 +278,29 @@ export const FRAGMENT_SHADER_SOURCE = `
     vec2 centreUV,
     vec2 aberrOffsetUV,
     vec2 dockHalfSize,
-    float dockR
+    float dockR,
+    float rimFactor
   ) {
     if (dot(aberrOffsetUV, aberrOffsetUV) < 1e-7) {
       return sampleUnderLensSurface(centreUV, dockHalfSize, dockR);
     }
     vec3 sR0 = sampleUnderLensSurface(centreUV - aberrOffsetUV, dockHalfSize, dockR);
-    vec3 sR1 = sampleUnderLensSurface(centreUV - aberrOffsetUV * 0.45, dockHalfSize, dockR);
+    vec3 sR1 = sampleUnderLensSurface(centreUV - aberrOffsetUV * 0.48, dockHalfSize, dockR);
     vec3 sG = sampleUnderLensSurface(centreUV, dockHalfSize, dockR);
-    vec3 sB1 = sampleUnderLensSurface(centreUV + aberrOffsetUV * 0.45, dockHalfSize, dockR);
+    vec3 sB1 = sampleUnderLensSurface(centreUV + aberrOffsetUV * 0.48, dockHalfSize, dockR);
     vec3 sB0 = sampleUnderLensSurface(centreUV + aberrOffsetUV, dockHalfSize, dockR);
 
-    float r = sR0.r * 0.74 + sR1.r * 0.26;
-    float g = sR1.g * 0.14 + sG.g * 0.72 + sB1.g * 0.14;
-    float b = sB1.b * 0.26 + sB0.b * 0.74;
-    return vec3(r, g, b);
+    float r = sR0.r * 0.78 + sR1.r * 0.22;
+    float g = sR1.g * 0.16 + sG.g * 0.68 + sB1.g * 0.16;
+    float b = sB1.b * 0.22 + sB0.b * 0.78;
+    vec3 dispersed = vec3(r, g, b);
+
+    vec3 specDiff = abs(sR0 - sB0);
+    float splitEnergy = max(specDiff.r, max(specDiff.g, specDiff.b));
+    float maxC = max(dispersed.r, max(dispersed.g, dispersed.b));
+    float minC = min(dispersed.r, min(dispersed.g, dispersed.b));
+    float prismBoost = rimFactor * smoothstep(0.025, 0.24, max(splitEnergy * 1.15, maxC - minC));
+    return clamp(boostSaturation(dispersed, 1.0 + prismBoost * (uDark > 0.5 ? 0.42 : 0.34)), 0.0, 1.0);
   }
 
   vec4 sampleMenuGlyphAt(vec2 uv, vec2 dropHalfWarp, float dropR) {
@@ -311,11 +351,11 @@ export const FRAGMENT_SHADER_SOURCE = `
     // fringe strictly where alpha splits across R/B so empty glass stays 100% colorless.
     float splitWarm = max(0.0, rA - bA);
     float splitCool = max(0.0, bA - rA);
-    float fringeGain = uDark > 0.5 ? 0.52 : 0.42;
-    vec3 warmFringe = uDark > 0.5 ? vec3(1.0, 0.46, 0.22) : vec3(0.95, 0.34, 0.18);
-    vec3 coolFringe = uDark > 0.5 ? vec3(0.18, 0.84, 1.0) : vec3(0.02, 0.58, 0.98);
-    outCol = mix(outCol, warmFringe, clamp(splitWarm * fringeGain, 0.0, 0.60));
-    outCol = mix(outCol, coolFringe, clamp(splitCool * fringeGain, 0.0, 0.60));
+    float fringeGain = uDark > 0.5 ? 0.38 : 0.30;
+    vec3 warmFringe = uDark > 0.5 ? vec3(1.0, 0.48, 0.24) : vec3(0.94, 0.36, 0.20);
+    vec3 coolFringe = uDark > 0.5 ? vec3(0.20, 0.84, 1.0) : vec3(0.04, 0.60, 0.98);
+    outCol = mix(outCol, warmFringe, clamp(splitWarm * fringeGain, 0.0, 0.45));
+    outCol = mix(outCol, coolFringe, clamp(splitCool * fringeGain, 0.0, 0.45));
     return clamp(outCol, 0.0, 1.0);
   }
 
@@ -385,38 +425,58 @@ export const FRAGMENT_SHADER_SOURCE = `
     if (dockFinalAlpha > 0.001 || (dropMask > 0.001 && lensBlend < 0.999)) {
       vec2 dockGrad = sdRoundBoxGrad(dockRel, dockHalfSize, dockR);
       float dockSideWeight = pow(abs(dockGrad.x), 1.5);
+      vec2 dockRadial = dockRel / max(length(dockRel), 1.0);
+      vec2 dockDispAxis = normalize(dockGrad + dockRadial * 0.36);
 
-      // Sharp outward Snell refraction + Cauchy chromatic dispersion along the dock meniscus.
+      // Physical inward Snell fold refraction (-dockGrad) creates the authentic iOS 26
+      // caustic pinch (~6.5px inward) and inverted rim mirror reflection ("倒影").
       float dockBevelH = 16.5;
-      float dockShiftPx = smoothGlassBevel(dockInward, 10.2 * refScale, dockBevelH);
-      vec2 dockZoomUV = -(dockRel * invSize) * 0.014;
-      vec2 dockCenterUV = clamp(baseUV + dockGrad * dockShiftPx * invSize + dockZoomUV, 0.002, 0.998);
+      float dockShiftPx = computeSnellFoldShift(dockInward, dockBevelH, 29.5 * refScale, 1.26);
+      float dockRimT = 1.0 - clamp(dockInward / 15.5, 0.0, 1.0);
+      float dockFlareMask = pow(1.0 - clamp(dockInward / 8.0, 0.0, 1.0), 1.8);
+      vec2 dockTangent = vec2(-dockGrad.y, dockGrad.x);
+      float tangentSign = dot(dockRel, dockTangent) / max(dockHalfSize.x, 1.0);
+      vec2 dockFlarePx = -dockTangent * tangentSign * 3.8 * dockFlareMask;
+      vec2 dockZoomUV = -(dockRel * invSize) * 0.018;
+      vec2 dockCenterUV = clamp(
+        baseUV + (-dockGrad * dockShiftPx + dockFlarePx) * invSize + dockZoomUV,
+        0.002,
+        0.998
+      );
 
-      float dockDispEnv = pow(1.0 - clamp(dockInward / 15.0, 0.0, 1.0), 1.55);
-      float dockAberrPx = dockDispEnv * 3.5 * dispScale;
-      vec3 dockTransmitted = sampleCauchyBackdrop(dockCenterUV, dockGrad * dockAberrPx * invSize);
+      float dockDispEnv = pow(dockRimT, 1.72);
+      float dockAberrPx = dockDispEnv * 4.2 * dispScale;
+      vec3 dockTransmitted = sampleCauchyBackdrop(
+        dockCenterUV,
+        dockDispAxis * dockAberrPx * invSize,
+        dockDispEnv
+      );
 
-      dockGlassCol = applyTintedGlassVeil(dockTransmitted, dockInward, 15.0, 0.0);
+      dockGlassCol = applyTintedGlassVeil(dockTransmitted, dockInward, 13.5, 0.0);
 
       vec2 dockKeyDir = normalize(vec2(-0.74, -0.67));
       dockGlassCol = applyGlassReflections(
         dockGlassCol,
-        baseUV,
+        dockTransmitted,
         dockGrad,
         dockInward,
         dockBevelH,
         dockKeyDir,
         1.15,
-        uDark > 0.5 ? 0.40 : 0.32,
+        uDark > 0.5 ? 0.50 : 0.40,
         0.95,
         px
       );
 
       float dockEdge = 1.0 - smoothstep(0.0, 1.25 * px, abs(dDock));
-      vec3 dockEdgeCol = uDark > 0.5 ? vec3(0.80, 0.86, 0.96) : vec3(0.32, 0.36, 0.44);
+      vec3 dockEdgeCol = mix(
+        uDark > 0.5 ? vec3(0.80, 0.86, 0.96) : vec3(0.36, 0.40, 0.48),
+        boostSaturation(dockTransmitted, 1.45),
+        uDark > 0.5 ? 0.38 : 0.30
+      );
       float dockEdgeAlpha = uDark > 0.5
-        ? mix(0.16, 0.30, dockSideWeight)
-        : mix(0.09, 0.19, dockSideWeight);
+        ? mix(0.20, 0.36, dockSideWeight)
+        : mix(0.14, 0.26, dockSideWeight);
       dockGlassCol = mix(dockGlassCol, dockEdgeCol, dockEdge * dockEdgeAlpha);
 
       if (dockFinalAlpha > 0.001) {
@@ -439,15 +499,15 @@ export const FRAGMENT_SHADER_SOURCE = `
       vec3 restPillCol = vec3(0.0);
       if (lensBlend < 0.999) {
         restPillCol = uDark > 0.5
-          ? mix(dockGlassCol, vec3(0.95, 0.97, 1.0), 0.14)
-          : mix(dockGlassCol, vec3(0.06, 0.08, 0.14), 0.078);
+          ? mix(dockGlassCol, vec3(0.95, 0.97, 1.0), 0.135)
+          : mix(dockGlassCol, vec3(0.07, 0.09, 0.15), 0.068);
         float pillTopRim =
-          (1.0 - smoothstep(0.0, 2.6, dropInward)) *
+          (1.0 - smoothstep(0.0, 2.4, dropInward)) *
           clamp(-dropRelW.y / max(1.0, dropHalfWarp.y), 0.0, 1.0);
         restPillCol = screenBlend(
           restPillCol,
           vec3(1.0),
-          pillTopRim * (uDark > 0.5 ? 0.16 : 0.28)
+          pillTopRim * (uDark > 0.5 ? 0.14 : 0.18)
         );
         vec4 activeGlyphRest = texture2D(uActiveTex, dockGlyphUV);
         restPillCol = mix(restPillCol, activeGlyphRest.rgb, activeGlyphRest.a);
@@ -456,26 +516,32 @@ export const FRAGMENT_SHADER_SOURCE = `
       if (lensBlend > 0.001) {
         vec2 dropGrad = sdRoundBoxGrad(dropRelW, dropHalfWarp, dropR);
         float dropSideWeight = pow(abs(dropGrad.x), 1.4);
+        vec2 dropRadial = dropRelW / max(length(dropRelW), 1.0);
+        vec2 dropDispAxis = normalize(dropGrad + dropRadial * 0.30);
 
-        // Layer 1 (Background/Dock under lifted droplet): crisp optical dome refraction + Cauchy dispersion.
-        float bgBevelH = min(dropHalfWarp.y * 0.68, 18.5);
-        vec2 bgShiftPx = vec2(
-          smoothGlassBevel(dropInward, 13.0 * refScale * uTrigger, bgBevelH),
-          smoothGlassBevel(dropInward, 11.0 * refScale * uTrigger, bgBevelH)
+        // Layer 1 (Background/Dock under lifted droplet): inward Snell fold reflection + vivid Cauchy dispersion.
+        float bgBevelH = min(dropHalfWarp.y * 0.65, 17.0);
+        float bgShiftPx = computeSnellFoldShift(dropInward, bgBevelH, 26.5 * refScale * uTrigger, 1.22);
+        vec2 dropZoomUV = -(dropRelW * invSize) * (0.030 * uTrigger);
+        vec2 bgCentreUV = baseUV - dropGrad * bgShiftPx * invSize + dropZoomUV;
+        float bgDispEnv = pow(1.0 - clamp(dropInward / 15.5, 0.0, 1.0), 1.60);
+        float bgAberrPx = bgDispEnv * 4.6 * dispScale * uTrigger;
+        vec3 bgDisp = sampleSpectralUnderLens(
+          bgCentreUV,
+          dropDispAxis * bgAberrPx * invSize,
+          dockHalfSize,
+          dockR,
+          bgDispEnv * uTrigger
         );
-        vec2 dropZoomUV = -(dropRelW * invSize) * (0.026 * uTrigger);
-        vec2 bgCentreUV = baseUV + dropGrad * bgShiftPx * invSize + dropZoomUV;
-        float bgDispEnv = pow(1.0 - clamp(dropInward / 16.5, 0.0, 1.0), 1.45);
-        float bgAberrPx = bgDispEnv * 5.0 * dispScale * uTrigger;
-        vec3 bgDisp = sampleSpectralUnderLens(bgCentreUV, dropGrad * bgAberrPx * invSize, dockHalfSize, dockR);
-        vec3 bgCol = applyTintedGlassVeil(bgDisp, dropInward, 14.5, uTrigger);
+        vec3 bgCol = applyTintedGlassVeil(bgDisp, dropInward, 13.5, uTrigger);
 
-        // Layer 2 (Foreground menu icons & labels): monotonic inward bending + high-contrast dispersion.
-        float fgBevelH = min(dropHalfWarp.y * 0.66, 17.5);
-        float fgShiftPx = smoothGlassBevel(dropInward, 5.8 * refScale * uTrigger, fgBevelH);
-        vec2 fgCentreUV = baseUV - dropGrad * fgShiftPx * invSize + dropZoomUV * 0.45;
-        float fgDispEnv = pow(1.0 - clamp(dropInward / 14.5, 0.0, 1.0), 1.42);
-        float fgAberrPx = fgDispEnv * 4.2 * dispScale * uTrigger;
+        // Layer 2 (Foreground menu icons & labels): crisp inward bending + controlled prism dispersion
+        // so sliced CJK strokes show clean chromatic fringes without detaching into wide color smears.
+        float fgBevelH = min(dropHalfWarp.y * 0.62, 16.0);
+        float fgShiftPx = smoothGlassBevel(dropInward, 4.6 * refScale * uTrigger, fgBevelH);
+        vec2 fgCentreUV = baseUV - dropGrad * fgShiftPx * invSize + dropZoomUV * 0.40;
+        float fgDispEnv = pow(1.0 - clamp(dropInward / 13.0, 0.0, 1.0), 1.55);
+        float fgAberrPx = fgDispEnv * 2.4 * dispScale * uTrigger;
         vec3 lensCol = compositeSpectralGlyph(
           bgCol,
           fgCentreUV,
@@ -489,22 +555,26 @@ export const FRAGMENT_SHADER_SOURCE = `
         vec2 dropKeyDir = normalize(vec2(-0.74 + velTilt, -0.67));
         lensCol = applyGlassReflections(
           lensCol,
-          baseUV,
+          bgDisp,
           dropGrad,
           dropInward,
           bgBevelH,
           dropKeyDir,
           1.35 * uTrigger,
-          (uDark > 0.5 ? 0.48 : 0.38) * uTrigger,
+          (uDark > 0.5 ? 0.52 : 0.42) * uTrigger,
           1.15 * uTrigger,
           px
         );
 
         float dropEdge = (1.0 - smoothstep(0.0, 1.45 * px, abs(dDrop))) * uTrigger;
-        vec3 dropEdgeCol = uDark > 0.5 ? vec3(0.84, 0.90, 1.0) : vec3(0.28, 0.32, 0.40);
+        vec3 dropEdgeCol = mix(
+          uDark > 0.5 ? vec3(0.84, 0.90, 1.0) : vec3(0.30, 0.34, 0.42),
+          boostSaturation(bgDisp, 1.45),
+          uDark > 0.5 ? 0.40 : 0.32
+        );
         float dropEdgeAlpha = uDark > 0.5
-          ? mix(0.24, 0.40, dropSideWeight)
-          : mix(0.18, 0.30, dropSideWeight);
+          ? mix(0.26, 0.42, dropSideWeight)
+          : mix(0.20, 0.32, dropSideWeight);
         lensCol = mix(lensCol, dropEdgeCol, dropEdge * dropEdgeAlpha);
 
         finalDropCol = mix(restPillCol, lensCol, lensBlend);

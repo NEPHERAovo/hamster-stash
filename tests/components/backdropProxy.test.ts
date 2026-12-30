@@ -28,9 +28,11 @@ function createMockCanvasContext() {
     arc: vi.fn(),
     fill: vi.fn(),
     stroke: vi.fn(),
+    setLineDash: vi.fn(),
     clip: vi.fn(),
     drawImage: vi.fn(),
     fillText: vi.fn(),
+    translate: vi.fn(),
     getImageData: vi.fn(() => ({
       data: new Uint8ClampedArray([240, 244, 250, 255, 240, 244, 250, 255]),
     })),
@@ -309,5 +311,214 @@ describe('paintBackdropStrip', () => {
     expect(pausedSwitch.captured).toBe(false);
     expect(pausedSwitch.scaleY).toBe(initial.scaleY);
     expect(pausedSwitch.offsetY).toBe(initial.offsetY);
+  });
+
+  it('tracks tab switch transitions with lightweight strip slices, waits for new scroll root, and fades smoothly', () => {
+    const tabA = document.createElement('div');
+    tabA.className = 'main-scroll-content';
+    const tabB = document.createElement('div');
+    tabB.className = 'main-scroll-content';
+    const dockShell = document.createElement('div');
+    dockShell.id = 'dock-shell';
+    document.body.appendChild(tabA);
+    document.body.appendChild(dockShell);
+
+    const rootRect = {
+      left: 0,
+      top: 0,
+      right: 390,
+      bottom: 844,
+      width: 390,
+      height: 844,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    };
+    const emptyRect = { ...rootRect, width: 0, height: 0, right: 0, bottom: 0 };
+    vi.spyOn(tabA, 'getBoundingClientRect').mockReturnValue(rootRect);
+    vi.spyOn(tabB, 'getBoundingClientRect').mockReturnValue(emptyRect);
+
+    const backdropCanvas = document.createElement('canvas');
+    const backdropCtx = createMockCanvasContext();
+    const sliceCanvas = document.createElement('canvas');
+    const sliceCtx = createMockCanvasContext();
+    const band = createDockBackdropBandState();
+    const timing = {
+      dirty: true,
+      trackUntil: 0,
+      scrollTrackUntil: 0,
+      pauseUntil: 0,
+      settleCaptureAt: 0,
+      lastPassiveCapture: 0,
+      luma: 0.92,
+      switchStartAt: 0,
+      transitionUntil: 0,
+      lastTransitionCapture: 0,
+      transitionFadeStart: 0,
+      awaitingNewRoot: null as HTMLElement | null,
+    };
+    const rect = { left: 40, top: 720, width: 276, height: 58 };
+
+    const init = sampleDockBackdropFrame({
+      now: 100,
+      rect,
+      padX: 24,
+      padY: 20,
+      isDark: false,
+      dockShell,
+      backdropCanvas,
+      backdropCtx,
+      sliceCanvas,
+      sliceCtx,
+      band,
+      timing,
+      canCapture: true,
+    });
+    expect(init.captured).toBe(true);
+    expect(init.backdropMix).toBe(1);
+
+    // Begin tab switch while tabA is still hiding and tabB hasn't mounted yet.
+    timing.switchStartAt = 200;
+    timing.transitionFadeStart = 0;
+    timing.awaitingNewRoot = band.scrollRoot;
+    timing.pauseUntil = 245;
+    timing.transitionUntil = 660;
+    timing.settleCaptureAt = 660;
+    timing.dirty = true;
+    vi.spyOn(tabA, 'getBoundingClientRect').mockReturnValue(emptyRect);
+
+    const awaitingMount = sampleDockBackdropFrame({
+      now: 260,
+      rect,
+      padX: 24,
+      padY: 20,
+      isDark: false,
+      dockShell,
+      backdropCanvas,
+      backdropCtx,
+      sliceCanvas,
+      sliceCtx,
+      band,
+      timing,
+      canCapture: true,
+    });
+    expect(awaitingMount.captured).toBe(false);
+    expect(awaitingMount.backdropMix).toBe(0);
+
+    // Mount tabB: should capture cheap strip slice (dstY: 0), NOT full 818px band, and start fade-in.
+    document.body.appendChild(tabB);
+    vi.spyOn(tabB, 'getBoundingClientRect').mockReturnValue(rootRect);
+    const firstStrip = sampleDockBackdropFrame({
+      now: 270,
+      rect,
+      padX: 24,
+      padY: 20,
+      isDark: false,
+      dockShell,
+      backdropCanvas,
+      backdropCtx,
+      sliceCanvas,
+      sliceCtx,
+      band,
+      timing,
+      canCapture: true,
+    });
+    expect(firstStrip.captured).toBe(true);
+    expect(firstStrip.fullUpload).toBe(false);
+    expect(firstStrip.sliceUploads).toHaveLength(1);
+    expect(firstStrip.sliceUploads[0].dstY).toBe(0);
+    expect(firstStrip.offsetY).toBe(0);
+
+    // Mid fade-in between strip intervals: smoothly ramps backdropMix without recapturing.
+    const midFade = sampleDockBackdropFrame({
+      now: 340,
+      rect,
+      padX: 24,
+      padY: 20,
+      isDark: false,
+      dockShell,
+      backdropCanvas,
+      backdropCtx,
+      sliceCanvas,
+      sliceCtx,
+      band,
+      timing,
+      canCapture: true,
+    });
+    expect(midFade.captured).toBe(true);
+    expect(midFade.fullUpload).toBe(false);
+    expect(midFade.backdropMix).toBeGreaterThan(0.4);
+    expect(midFade.backdropMix).toBeLessThan(1);
+
+    // At settleCaptureAt: promotes cleanly to full Ring Buffer band.
+    const settled = sampleDockBackdropFrame({
+      now: 665,
+      rect,
+      padX: 24,
+      padY: 20,
+      isDark: false,
+      dockShell,
+      backdropCanvas,
+      backdropCtx,
+      sliceCanvas,
+      sliceCtx,
+      band,
+      timing,
+      canCapture: true,
+    });
+    expect(settled.captured).toBe(true);
+    expect(settled.fullUpload).toBe(true);
+    expect(settled.backdropMix).toBe(1);
+  });
+
+  it('paints viewBox chart SVGs with bars, polylines, labels, and per-shape opacity', () => {
+    const scrollRoot = document.createElement('div');
+    scrollRoot.className = 'main-scroll-content';
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 360 144');
+    const bar = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+    bar.setAttribute('x', '200');
+    bar.setAttribute('y', '20');
+    bar.setAttribute('width', '20');
+    bar.setAttribute('height', '90');
+    bar.setAttribute('rx', '4');
+    bar.style.fill = 'rgb(189, 88, 64)';
+    bar.style.opacity = '0.45';
+    const line = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+    line.setAttribute('points', '40,100 120,80 210,30');
+    line.style.fill = 'none';
+    line.style.stroke = 'rgb(90, 96, 110)';
+    const label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+    label.setAttribute('x', '210');
+    label.setAttribute('y', '136');
+    label.style.fill = 'rgb(17, 19, 24)';
+    label.textContent = '12月';
+    svg.appendChild(bar);
+    svg.appendChild(line);
+    svg.appendChild(label);
+    scrollRoot.appendChild(svg);
+    document.body.appendChild(scrollRoot);
+
+    const rect = {
+      left: 16,
+      top: 700,
+      right: 376,
+      bottom: 844,
+      width: 360,
+      height: 144,
+      x: 16,
+      y: 700,
+      toJSON: () => ({}),
+    };
+    vi.spyOn(scrollRoot, 'getBoundingClientRect').mockReturnValue(rect);
+    vi.spyOn(svg, 'getBoundingClientRect').mockReturnValue(rect);
+
+    const canvas = document.createElement('canvas');
+    const ctx = createMockCanvasContext();
+    paintBackdropStrip(canvas, ctx, { left: 0, top: 720, width: 390, height: 98 }, false, null);
+
+    expect(ctx.roundRect).toHaveBeenCalledWith(200, 20, 20, 90, 4);
+    expect(ctx.stroke).toHaveBeenCalled();
+    expect(ctx.fillText).toHaveBeenCalledWith('12月', 210, 136);
   });
 });
