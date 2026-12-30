@@ -148,6 +148,28 @@ export const FRAGMENT_SHADER_SOURCE = `
     return mix(neutral, raw, clamp(uBackdropMix, 0.0, 1.0));
   }
 
+  // Single-pass 13-tap isotropic Gaussian blur applied exclusively inside the resting active pill
+  // (~25% of dock area) to produce a soft frosted button backdrop with zero extra FBO passes.
+  vec3 sampleSoftPillBackdrop(vec2 uv, vec2 invSize) {
+    vec2 r1 = vec2(2.4) * invSize;
+    vec2 r2 = vec2(5.2) * invSize;
+    vec2 d2 = r2 * 0.7071;
+    vec3 acc = sampleSharpBackdrop(uv) * 0.16;
+    acc += sampleSharpBackdrop(uv + vec2(r1.x, r1.y)) * 0.095;
+    acc += sampleSharpBackdrop(uv + vec2(-r1.x, r1.y)) * 0.095;
+    acc += sampleSharpBackdrop(uv + vec2(r1.x, -r1.y)) * 0.095;
+    acc += sampleSharpBackdrop(uv + vec2(-r1.x, -r1.y)) * 0.095;
+    acc += sampleSharpBackdrop(uv + vec2(r2.x, 0.0)) * 0.06;
+    acc += sampleSharpBackdrop(uv + vec2(-r2.x, 0.0)) * 0.06;
+    acc += sampleSharpBackdrop(uv + vec2(0.0, r2.y)) * 0.06;
+    acc += sampleSharpBackdrop(uv + vec2(0.0, -r2.y)) * 0.06;
+    acc += sampleSharpBackdrop(uv + vec2(d2.x, d2.y)) * 0.055;
+    acc += sampleSharpBackdrop(uv + vec2(-d2.x, d2.y)) * 0.055;
+    acc += sampleSharpBackdrop(uv + vec2(d2.x, -d2.y)) * 0.055;
+    acc += sampleSharpBackdrop(uv + vec2(-d2.x, -d2.y)) * 0.055;
+    return acc;
+  }
+
   vec3 applyTintedGlassVeil(
     vec3 transmittedCol,
     float inward,
@@ -160,22 +182,22 @@ export const FRAGMENT_SHADER_SOURCE = `
     vec3 vibrant = boostSaturation(transmittedCol, satLevel);
 
     if (uDark > 0.5) {
-      vec3 compressed = mix(vibrant, vec3(0.115, 0.128, 0.168), 0.12 * edgeClarity);
+      vec3 compressed = mix(vibrant, vec3(0.115, 0.128, 0.168), 0.18 * edgeClarity);
       vec3 restTint = vec3(0.100, 0.112, 0.150);
       vec3 activeTint = vec3(0.165, 0.186, 0.244);
       vec3 veilCol = mix(restTint, activeTint, glowEase);
-      float baseAlpha = mix(0.24, 0.58, edgeClarity);
-      float lensAlpha = mix(0.06, 0.24, edgeClarity);
+      float baseAlpha = mix(0.40, 0.72, edgeClarity);
+      float lensAlpha = mix(0.10, 0.30, edgeClarity);
       float veilAlpha = mix(baseAlpha, lensAlpha, lensClarity);
       return clamp(mix(compressed, veilCol, veilAlpha), 0.0, 1.0);
     }
 
-    vec3 compressed = mix(vibrant, vec3(0.968, 0.974, 0.990), 0.12 * edgeClarity);
-    vec3 restVeil = vec3(0.958, 0.966, 0.984);
-    vec3 activeVeil = vec3(0.982, 0.988, 0.998);
+    vec3 compressed = mix(vibrant, vec3(0.972, 0.978, 0.992), 0.18 * edgeClarity);
+    vec3 restVeil = vec3(0.966, 0.972, 0.986);
+    vec3 activeVeil = vec3(0.984, 0.990, 0.998);
     vec3 veilCol = mix(restVeil, activeVeil, glowEase);
-    float baseAlpha = mix(0.26, 0.58, edgeClarity);
-    float lensAlpha = mix(0.05, 0.20, edgeClarity);
+    float baseAlpha = mix(0.42, 0.72, edgeClarity);
+    float lensAlpha = mix(0.10, 0.28, edgeClarity);
     float veilAlpha = mix(baseAlpha, lensAlpha, lensClarity);
     return clamp(mix(compressed, veilCol, veilAlpha), 0.0, 1.0);
   }
@@ -393,6 +415,7 @@ export const FRAGMENT_SHADER_SOURCE = `
 
     vec3 dockGlassCol = vec3(0.0);
     vec3 dockFinalCol = vec3(0.0);
+    vec2 dockCenterUV = baseUV;
     if (dockFinalAlpha > 0.001 || (dropMask > 0.001 && lensBlend < 0.999)) {
       vec2 dockGrad = sdRoundBoxGrad(dockRel, dockHalfSize, dockR);
       float dockSideWeight = pow(abs(dockGrad.x), 1.5);
@@ -406,7 +429,7 @@ export const FRAGMENT_SHADER_SOURCE = `
       float tangentSign = dot(dockRel, dockTangent) / max(dockHalfSize.x, 1.0);
       vec2 dockFlarePx = -dockTangent * tangentSign * 3.2 * dockFlareMask;
       vec2 dockZoomUV = -(dockRel * invSize) * 0.016;
-      vec2 dockCenterUV = clamp(
+      dockCenterUV = clamp(
         baseUV + (-dockGrad * dockShiftPx + dockFlarePx) * invSize + dockZoomUV,
         0.002,
         0.998
@@ -460,9 +483,11 @@ export const FRAGMENT_SHADER_SOURCE = `
 
       vec3 restPillCol = vec3(0.0);
       if (lensBlend < 0.999) {
+        vec3 blurredPillBg = sampleSoftPillBackdrop(dockCenterUV, invSize);
+        vec3 blurredPillGlass = applyTintedGlassVeil(blurredPillBg, dockInward, 13.5, 0.0);
         restPillCol = uDark > 0.5
-          ? mix(dockGlassCol, vec3(0.95, 0.97, 1.0), 0.135)
-          : mix(dockGlassCol, vec3(0.07, 0.09, 0.15), 0.068);
+          ? mix(blurredPillGlass, vec3(0.95, 0.97, 1.0), 0.14)
+          : mix(blurredPillGlass, vec3(0.07, 0.09, 0.15), 0.068);
         float pillTopRim =
           (1.0 - smoothstep(0.0, 2.4, dropInward)) *
           clamp(-dropRelW.y / max(1.0, dropHalfWarp.y), 0.0, 1.0);

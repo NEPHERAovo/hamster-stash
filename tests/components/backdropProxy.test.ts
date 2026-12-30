@@ -521,4 +521,78 @@ describe('paintBackdropStrip', () => {
     expect(ctx.stroke).toHaveBeenCalled();
     expect(ctx.fillText).toHaveBeenCalledWith('12月', 210, 136);
   });
+
+  it('paints offscreen Ring Buffer slices below viewport-clipped scroll container bottom', () => {
+    const scrollRoot = document.createElement('div');
+    scrollRoot.className = 'main-scroll-content';
+    const contentWrap = document.createElement('div');
+    const farCard = document.createElement('div');
+    farCard.style.backgroundColor = 'rgb(255, 255, 255)';
+    const farLabel = document.createElement('span');
+    farLabel.textContent = '二屏账单';
+    farCard.appendChild(farLabel);
+    contentWrap.appendChild(farCard);
+    scrollRoot.appendChild(contentWrap);
+    document.body.appendChild(scrollRoot);
+
+    // Scroll container is clipped to viewport height (bottom = 844), while scrolled child
+    // sits below the viewport (top = 920, bottom = 1000) for Ring Buffer pre-paint slice.
+    vi.spyOn(scrollRoot, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 56,
+      right: 390,
+      bottom: 844,
+      width: 390,
+      height: 788,
+      x: 0,
+      y: 56,
+      toJSON: () => ({}),
+    });
+    vi.spyOn(contentWrap, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: -600,
+      right: 390,
+      bottom: 1800,
+      width: 390,
+      height: 2400,
+      x: 0,
+      y: -600,
+      toJSON: () => ({}),
+    });
+    vi.spyOn(farCard, 'getBoundingClientRect').mockReturnValue({
+      left: 16,
+      top: 920,
+      right: 374,
+      bottom: 1000,
+      width: 358,
+      height: 80,
+      x: 16,
+      y: 920,
+      toJSON: () => ({}),
+    });
+    vi.spyOn(farLabel, 'getBoundingClientRect').mockReturnValue({
+      left: 28,
+      top: 940,
+      right: 120,
+      bottom: 964,
+      width: 92,
+      height: 24,
+      x: 28,
+      y: 940,
+      toJSON: () => ({}),
+    });
+
+    const canvas = document.createElement('canvas');
+    const ctx = createMockCanvasContext();
+    paintBackdropStrip(
+      canvas,
+      ctx,
+      { left: 16, top: 880, width: 324, height: 180 },
+      false,
+      null,
+      { scrollRoot }
+    );
+
+    expect(ctx.fillText).toHaveBeenCalledWith('二屏账单', expect.any(Number), expect.any(Number), expect.any(Number));
+  });
 });

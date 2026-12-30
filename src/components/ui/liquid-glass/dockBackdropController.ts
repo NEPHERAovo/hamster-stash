@@ -297,7 +297,8 @@ export function sampleDockBackdropFrame(
             height: alignedStripH,
           },
           isDark,
-          dockShell
+          dockShell,
+          { scrollRoot: activeScrollRoot }
         );
         timing.luma = sample.luma;
         timing.dirty = false;
@@ -383,9 +384,15 @@ export function sampleDockBackdropFrame(
       const deficitCss = needExtendBottom
         ? Math.max(0, leadMargin + 168 - botRunway)
         : Math.max(0, leadMargin + 168 - topRunway);
+      const visibleDeficitCss = needExtendBottom
+        ? Math.max(0, 24 - botRunway)
+        : Math.max(0, 24 - topRunway);
 
       if (deficitCss > 0 && deficitCss < alignedBandHeight - canvasH) {
-        const clampedCss = Math.min(deficitCss, MAX_SLICE_CSS_PER_FRAME);
+        const clampedCss = Math.min(
+          alignedBandHeight - canvasH - 4,
+          Math.max(visibleDeficitCss, Math.min(deficitCss, MAX_SLICE_CSS_PER_FRAME))
+        );
         const stepPx = Math.max(2, Math.min(pixelH - 2, Math.ceil(clampedCss * proxyScale)));
         const stepCss = stepPx / proxyScale;
 
@@ -417,7 +424,7 @@ export function sampleDockBackdropFrame(
             },
             isDark,
             dockShell,
-            { skipTextRange: fastFlick }
+            { skipTextRange: fastFlick, scrollRoot: activeScrollRoot }
           );
           timing.luma = sample.luma;
           sliceUploads.push({ dstY: segDstRow, canvas: segCanvas });
@@ -528,7 +535,8 @@ export function sampleDockBackdropFrame(
         height: alignedBandHeight,
       },
       isDark,
-      dockShell
+      dockShell,
+      { scrollRoot: activeScrollRoot }
     );
 
     const originDocY = currentScrollTop + bandTopViewport;

@@ -15,6 +15,7 @@ export interface BackdropPaintOptions {
   dirtyViewportTop?: number;
   dirtyViewportBottom?: number;
   skipTextRange?: boolean;
+  scrollRoot?: HTMLElement | null;
 }
 
 const MAX_TRAVERSE_NODES = 360;
@@ -101,6 +102,8 @@ export function findVisibleScrollRoot(strip: StripRect, excludeEl: HTMLElement |
   const candidates = document.querySelectorAll<HTMLElement>('.main-scroll-content');
   let best: HTMLElement | null = null;
   let bestArea = 0;
+  let horizFallback: HTMLElement | null = null;
+  let bestHorizOverlap = 0;
 
   for (const el of candidates) {
     if (excludeEl && (el === excludeEl || excludeEl.contains(el))) continue;
@@ -113,10 +116,13 @@ export function findVisibleScrollRoot(strip: StripRect, excludeEl: HTMLElement |
     if (area > bestArea) {
       bestArea = area;
       best = el;
+    } else if (ix > bestHorizOverlap) {
+      bestHorizOverlap = ix;
+      horizFallback = el;
     }
   }
 
-  return best ?? document.getElementById('root');
+  return best ?? horizFallback ?? document.getElementById('root');
 }
 
 function paintSvgElement(
@@ -479,7 +485,10 @@ export function paintBackdropStrip(
 
   paintModernViewportBackground(ctx, strip, isDark);
 
-  const root = findVisibleScrollRoot(strip, excludeEl);
+  const root =
+    opts?.scrollRoot && opts.scrollRoot.isConnected
+      ? opts.scrollRoot
+      : findVisibleScrollRoot(strip, excludeEl);
   if (!sharedTextRange && typeof document !== 'undefined' && typeof document.createRange === 'function') {
     sharedTextRange = document.createRange();
   }
@@ -501,12 +510,15 @@ export function paintBackdropStrip(
         return;
       }
 
+      const isScrollRoot = el === root;
       const rect = el.getBoundingClientRect();
+      // Scroll containers have viewport-clipped getBoundingClientRect() height while their
+      // children extend far beyond the viewport; never vertically cull the scroll root itself
+      // so offscreen Ring Buffer slices above/below the viewport paint all scrolled content.
       if (
         rect.width <= 0 ||
         rect.height <= 0 ||
-        rect.bottom < activeTop ||
-        rect.top > activeBottom ||
+        (!isScrollRoot && (rect.bottom < activeTop || rect.top > activeBottom)) ||
         rect.right < strip.left ||
         rect.left > stripRight
       ) {
