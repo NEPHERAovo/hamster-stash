@@ -239,10 +239,10 @@ export const DatePickerSubViews: React.FC<DatePickerSubViewsProps> = ({
                 'relative flex h-8 w-full cursor-pointer items-center justify-center font-mono text-xs transition-all duration-150',
                 isHighlighted &&
                   'bg-(--btn-primary-bg) font-bold text-(--btn-primary-fg) shadow-2xs hover:opacity-95',
-                isHighlighted && isRangeStart && isRangeEnd && 'rounded-(--radius-sm)',
+                isHighlighted && isRangeStart && isRangeEnd && 'date-picker-calendar-day rounded-(--radius-sm)',
                 isHighlighted && isRangeStart && !isRangeEnd && 'rounded-l-(--radius-sm)',
                 isHighlighted && isRangeEnd && !isRangeStart && 'rounded-r-(--radius-sm)',
-                isHighlighted && isSelected && 'rounded-(--radius-sm)',
+                isHighlighted && isSelected && 'date-picker-calendar-day rounded-(--radius-sm)',
                 !isHighlighted &&
                   isInRange &&
                   'bg-(--paper-sunken) font-medium text-(--ink-solid)',

@@ -29,19 +29,50 @@
 
 /* 3D Cylindrical UIPickerView Glass Wheel (no nested backdrop-filter over moving items for 60/120fps iOS scroll) */
 [data-ui-style="modern"] .time-wheel-shell {
-  border-radius: 20px;
-  border-color: var(--lg-rim-border);
-  background: var(--lg-surface-rest);
-  box-shadow: var(--lg-rim-specular);
+  border-radius: var(--surface-card-radius);
+  border: none;
+  background: transparent;
+  box-shadow: none;
   contain: layout paint;
 }
 
 [data-ui-style="modern"] .time-wheel-lens {
-  inset-inline: 8px;
+  inset-inline: 4px;
   border-radius: 9999px;
-  border: 0.5px solid var(--lg-rim-border);
-  background: var(--lg-pill-rest);
-  box-shadow: var(--lg-rim-specular-strong), var(--lg-shadow-lens);
+  border: none;
+  background: var(--paper-sunken);
+  box-shadow: none;
+}
+
+[data-ui-style="modern"] .date-picker-modal {
+  border-radius: var(--sheet-modal-radius);
+  border: none;
+  box-shadow: var(--shadow-lg);
+}
+
+[data-ui-style="modern"] .date-picker-divider {
+  border-color: transparent;
+}
+
+[data-ui-style="modern"] .date-picker-calendar-day {
+  width: 2rem;
+  margin-inline: auto;
+  border-radius: 9999px;
+}
+
+[data-ui-style="modern"] .date-picker-modal .paper-icon-btn {
+  border-radius: 9999px;
+  background: transparent;
+  color: var(--ink-secondary);
+}
+
+[data-ui-style="modern"] .date-picker-modal .paper-icon-btn:active {
+  background: var(--paper-sunken);
+}
+
+[data-ui-style="modern"] .summary-card-divider {
+  border-top-color: transparent;
+  padding-top: 2px;
 }
 
 /* Liquid Glass Segmented Control (UISegmentedControl) */
@@ -50,28 +81,28 @@
 }
 
 [data-ui-style="modern"] .seg-toggle-track {
-  border-color: var(--lg-rim-border);
-  background: var(--lg-surface-rest);
-  box-shadow: var(--lg-rim-specular);
-  transition: background-color 280ms ease, transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  border-color: transparent;
+  background: var(--paper-sunken);
+  box-shadow: none;
+  transition: background-color 240ms ease, transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 [data-ui-style="modern"] .seg-toggle-track[data-pressed="true"] {
-  background: var(--lg-surface-active);
-  transform: scale(1.012);
+  background: var(--lg-surface-rest);
+  transform: scale(1.01);
 }
 
 [data-ui-style="modern"] .seg-toggle-thumb {
   display: block;
-  background: var(--lg-pill-rest);
-  border: 0.5px solid var(--lg-rim-border);
-  box-shadow: var(--lg-rim-specular-strong), var(--lg-shadow-lens);
+  background: var(--paper-sheet);
+  border: none;
+  box-shadow: 0 2px 6px rgba(18, 26, 52, 0.08);
   transition: background-color 200ms ease, box-shadow 200ms ease;
 }
 
 [data-ui-style="modern"] .seg-toggle-thumb[data-pressed="true"] {
   background: var(--lg-pill-lifted);
-  box-shadow: var(--lg-rim-specular-strong), 0 8px 20px -4px rgba(18, 26, 52, 0.18);
+  box-shadow: 0 4px 12px -2px rgba(18, 26, 52, 0.14);
 }
 
 [data-ui-style="modern"] .seg-toggle-item[data-selected="true"] {
@@ -135,16 +166,16 @@
 
 /* Liquid Glass Floating Search Pill (UISearchBar — no transform on focus to prevent iOS Safari caret offset) */
 [data-ui-style="modern"] .liquid-search-field {
-  border-color: var(--lg-rim-border);
-  background: var(--lg-surface-rest);
-  box-shadow: var(--lg-rim-specular);
-  transition: background-color 220ms ease, border-color 200ms ease, box-shadow 220ms ease;
+  border-color: transparent;
+  background: var(--paper-sunken);
+  box-shadow: none;
+  transition: background-color 200ms ease, box-shadow 200ms ease;
 }
 
 [data-ui-style="modern"] .liquid-search-field:focus-within {
-  border-color: var(--lg-rim-border);
-  background: var(--lg-surface-active);
-  box-shadow: var(--lg-rim-specular-strong), var(--lg-shadow-float);
+  border-color: transparent;
+  background: var(--paper-sheet);
+  box-shadow: 0 2px 10px -2px rgba(18, 26, 52, 0.06);
 }
 
 [data-ui-style="modern"] .liquid-search-field:focus-within .liquid-search-icon {
@@ -196,18 +227,16 @@
 
 [data-ui-style="modern"] .page-header-bar .paper-icon-btn {
   border-radius: 9999px;
-  border-color: var(--lg-rim-border);
-  background: var(--lg-surface-rest);
-  box-shadow: var(--lg-rim-specular), 0 2px 8px -2px rgba(18, 26, 52, 0.08);
-  transition: transform 220ms cubic-bezier(0.22, 1.25, 0.36, 1),
-    background-color 200ms ease,
-    box-shadow 200ms ease;
+  border-color: transparent;
+  background: var(--paper-sunken);
+  box-shadow: none;
+  transition: transform 200ms cubic-bezier(0.22, 1.25, 0.36, 1),
+    background-color 180ms ease;
 }
 
 [data-ui-style="modern"] .page-header-bar .paper-icon-btn:active {
   transform: scale(0.92);
-  background: var(--lg-surface-active);
-  box-shadow: var(--lg-rim-specular-strong), var(--lg-shadow-lens);
+  background: var(--lg-surface-rest);
 }
 
 /* Liquid Glass Popover Menu (UIMenu / PaperSelect) */

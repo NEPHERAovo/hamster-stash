@@ -495,8 +495,8 @@ export const PaperDatePickerModal: React.FC<PaperDatePickerModalProps> = ({
         aria-hidden="true"
       />
 
-      <div className="paper-card relative flex max-h-[90dvh] w-full max-w-sm flex-col overflow-hidden rounded-(--radius-md) border border-(--rule-hairline) bg-(--paper-sheet) p-4 shadow-xl select-none sm:p-5">
-        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-dashed border-(--rule-hairline)/60 pb-2.5">
+      <div className="paper-card date-picker-modal relative flex max-h-[90dvh] w-full max-w-sm flex-col overflow-hidden rounded-(--radius-md) border border-(--rule-hairline) bg-(--paper-sheet) p-4 shadow-(--shadow-lg) select-none sm:p-5">
+        <div className="date-picker-divider flex shrink-0 items-center justify-between gap-2 border-b border-dashed border-(--rule-hairline)/60 pb-2.5">
           {renderHeaderLeft()}
 
           <div className="flex shrink-0 items-center gap-1">
@@ -580,7 +580,7 @@ export const PaperDatePickerModal: React.FC<PaperDatePickerModalProps> = ({
           )}
         </div>
 
-        <div className="mt-3.5 flex shrink-0 items-center gap-2 border-t border-dashed border-(--rule-hairline)/60 pt-3">
+        <div className="date-picker-divider mt-3.5 flex shrink-0 items-center gap-2 border-t border-dashed border-(--rule-hairline)/60 pt-3">
           <PaperButton
             type="button"
             variant="sunken"

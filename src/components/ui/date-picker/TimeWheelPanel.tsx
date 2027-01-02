@@ -557,7 +557,7 @@ export const TimeWheelPanel: React.FC<TimeWheelPanelProps> = ({
   );
 
   return (
-    <div className="mt-3.5 border-t border-(--rule-hairline)/60 pt-2.5">
+    <div className="date-picker-divider mt-3.5 border-t border-dashed border-(--rule-hairline)/60 pt-2.5">
       <div className="no-scrollbar flex items-center gap-1 overflow-x-auto pb-2 select-none">
         {['现在', '08:00', '12:00', '18:00', '20:00'].map((preset) => (
           <button
