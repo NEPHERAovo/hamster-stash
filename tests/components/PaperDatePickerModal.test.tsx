@@ -476,6 +476,46 @@ describe('PaperDatePickerModal', () => {
     expect(handleChange).toHaveBeenCalledWith('2026-11-15 07:30');
   });
 
+  it('syncs wheel selection when presets are clicked after mount scroll and does not capture pointer on tap', () => {
+    const handleChange = vi.fn();
+
+    render(
+      <PaperDatePickerModal
+        isOpen={true}
+        onClose={vi.fn()}
+        mode="datetime"
+        value="2026-11-15 13:13"
+        onChange={handleChange}
+      />
+    );
+
+    const h13 = screen.getByRole('button', { name: '13时' });
+    const hourContainer = h13.closest('.overflow-y-auto') as HTMLElement;
+    expect(hourContainer).toBeInTheDocument();
+
+    const setPointerCapture = vi.fn();
+    hourContainer.setPointerCapture = setPointerCapture;
+
+    // Simulate browser firing async scroll event from mount scrollTop = 13 * 32
+    fireEvent.scroll(hourContainer, { target: { scrollTop: 13 * 32 } });
+
+    // Clicking preset 08:00 must still move the wheel active item
+    fireEvent.click(screen.getByRole('button', { name: '08:00' }));
+    expect(screen.getByRole('button', { name: '08时' })).toHaveAttribute('data-selected', 'true');
+    expect(screen.getByRole('button', { name: '00分' })).toHaveAttribute('data-selected', 'true');
+
+    // Tapping an item without dragging must not call setPointerCapture on pointerDown
+    const h09 = screen.getByRole('button', { name: '09时' });
+    fireEvent.pointerDown(h09, { pointerId: 1, clientY: 100 });
+    expect(setPointerCapture).not.toHaveBeenCalled();
+    fireEvent.pointerUp(h09, { pointerId: 1, clientY: 100 });
+    fireEvent.click(h09);
+    expect(h09).toHaveAttribute('data-selected', 'true');
+
+    fireEvent.click(screen.getByRole('button', { name: '确定' }));
+    expect(handleChange).toHaveBeenCalledWith('2026-11-15 09:00');
+  });
+
   it('closes on cancel button click and backdrop click', () => {
     const handleClose = vi.fn();
 

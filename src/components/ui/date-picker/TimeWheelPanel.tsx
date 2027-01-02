@@ -51,6 +51,8 @@ const TimeWheelColumn: React.FC<TimeWheelColumnProps> = ({
   const styledCenterIdxRef = useRef(selectedIndex);
   const lastHapticIdxRef = useRef(selectedIndex);
   const frozenScrollTopRef = useRef(selectedIndex * TIME_ITEM_HEIGHT);
+  const ignoreScrollTopRef = useRef<number | null>(null);
+  const lastEmittedValueRef = useRef<string | null>(null);
   const visibleRangeRef = useRef<[number, number]>([0, items.length - 1]);
   const dragRafRef = useRef<number | null>(null);
   const releaseBoostRef = useRef<(() => void) | null>(null);
@@ -139,6 +141,7 @@ const TimeWheelColumn: React.FC<TimeWheelColumnProps> = ({
       const container = containerRef.current;
       frozenScrollTopRef.current = clamped;
       if (container && Math.abs(container.scrollTop - clamped) > 0.25) {
+        ignoreScrollTopRef.current = clamped;
         container.scrollTop = clamped;
       }
       applyCylinderProjection(clamped, true, false);
@@ -156,6 +159,7 @@ const TimeWheelColumn: React.FC<TimeWheelColumnProps> = ({
       if (commitChange) {
         const nextVal = items[centerIdx];
         if (nextVal && nextVal !== selectedValueRef.current) {
+          lastEmittedValueRef.current = nextVal;
           onChangeRef.current(nextVal);
         }
       }
@@ -203,6 +207,7 @@ const TimeWheelColumn: React.FC<TimeWheelColumnProps> = ({
           const boundVal = items[boundIdx];
           if (boundVal && boundVal !== selectedValueRef.current) {
             activeIdxRef.current = boundIdx;
+            lastEmittedValueRef.current = boundVal;
             onChangeRef.current(boundVal);
           }
         } else if (!outOfBounds && Math.abs(ph.vel) < 95) {
@@ -215,6 +220,7 @@ const TimeWheelColumn: React.FC<TimeWheelColumnProps> = ({
           const snappedVal = items[snappedIdx];
           if (snappedVal && snappedVal !== selectedValueRef.current) {
             activeIdxRef.current = snappedIdx;
+            lastEmittedValueRef.current = snappedVal;
             onChangeRef.current(snappedVal);
           }
         }
@@ -274,11 +280,13 @@ const TimeWheelColumn: React.FC<TimeWheelColumnProps> = ({
       physicsRef.current.vel = 0;
       physicsRef.current.mode = 'idle';
       frozenScrollTopRef.current = targetTop;
+      ignoreScrollTopRef.current = targetTop;
       container.scrollTop = targetTop;
       applyCylinderProjection(targetTop, true);
       requestAnimationFrame(() => {
         if (containerRef.current) {
           frozenScrollTopRef.current = targetTop;
+          ignoreScrollTopRef.current = targetTop;
           containerRef.current.scrollTop = targetTop;
           applyCylinderProjection(targetTop, true);
         }
@@ -286,8 +294,14 @@ const TimeWheelColumn: React.FC<TimeWheelColumnProps> = ({
       return;
     }
 
-    if (isUserScrollingRef.current || isDraggingRef.current) return;
+    if (isDraggingRef.current) return;
+    if (lastEmittedValueRef.current !== null && selectedValue === lastEmittedValueRef.current) {
+      lastEmittedValueRef.current = null;
+      return;
+    }
+    lastEmittedValueRef.current = null;
 
+    isUserScrollingRef.current = false;
     activeIdxRef.current = selectedIndex;
     lastHapticIdxRef.current = selectedIndex;
     setActiveIdx(selectedIndex);
@@ -295,21 +309,33 @@ const TimeWheelColumn: React.FC<TimeWheelColumnProps> = ({
     if (Math.abs(physicsRef.current.pos - targetTop) > 1.5) {
       isProgrammaticScrollRef.current = true;
       physicsRef.current.targetPos = targetTop;
+      physicsRef.current.vel = 0;
       physicsRef.current.mode = 'snap';
       startAnimation();
     } else {
       physicsRef.current.pos = targetTop;
+      physicsRef.current.targetPos = targetTop;
+      physicsRef.current.vel = 0;
+      physicsRef.current.mode = 'idle';
       frozenScrollTopRef.current = targetTop;
+      ignoreScrollTopRef.current = targetTop;
       container.scrollTop = targetTop;
       applyCylinderProjection(targetTop, true);
     }
-  }, [selectedIndex, applyCylinderProjection, startAnimation]);
+  }, [selectedIndex, selectedValue, applyCylinderProjection, startAnimation]);
 
   // Preserve native scroll event support for accessibility and JSDOM scroll tests.
   const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
-    if (isDraggingRef.current || physicsRef.current.mode !== 'idle') return;
-    isUserScrollingRef.current = true;
     const scrollTop = e.currentTarget.scrollTop;
+    if (
+      ignoreScrollTopRef.current !== null &&
+      Math.abs(scrollTop - ignoreScrollTopRef.current) < 1.5
+    ) {
+      ignoreScrollTopRef.current = null;
+      return;
+    }
+    ignoreScrollTopRef.current = null;
+    if (isDraggingRef.current || physicsRef.current.mode !== 'idle') return;
     frozenScrollTopRef.current = scrollTop;
     physicsRef.current.pos = scrollTop;
     physicsRef.current.targetPos = scrollTop;
@@ -324,6 +350,7 @@ const TimeWheelColumn: React.FC<TimeWheelColumnProps> = ({
       setActiveIdx(centerIdx);
       const targetVal = items[centerIdx];
       if (targetVal && targetVal !== selectedValueRef.current) {
+        lastEmittedValueRef.current = targetVal;
         onChangeRef.current(targetVal);
       }
     }
@@ -340,11 +367,6 @@ const TimeWheelColumn: React.FC<TimeWheelColumnProps> = ({
     isProgrammaticScrollRef.current = false;
     physicsRef.current.vel = 0;
     velocityTrackerRef.current.reset(e.clientY, performance.now());
-    try {
-      containerRef.current?.setPointerCapture(e.pointerId);
-    } catch {
-      void 0;
-    }
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -354,6 +376,11 @@ const TimeWheelColumn: React.FC<TimeWheelColumnProps> = ({
       isDraggingRef.current = true;
       suppressClickRef.current = true;
       physicsRef.current.mode = 'drag';
+      try {
+        containerRef.current?.setPointerCapture(e.pointerId);
+      } catch {
+        void 0;
+      }
       if (!releaseBoostRef.current) {
         releaseBoostRef.current = acquireRefreshBoost();
       }
@@ -414,6 +441,7 @@ const TimeWheelColumn: React.FC<TimeWheelColumnProps> = ({
       if (snappedVal && snappedVal !== selectedValueRef.current) {
         activeIdxRef.current = snappedIdx;
         setActiveIdx(snappedIdx);
+        lastEmittedValueRef.current = snappedVal;
         onChangeRef.current(snappedVal);
       }
     }
@@ -442,7 +470,8 @@ const TimeWheelColumn: React.FC<TimeWheelColumnProps> = ({
     isProgrammaticScrollRef.current = true;
     activeIdxRef.current = idx;
     setActiveIdx(idx);
-    onChange(targetVal);
+    lastEmittedValueRef.current = targetVal;
+    onChangeRef.current(targetVal);
 
     const targetTop = idx * TIME_ITEM_HEIGHT;
     physicsRef.current.targetPos = targetTop;
@@ -504,6 +533,28 @@ export const TimeWheelPanel: React.FC<TimeWheelPanelProps> = ({
   const [rawH = '00', rawM = '00'] = selectedTime.split(':');
   const curH = rawH.padStart(2, '0');
   const curM = rawM.padStart(2, '0');
+  const latestHourRef = useRef(curH);
+  const latestMinuteRef = useRef(curM);
+  latestHourRef.current = curH;
+  latestMinuteRef.current = curM;
+
+  const handleHourChange = useCallback(
+    (h: string) => {
+      const nextH = h.padStart(2, '0');
+      latestHourRef.current = nextH;
+      onChangeTime(`${nextH}:${latestMinuteRef.current}`);
+    },
+    [onChangeTime]
+  );
+
+  const handleMinuteChange = useCallback(
+    (m: string) => {
+      const nextM = m.padStart(2, '0');
+      latestMinuteRef.current = nextM;
+      onChangeTime(`${latestHourRef.current}:${nextM}`);
+    },
+    [onChangeTime]
+  );
 
   return (
     <div className="mt-3.5 border-t border-(--rule-hairline)/60 pt-2.5">
@@ -543,7 +594,7 @@ export const TimeWheelPanel: React.FC<TimeWheelPanelProps> = ({
           <TimeWheelColumn
             items={COMMON_HOURS}
             selectedValue={curH}
-            onChange={(h) => onChangeTime(`${h.padStart(2, '0')}:${curM}`)}
+            onChange={handleHourChange}
             labelSuffix="时"
           />
 
@@ -554,7 +605,7 @@ export const TimeWheelPanel: React.FC<TimeWheelPanelProps> = ({
           <TimeWheelColumn
             items={ALL_MINUTES}
             selectedValue={curM}
-            onChange={(m) => onChangeTime(`${curH}:${m.padStart(2, '0')}`)}
+            onChange={handleMinuteChange}
             labelSuffix="分"
           />
         </div>
