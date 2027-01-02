@@ -677,7 +677,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
       onPointerCancel={handlePointerCancel}
       onContextMenu={(e) => e.preventDefault()}
       className={cn(
-        'relative h-[54px] cursor-pointer overflow-visible rounded-[27px] border-0 bg-transparent shadow-none select-none',
+        'relative h-[62px] cursor-pointer overflow-visible rounded-[31px] border-0 bg-transparent shadow-none select-none',
         isGlFallback && 'border border-(--rule-hairline) bg-(--paper-sheet)/92 px-1 shadow-md backdrop-blur-xl',
         className
       )}

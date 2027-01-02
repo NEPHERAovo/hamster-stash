@@ -74,7 +74,7 @@ export const BalanceSummaryCard: React.FC<BalanceSummaryCardProps> = ({
         key={periodDirection ? monthStr : undefined}
         className={periodDirection ? 'period-fade-in' : undefined}
       >
-        <div className="mb-2.5 font-mono text-2xl leading-tight font-bold tracking-tight text-(--ink-solid) tabular-nums sm:text-3xl">
+        <div className="summary-hero-amount mb-2.5 font-mono text-2xl leading-tight font-bold tracking-tight text-(--ink-solid) tabular-nums sm:text-3xl">
           ¥ {centsToYuan(summary.totalExpense)}
         </div>
 

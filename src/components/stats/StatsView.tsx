@@ -478,8 +478,8 @@ export const StatsView: React.FC<StatsViewProps> = ({
       ]}
       value={mode}
       onChange={(val) => setMode(val as PeriodMode)}
-      size="sm"
-      fullWidth={false}
+      size="md"
+      fullWidth={true}
     />
   );
 
@@ -509,13 +509,12 @@ export const StatsView: React.FC<StatsViewProps> = ({
             title="Statistics"
             modernTitle="统计"
             onDoubleClick={() => scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })}
-            rightAction={periodModeToggle}
           />
         </div>
       )}
 
-      {!showPageHeader && !controlledMode && (
-        <div className="tab-header-enter flex shrink-0 justify-center px-4 pt-2 pb-1.5">
+      {(showPageHeader || !controlledMode) && (
+        <div className="tab-header-enter shrink-0 px-4 pt-1.5 pb-1">
           {periodModeToggle}
         </div>
       )}
@@ -536,14 +535,14 @@ export const StatsView: React.FC<StatsViewProps> = ({
 
       <div
         ref={scrollRef}
-        className="main-scroll-content flex min-h-0 flex-1 flex-col gap-3.5 overflow-x-hidden overflow-y-auto overscroll-contain px-4 pt-3.5"
+        className="main-scroll-content flex min-h-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto overscroll-contain px-4 pt-3.5"
       >
-        <div className="tab-page-enter flex flex-col gap-3.5">
+        <div className="tab-page-enter flex flex-col gap-4">
         <div className="tab-stagger-1 flex flex-col gap-2">
         <PaperCard
           rounded="md"
           padding="none"
-          className="w-full space-y-3.5 p-3.5 shadow-xs select-none sm:p-5"
+          className="w-full space-y-3.5 p-4 shadow-xs select-none sm:p-5"
         >
           <div className="flex items-center justify-between gap-2 select-none">
             <span className="truncate text-[13px] font-semibold tracking-tight text-(--ink-primary)">

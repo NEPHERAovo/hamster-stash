@@ -64,7 +64,7 @@ export const SpendingRankList: React.FC<SpendingRankListProps> = ({
                 fullWidth
                 size="flush"
                 onClick={() => onSelectCategory?.(item.categoryId)}
-                className="group flex h-auto cursor-pointer items-center justify-between rounded-(--radius-sm) border-0 px-1 py-2 text-left font-normal transition-colors hover:bg-(--paper-sunken)/60"
+                className="rank-row-btn group flex h-auto cursor-pointer items-center justify-between rounded-(--radius-sm) border-0 px-1 py-2 text-left font-normal transition-colors hover:bg-(--paper-sunken)/60"
                 title={`查看「${item.name}」明细`}
               >
                 <div className="flex min-w-0 flex-1 items-center gap-2.5">
@@ -75,7 +75,7 @@ export const SpendingRankList: React.FC<SpendingRankListProps> = ({
                   />
                   <div className="flex min-w-0 flex-1 flex-col gap-1">
                     <div className="flex items-baseline gap-1.5">
-                      <span className="truncate text-[13px] font-medium text-(--ink-primary)">
+                      <span className="rank-row-title truncate text-[13px] font-medium text-(--ink-primary)">
                         {item.name}
                       </span>
                       <span className="shrink-0 font-mono text-[11px] text-(--ink-tertiary) tabular-nums">
@@ -96,7 +96,7 @@ export const SpendingRankList: React.FC<SpendingRankListProps> = ({
 
                 <div className="flex shrink-0 items-center gap-2">
                   <div className="flex flex-col items-end gap-0.5 font-mono tabular-nums">
-                    <span className="text-[13px] font-semibold text-(--ink-primary) tabular-nums">
+                    <span className="rank-row-amount text-[13px] font-semibold text-(--ink-primary) tabular-nums">
                       ¥{centsToYuan(item.amount)}
                     </span>
                     {item.isNew ? (

@@ -46,7 +46,7 @@ function paintSegmentedContent<T extends string | number>(
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, canvasW, canvasH);
 
-  const fontSize = size === 'md' ? 13 : 12;
+  const fontSize = size === 'md' ? 13.5 : 13;
   const countFontSize = 10;
   const fontFamily =
     '"Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif';
@@ -608,9 +608,9 @@ export function LiquidGlassSegToggle<T extends string | number>({
   };
 
   const sizeStyles = {
-    xs: 'text-xs py-1 px-1.5',
-    sm: 'text-xs py-1 px-2.5',
-    md: 'text-sm py-1.5 px-3.5',
+    xs: 'text-xs py-1 px-2',
+    sm: 'text-[13px] py-1.5 px-3',
+    md: 'text-[13.5px] py-2 px-3.5',
   };
 
   return (

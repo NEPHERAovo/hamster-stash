@@ -83,7 +83,7 @@ export const ModernBottomNav: React.FC<ModernBottomNavProps> = ({
           )}
         >
           <LiquidGlassDock
-            className="h-[54px]"
+            className="h-[62px]"
             tabs={allTabs}
             activeTab={currentTab}
             onTabChange={onTabChange}

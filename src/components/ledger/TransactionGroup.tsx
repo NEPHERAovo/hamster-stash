@@ -301,7 +301,7 @@ export const TransactionGroup: React.FC<TransactionGroupProps> = ({
               取消
             </PaperButton>
           ) : (
-            <div className="shrink-0">
+            <div className="ledger-filter-toggle shrink-0">
               <SegToggle
                 options={filterOptions}
                 value={effectiveFilter}

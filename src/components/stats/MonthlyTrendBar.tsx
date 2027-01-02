@@ -116,10 +116,10 @@ export function MonthlyTrendBar<T extends TrendItem = TrendItem>({
   const useSignedColors = hasNegative || dimension === 'balance';
 
   const svgWidth = 360;
-  const svgHeight = 144;
+  const svgHeight = 148;
   const paddingLeft = 24;
   const paddingRight = 24;
-  const paddingTop = 22;
+  const paddingTop = 26;
   const paddingBottom = hasNegative ? 32 : 26;
 
   const plotW = svgWidth - paddingLeft - paddingRight;
@@ -267,7 +267,7 @@ export function MonthlyTrendBar<T extends TrendItem = TrendItem>({
       padding="none"
       data-no-tab-swipe="true"
       className={cn(
-        'w-full p-3.5 shadow-xs transition-all duration-200 select-none sm:p-4',
+        'w-full p-4 shadow-xs transition-all duration-200 select-none sm:p-5',
         className
       )}
     >
@@ -277,13 +277,14 @@ export function MonthlyTrendBar<T extends TrendItem = TrendItem>({
             {title}
           </span>
           {(onStepPrev || onStepNext) && (
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="flex shrink-0 items-center gap-1.5">
               <PaperIconButton
                 size="sm"
                 icon={ChevronLeft}
                 onClick={triggerStepPrev}
                 title={prevBtnLabel}
                 aria-label={prevBtnLabel}
+                className="trend-step-btn"
               />
               <PaperIconButton
                 size="sm"
@@ -292,6 +293,7 @@ export function MonthlyTrendBar<T extends TrendItem = TrendItem>({
                 disabled={!canStepNext}
                 title={nextBtnLabel}
                 aria-label={nextBtnLabel}
+                className="trend-step-btn"
               />
             </div>
           )}
@@ -437,8 +439,8 @@ export function MonthlyTrendBar<T extends TrendItem = TrendItem>({
               ((p.idx % 2 === 1 || p.idx === trends.length - 1) && !isAdjacentToSelected);
             const valueLabelY =
               p.item.amount < 0
-                ? Math.min(svgHeight - 23, p.cy + 12)
-                : Math.max(11, p.cy - (isSelected ? 10 : 7));
+                ? Math.min(svgHeight - 23, p.cy + 14)
+                : Math.max(12, p.cy - (isSelected ? 14 : 9));
 
             return (
               <g key={`point-${getItemKey(p.item, p.idx)}`}>

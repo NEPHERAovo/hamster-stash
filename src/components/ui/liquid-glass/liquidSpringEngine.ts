@@ -229,8 +229,8 @@ export function createLiquidSpringEngine(): LiquidSpringEngine {
     const dockScale = 1.0 + Math.min(0.008, Math.abs(s.dockOffsetX) * 0.0025);
 
     const dockInset = 4;
-    const baseHalfH = Math.max(18, Math.round((dockH * 0.5 - dockInset) * 2) / 2);
-    const baseHalfW = Math.max(40, Math.min(58, colW * 0.5));
+    const baseHalfH = Math.max(20, Math.round((dockH * 0.5 - dockInset) * 2) / 2);
+    const baseHalfW = Math.max(42, Math.min(60, colW * 0.5));
     const baseDropR = baseHalfH;
 
     const clampedTrigger = Math.min(1.0, s.smoothTrigger);

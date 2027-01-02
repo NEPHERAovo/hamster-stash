@@ -74,7 +74,7 @@ export const TxRowShell: React.FC<TxRowShellProps> = ({
 
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="truncate text-[13px] leading-tight font-medium text-(--ink-primary)">
+          <span className="tx-row-title truncate text-[13px] leading-tight font-medium text-(--ink-primary)">
             {title}
           </span>
           {dimPlanned && transaction.isPlanned && (

@@ -166,10 +166,41 @@
 
 /* Liquid Glass Floating Search Pill (UISearchBar — no transform on focus to prevent iOS Safari caret offset) */
 [data-ui-style="modern"] .liquid-search-field {
+  height: 38px;
+  padding-inline: 12px;
   border-color: transparent;
   background: var(--paper-sunken);
   box-shadow: none;
   transition: background-color 200ms ease, box-shadow 200ms ease;
+}
+
+[data-ui-style="modern"] .liquid-search-field input {
+  font-size: 14px;
+}
+
+[data-ui-style="modern"] .ledger-filter-toggle button {
+  padding-block: 7px;
+  padding-inline: 13px;
+  font-size: 13px;
+}
+
+[data-ui-style="modern"] .stats-period-bar {
+  border-bottom-color: transparent;
+  padding-block: 6px;
+}
+
+[data-ui-style="modern"] .stats-period-bar .paper-icon-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 9999px;
+  background: var(--paper-sunken);
+}
+
+[data-ui-style="modern"] .trend-step-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 9999px;
+  background: var(--paper-sunken);
 }
 
 [data-ui-style="modern"] .liquid-search-field:focus-within {
@@ -226,6 +257,8 @@
 }
 
 [data-ui-style="modern"] .page-header-bar .paper-icon-btn {
+  width: 34px;
+  height: 34px;
   border-radius: 9999px;
   border-color: transparent;
   background: var(--paper-sunken);

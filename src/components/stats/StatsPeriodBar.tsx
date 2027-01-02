@@ -35,7 +35,7 @@ export const StatsPeriodBar: React.FC<StatsPeriodBarProps> = ({
   onJumpCurrent,
   onOpenDatePicker,
 }) => (
-  <div className="tab-header-enter flex shrink-0 items-center justify-between border-b border-(--rule-hairline)/60 bg-(--paper-base) px-4 py-1.5 select-none">
+  <div className="stats-period-bar tab-header-enter flex shrink-0 items-center justify-between border-b border-(--rule-hairline)/60 bg-(--paper-base) px-4 py-1.5 select-none">
     <PaperIconButton
       icon={ChevronLeft}
       onClick={onPrev}

@@ -155,7 +155,7 @@ export const StandardTxRow: React.FC<StandardTxRowProps> = ({
           <div className="flex flex-col items-end leading-tight">
             <span
               className={cn(
-                'font-mono text-sm font-semibold tracking-tight tabular-nums',
+                'tx-row-amount font-mono text-sm font-semibold tracking-tight tabular-nums',
                 netExpenseAmount === 0 ? 'text-(--ink-tertiary)' : 'text-(--color-expense)'
               )}
             >
@@ -168,7 +168,7 @@ export const StandardTxRow: React.FC<StandardTxRowProps> = ({
         ) : (
           <span
             className={cn(
-              'font-mono text-sm font-semibold tracking-tight tabular-nums',
+              'tx-row-amount font-mono text-sm font-semibold tracking-tight tabular-nums',
               isOffsetIncome && 'text-(--ink-secondary)',
               isIncome && !isOffsetIncome && 'text-(--color-income)',
               !isIncome && 'text-(--color-expense)'
