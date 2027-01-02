@@ -251,7 +251,7 @@ export function paintLayerCanvas(
   offCtx.imageSmoothingQuality = 'high';
 
   const tabCount = Math.max(1, tabs.length);
-  const sidePad = 6;
+  const sidePad = 4;
   const usableW = dockW - sidePad * 2;
   const colW = usableW / tabCount;
   const dockH = canvasH - padY * 2;
@@ -262,15 +262,15 @@ export function paintLayerCanvas(
     const tabType = resolveTabType(tab);
     const label = resolveTabLabel(tab);
 
-    const iconY = Math.round((padY + dockH * 0.35) * dpr) / dpr;
+    const iconY = Math.round((padY + dockH * 0.36) * dpr) / dpr;
     const paths = tabType === 'generic' ? svgIconPaths?.[i] : undefined;
     const drewSvg = paths ? drawPhosphorPaths(offCtx, paths, cx, iconY, 20, inkColor) : false;
     if (!drewSvg) {
       drawTabIcon(offCtx, tabType, cx, iconY, inkColor);
     }
 
-    const labelY = Math.round((padY + dockH * 0.72) * dpr) / dpr;
-    offCtx.font = '600 11px -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif';
+    const labelY = Math.round((padY + dockH * 0.74) * dpr) / dpr;
+    offCtx.font = '600 10px -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif';
     offCtx.textAlign = 'center';
     offCtx.textBaseline = 'middle';
     offCtx.fillStyle = inkColor;

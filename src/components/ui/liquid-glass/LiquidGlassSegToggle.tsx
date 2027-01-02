@@ -22,17 +22,15 @@ const PAD_Y = 10;
 function paintSegmentedContent<T extends string | number>(
   canvas: HTMLCanvasElement,
   ctx: CanvasRenderingContext2D,
-  trackEl: HTMLElement,
+  trackW: number,
+  trackH: number,
+  buttons: Array<{ left: number; width: number }>,
   btnEls: (HTMLButtonElement | null)[],
   options: SegToggleOption<T>[],
   size: 'xs' | 'sm' | 'md',
   dpr: number,
   isDark: boolean
 ): void {
-  // Measure in untransformed layout coordinates so ancestor CSS entrance rotations
-  // (e.g. modernDropCascade rotateZ) never skew or stagger painted text baselines.
-  const trackW = trackEl.offsetWidth;
-  const trackH = trackEl.offsetHeight;
   if (trackW <= 0 || trackH <= 0) return;
 
   const canvasW = trackW + PAD_X * 2;
@@ -61,11 +59,12 @@ function paintSegmentedContent<T extends string | number>(
   for (let i = 0; i < options.length; i++) {
     const opt = options[i];
     const btn = btnEls[i];
-    if (!opt || !btn) continue;
-    const btnW = btn.offsetWidth;
+    const slot = buttons[i];
+    if (!opt || !btn || !slot) continue;
+    const btnW = slot.width;
     if (btnW <= 0) continue;
 
-    const cx = PAD_X + btn.offsetLeft + btnW * 0.5;
+    const cx = PAD_X + slot.left + btnW * 0.5;
 
     ctx.font = `600 ${fontSize}px ${fontFamily}`;
     const labelW = ctx.measureText(opt.label).width;
@@ -195,14 +194,24 @@ export function LiquidGlassSegToggle<T extends string | number>({
     const trackW = track.offsetWidth;
     const trackH = track.offsetHeight;
     if (trackW <= 0 || trackH <= 0) return false;
-    const buttons: Array<{ left: number; width: number }> = [];
+    const inset = sizeRef.current === 'xs' ? 2.5 : 3;
+    const innerW = Math.max(1, trackW - inset * 2);
     const curOpts = optionsRef.current;
+    const rawWidths: number[] = [];
+    let rawSum = 0;
     for (let i = 0; i < curOpts.length; i++) {
-      const btn = btnRefs.current[i];
-      buttons.push({
-        left: btn ? btn.offsetLeft : 0,
-        width: btn ? btn.offsetWidth : 0,
-      });
+      const w = btnRefs.current[i]?.offsetWidth || 0;
+      rawWidths.push(w);
+      rawSum += w;
+    }
+    const buttons: Array<{ left: number; width: number }> = [];
+    let cursor = inset;
+    for (let i = 0; i < curOpts.length; i++) {
+      const frac = rawSum > 0 ? rawWidths[i] / rawSum : 1 / Math.max(1, curOpts.length);
+      const width =
+        i === curOpts.length - 1 ? Math.max(1, trackW - inset - cursor) : innerW * frac;
+      buttons.push({ left: cursor, width });
+      cursor += width;
     }
     cachedMetricsRef.current = { trackW, trackH, buttons };
     return true;
@@ -218,7 +227,7 @@ export function LiquidGlassSegToggle<T extends string | number>({
     if (cachedMetricsRef.current.trackW <= 0 || cachedMetricsRef.current.trackH <= 0) {
       if (!refreshMetrics()) return false;
     }
-    const { trackW, trackH } = cachedMetricsRef.current;
+    const { trackW, trackH, buttons } = cachedMetricsRef.current;
     if (trackW <= 0 || trackH <= 0) return false;
 
     const dpr = Math.max(1.5, Math.min(window.devicePixelRatio || 1, 3));
@@ -234,7 +243,9 @@ export function LiquidGlassSegToggle<T extends string | number>({
         paintSegmentedContent(
           contentCanvas,
           cCtx,
-          track,
+          trackW,
+          trackH,
+          buttons,
           btnRefs.current,
           optionsRef.current,
           sizeRef.current,
@@ -247,7 +258,7 @@ export function LiquidGlassSegToggle<T extends string | number>({
     }
 
     const s = springRef.current;
-    const pad = sizeRef.current === 'xs' ? 2 : 3;
+    const pad = sizeRef.current === 'xs' ? 2.5 : 3;
     const baseHalfH = Math.max(10, trackH * 0.5 - pad);
     const stretchX = s.deform >= 0 ? s.deform * 7.5 : s.deform * 5.0;
     const narrowY = s.deform >= 0 ? s.deform * 3.2 : s.deform * 2.4;
@@ -261,11 +272,11 @@ export function LiquidGlassSegToggle<T extends string | number>({
     );
 
     const trackColor: [number, number, number, number] = dark
-      ? [0.13, 0.14, 0.18, 0.88]
-      : [0.905, 0.915, 0.935, 0.86];
+      ? [0.165, 0.169, 0.192, 0.90]
+      : [0.902, 0.906, 0.922, 0.88];
     const pageColor: [number, number, number] = dark
-      ? [0.055, 0.060, 0.075]
-      : [0.955, 0.953, 0.972];
+      ? [0.0, 0.0, 0.0]
+      : [0.949, 0.949, 0.969];
 
     return host.renderTo(targetCanvas, {
       mode: 'segmented',
@@ -556,7 +567,7 @@ export function LiquidGlassSegToggle<T extends string | number>({
       s.targetW = hoveredBtn.width;
     }
 
-    const pad = size === 'xs' ? 2 : 4;
+    const pad = size === 'xs' ? 2.5 : 3;
     const minX = pad;
     const maxX = Math.max(minX, trackW - pad - s.targetW);
     const rawX = localX - s.targetW * 0.5;
@@ -611,11 +622,11 @@ export function LiquidGlassSegToggle<T extends string | number>({
       onPointerCancel={(e) => finishPointer(e, false)}
       onContextMenu={(e) => e.preventDefault()}
       className={cn(
-        'relative inline-flex cursor-pointer items-center overflow-visible rounded-(--toggle-radius) border select-none',
+        'relative inline-flex cursor-pointer items-center overflow-visible rounded-(--toggle-radius) select-none',
         glActive
-          ? 'border-transparent'
-          : 'seg-toggle-track border-(--rule-hairline) bg-(--toggle-bg)',
-        size === 'xs' ? 'p-0.5' : 'p-1',
+          ? 'border-0'
+          : 'seg-toggle-track border border-(--rule-hairline) bg-(--toggle-bg)',
+        size === 'xs' ? 'p-[2.5px]' : 'p-[3px]',
         fullWidth && 'w-full',
         className
       )}

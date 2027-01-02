@@ -23,10 +23,10 @@ export interface ModernBottomNavProps {
 }
 
 const resolveDockMaxWidthClass = (tabCount: number): string => {
-  if (tabCount <= 2) return 'max-w-[200px]';
-  if (tabCount === 3) return 'max-w-[276px]';
-  if (tabCount === 4) return 'max-w-[366px]';
-  return 'max-w-[398px]';
+  if (tabCount <= 2) return 'max-w-[216px]';
+  if (tabCount === 3) return 'max-w-[296px]';
+  if (tabCount === 4) return 'max-w-[384px]';
+  return 'max-w-[404px]';
 };
 
 export const ModernBottomNav: React.FC<ModernBottomNavProps> = ({
@@ -71,7 +71,7 @@ export const ModernBottomNav: React.FC<ModernBottomNavProps> = ({
       <div
         aria-hidden={hidden || undefined}
         className={cn(
-          'pointer-events-none fixed bottom-0 left-1/2 z-50 w-full max-w-[430px] -translate-x-1/2 px-4 pb-(--dock-bottom) select-none',
+          'pointer-events-none fixed bottom-0 left-1/2 z-50 w-full max-w-[430px] -translate-x-1/2 px-3 pb-(--dock-bottom) select-none',
           hidden && 'hidden',
           className
         )}
@@ -83,7 +83,7 @@ export const ModernBottomNav: React.FC<ModernBottomNavProps> = ({
           )}
         >
           <LiquidGlassDock
-            className="h-[58px]"
+            className="h-[54px]"
             tabs={allTabs}
             activeTab={currentTab}
             onTabChange={onTabChange}

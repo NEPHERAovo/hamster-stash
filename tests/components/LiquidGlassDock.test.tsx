@@ -203,7 +203,7 @@ describe('LiquidGlassDock', () => {
         tabs={SAMPLE_TABS}
       />
     );
-    expect(container.querySelector('.max-w-\\[276px\\]')).toBeInTheDocument();
+    expect(container.querySelector('.max-w-\\[296px\\]')).toBeInTheDocument();
 
     rerender(
       <ModernBottomNav
@@ -212,6 +212,6 @@ describe('LiquidGlassDock', () => {
         tabs={[...SAMPLE_TABS, { id: 'items', label: '物品' }]}
       />
     );
-    expect(container.querySelector('.max-w-\\[366px\\]')).toBeInTheDocument();
+    expect(container.querySelector('.max-w-\\[384px\\]')).toBeInTheDocument();
   });
 });

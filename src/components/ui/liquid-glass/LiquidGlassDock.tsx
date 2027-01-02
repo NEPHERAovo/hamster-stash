@@ -34,7 +34,7 @@ export interface LiquidGlassDockProps {
   className?: string;
 }
 
-const SIDE_PAD = 6;
+const SIDE_PAD = 4;
 const PAD_X = 24;
 const PAD_Y = 20;
 
@@ -418,7 +418,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
         dockH
       );
 
-      const dockR = Math.min(dockH * 0.5, 29);
+      const dockR = dockH * 0.5;
       const drawStart = perfOn ? performance.now() : 0;
       renderer.draw({
         canvasW,
@@ -501,7 +501,12 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
         scheduleRender();
       },
       onMutationDirty: () => {
+        const now = performance.now();
         backdropTimingRef.current.dirty = true;
+        backdropTimingRef.current.settleCaptureAt = Math.max(
+          backdropTimingRef.current.settleCaptureAt,
+          now + 320
+        );
         scheduleRender();
       },
       onVisibilityChange: (hidden) => {
@@ -672,8 +677,8 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
       onPointerCancel={handlePointerCancel}
       onContextMenu={(e) => e.preventDefault()}
       className={cn(
-        'relative h-[58px] cursor-pointer overflow-visible rounded-[29px] border-0 bg-transparent shadow-none select-none',
-        isGlFallback && 'border border-(--rule-hairline) bg-(--paper-sheet)/92 px-1.5 shadow-md backdrop-blur-xl',
+        'relative h-[54px] cursor-pointer overflow-visible rounded-[27px] border-0 bg-transparent shadow-none select-none',
+        isGlFallback && 'border border-(--rule-hairline) bg-(--paper-sheet)/92 px-1 shadow-md backdrop-blur-xl',
         className
       )}
       style={{ touchAction: 'none', WebkitTouchCallout: 'none', WebkitUserSelect: 'none' }}
@@ -705,7 +710,7 @@ export const LiquidGlassDock: React.FC<LiquidGlassDockProps> = ({
       <div
         className={cn(
           'absolute inset-0 z-20 flex items-stretch',
-          isGlFallback ? 'px-1.5 py-1' : 'pointer-events-none'
+          isGlFallback ? 'p-1' : 'pointer-events-none'
         )}
       >
         {tabs.map((tab, idx) => {

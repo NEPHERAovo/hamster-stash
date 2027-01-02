@@ -658,6 +658,9 @@ export function attachDockEnvironmentListeners(
       const el = node instanceof Element ? node : node.parentElement;
       if (!el || !el.isConnected) return true;
       if (dockShell.contains(el)) return true;
+      if (el.tagName === 'CANVAS' || el.classList.contains('liquid-glass-refresh-booster')) {
+        return true;
+      }
       return Boolean(
         el.closest(
           '#dock-shell, [data-tab-panel-active="false"], [data-subpage="true"], .hidden, [role="dialog"], .liquid-toast-pill'
@@ -675,7 +678,13 @@ export function attachDockEnvironmentListeners(
         onMutationDirty();
       }, 48);
     });
-    mutationObserver.observe(observeTarget, { childList: true, subtree: true });
+    mutationObserver.observe(observeTarget, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['class', 'style', 'fill', 'stroke', 'data-selected', 'aria-pressed'],
+      characterData: true,
+    });
   }
 
   const handleTouchStart = (e: TouchEvent) => {
